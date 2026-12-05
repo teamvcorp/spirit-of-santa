@@ -14,7 +14,8 @@ import { orderOnlineInputSchema } from "@repo/lib/photo-gifts";
 import { arrangeSubstitute, markBoughtOnline, markReceived, markSentToFamily } from "@repo/wishlists/fulfilment";
 import { authOptions } from "@/auth";
 
-export type StepState = { status: "idle" | "done" | "error"; error?: "notFound" | "changed" | "note"; nonce?: string };
+/** notYet: "Sent to family" on a house gift held at the warehouse before its December ship window (S3 review). */
+export type StepState = { status: "idle" | "done" | "error"; error?: "notFound" | "changed" | "note" | "notYet"; nonce?: string };
 
 const idSchema = z.string().regex(OBJECT_ID_RE);
 // Normalise Windows line breaks first so the length check matches what's stored.

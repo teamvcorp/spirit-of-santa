@@ -100,6 +100,12 @@ to the allowlisted retailer domains.
 **Buying:**
 - `/fulfilment` "To buy online" list (house store, locked): ref, product link, price, family name + child first name.
 - "Mark bought" (vendor, order #, actual cost) → `shipped` → `markReceived` (no store payout) → `markSentToFamily` in December.
+  - S3 review (enforced): a house gift received before its ship window (canShipGift, the partner-store rule) waits in a
+    read-only "Held at the warehouse" list (no address, no button); `markSentToFamily` refuses it with `notYet`.
+  - S3 review DEFAULT (owner may change): a house gift whose family deleted its account is NOT bought (it leaves the
+    "To buy online" list; `markBoughtOnline` answers `changed`). Nothing was spent on it yet, unlike a partner gift the
+    store already set aside. If the owner wants such gifts bought anyway (e.g. to donate), drop `familyDeletedAt: null`
+    from the toBuyOnline filter and markBoughtOnline in `packages/wishlists/src/fulfilment.ts`.
 - `/fulfilment/labels` prints the sort labels.
 
 **Clean-up:**
@@ -222,7 +228,7 @@ So the "backed money" check can be built on fields that already exist. One catch
    - "Mark bought" (vendor enum, vendor order number, actual cost) runs `adminStep("wish.order_online")`: `locked→shipped`. A price rise up to `PHOTO_GIFT_ABSORB_CENTS` is absorbed. Otherwise `arrangeSubstitute`, with the parent's OK.
 10. **Receive and send:**
    - `/fulfilment/labels` prints internal sort labels: ref, family name, child first name.
-   - `markReceived` works as now but skips `owedForGift` for the house store. `markSentToFamily` is unchanged, shipping in December.
+   - `markReceived` works as now but skips `owedForGift` for the house store. `markSentToFamily` ships in December: since the S3 review its compare-and-set holds house gifts until their ship window (`notYet`).
 11. **Clean-up:**
    - Rejected or expired requests are purged 30 days after `closedAt`.
    - An added request (it holds the admin-only product URL) is kept until its gift is sent or released, then purged 30 days later. Design 1 purged it 30 days after "added", which would lose the URL before the admin buys.

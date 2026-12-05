@@ -8,6 +8,8 @@
  * Snap a Gift S3: 0. To buy online: house-store gifts whose Christmas Magic is spent (locked). The admin buys each one
  * on Spirit of Santa's business account, shipped to OUR address, the order carrying only SoS-<ref>, then "Mark bought"
  * moves it to "In transit". Sort labels for those packages: /fulfilment/labels.
+ * S3 review: a house gift received before its December ship window waits under "Held at the warehouse" (read-only)
+ * instead of "To send"; a deleted family's house gift is never bought.
  */
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -85,11 +87,8 @@ async function Content() {
                       </span>
                     )}
                   </p>
-                  {r.familyDeletedAt ? (
-                    <p className="text-sm font-semibold" data-testid="family-deleted">{t("familyDeleted")}</p>
-                  ) : (
-                    <p className="text-sm" data-testid="for-whom">{t("forKid", { kid: r.kidName ?? "", family: r.familyName ?? "" })}</p>
-                  )}
+                  {/* A deleted family's gift is never listed here (S3 review: nothing is bought for nobody). */}
+                  <p className="text-sm" data-testid="for-whom">{t("forKid", { kid: r.kidName ?? "", family: r.familyName ?? "" })}</p>
                   <p className="text-sm">
                     {t("orderNote")} <span className="font-mono font-semibold" data-testid="order-note">{retailerOrderNote(r.ref)}</span>
                   </p>
@@ -158,6 +157,27 @@ async function Content() {
             </ul>
           )}
       </Card>
+
+      {/* S3 review: house gifts bought + received before their December ship window. Read-only on purpose: no
+          address is decrypted and there is no "Sent" button (the server refuses early sends too: notYet). Shown only
+          when there are some, so the partner-store flow looks exactly as before. */}
+      {f.heldAtWarehouse.total > 0 && (
+        <Card data-testid="held-at-warehouse">
+          <h2 className="mb-1 text-lg font-semibold">{t("heldTitle", { count: f.heldAtWarehouse.total })}</h2>
+          <p className="mb-3 text-sm text-muted">{t("heldIntro", { date: day(f.sendFrom) })}</p>
+          {capped(f.heldAtWarehouse.total)}
+          <ul className="flex flex-col divide-y divide-foreground/10">
+            {f.heldAtWarehouse.rows.map((r) => (
+              <li key={r.id} className="flex flex-col gap-2 py-3" data-ref={r.ref}>
+                {head(r)}
+                <p className="text-sm">{t("forKid", { kid: r.kidName ?? "", family: r.familyName ?? "" })}</p>
+                <p className="text-sm text-muted">{t("receivedOn", { date: day(r.receivedAt) })}</p>
+                {bought(r)}
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
 
       <Card data-testid="to-send">
         <h2 className="mb-1 text-lg font-semibold">{t("sendTitle", { count: f.toSend.total })}</h2>

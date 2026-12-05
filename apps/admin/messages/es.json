@@ -670,6 +670,8 @@
     "forWhom": "Para {kid} (familia {family}) · padre/madre: {email}",
     "receivedOn": "Recibido el {date}",
     "markSent": "Enviado a la familia",
+    "heldTitle": "Guardados en el almacén hasta diciembre ({count})",
+    "heldIntro": "Comprados en línea y recibidos. Guarda cada uno en el almacén: pasa solo a \"Para enviar a las familias\" el {date}. Todavía no hay nada que hacer.",
     "deliveredTitle": "Enviados a las familias (últimos 30 días)",
     "sentOn": "Enviado el {date}",
     "errors": {
@@ -679,7 +681,8 @@
       "vendor": "Elige el comercio donde lo compraste.",
       "vendorOrderRef": "Escribe el número de pedido del comercio (letras, números y guiones, hasta 40).",
       "actualCost": "Escribe lo que pagamos en dólares, p. ej. 24.99.",
-      "overLimit": "Es más de lo que Spirit of Santa cubre para este regalo (como máximo {max}). No lo compres: necesita un sustituto, así que consulta con el responsable."
+      "overLimit": "Es más de lo que Spirit of Santa cubre para este regalo (como máximo {max}). No lo compres: necesita un sustituto, así que consulta con el responsable.",
+      "notYet": "Todavía no: este regalo se queda en el almacén hasta el envío de diciembre. Vuelve a cargar la página."
     },
     "capped": "Se muestran los {shown} más antiguos de {total}: atiéndelos primero.",
     "notice": {

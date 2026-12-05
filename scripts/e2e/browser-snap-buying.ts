@@ -9,15 +9,19 @@
  * ensureHouseStore), a test family + child, two PRIVATE house items (one with a good LEGO link, one with a bad stored
  * link that must never become a clickable link) and their locked gifts, plus a partner-store locked gift (positive
  * control: never in "To buy online", never "bought online").
+ * S3 review checks: a deleted family's locked house gift is never listed / bought; house gifts received before their
+ * ship window (seasonYear = newest shippable + 1, so the season document is never touched) wait read-only under
+ * "Held at the warehouse" and markSentToFamily refuses them (notYet), while a deleted family's held gift can be kept.
  * *_dev database only. Removes everything it created (the house store too, unless it existed before the run).
  */
 import { randomBytes } from "node:crypto";
 import mongooseLib from "mongoose";
 import { chromium, type Page } from "playwright-core";
 import { AuditLog, connectDb, Family, Item, Kid, Store, trusted, User, WishListItem } from "@repo/db";
-import { getSeasonYear } from "@repo/lib/season";
+import { getSeasonYear, newestShippableYear } from "@repo/lib/season";
+import { getSeasonState } from "@repo/stores/season";
 import { ensureHouseStore, getHouseStoreId } from "@repo/stores/house-store";
-import { markBoughtOnline, orderRef as ref } from "@repo/wishlists/fulfilment";
+import { adminFulfilment, markBoughtOnline, markSentToFamily, orderRef as ref } from "@repo/wishlists/fulfilment";
 import { owedByStore, seasonMoney } from "@repo/wishlists/payouts";
 import { createMfaAdmin, makeChecks } from "./lib.ts";
 
@@ -26,6 +30,11 @@ if (!base) throw new Error("usage: browser-snap-buying.ts <adminUrl>");
 const { check, report } = makeChecks();
 const tag = randomBytes(4).toString("hex");
 const year = getSeasonYear();
+// S3 review: house gifts go to families only once their ship window is open (canShipGift). The gift we send uses the
+// newest season that may ship NOW (works any month); the "held" gifts use the season after it (never shippable yet).
+// Nothing about the season itself is changed.
+const sendYear = newestShippableYear(await getSeasonState());
+const heldYear = sendYear + 1;
 const oid = () => new mongooseLib.Types.ObjectId();
 
 const mongoose = await connectDb();
@@ -58,12 +67,13 @@ const badLink = await mkItem(houseId, "Snap Bad Link", { privateForKidId: kid._i
 const partnerItem = await mkItem(partnerId, "Partner Sled", { payoutCents: 2000 });
 
 const wishIds: mongooseLib.Types.ObjectId[] = [];
-const mkLocked = async (itemId: mongooseLib.Types.ObjectId, storeId: mongooseLib.Types.ObjectId) => {
+const mkLocked = async (itemId: mongooseLib.Types.ObjectId, storeId: mongooseLib.Types.ObjectId, extra: Record<string, unknown> = {}) => {
   const _id = oid();
   const day = 86_400_000;
   await WishListItem.collection.insertOne({
-    _id, kidId: kid._id, familyId: fam._id, itemId, storeId, seasonYear: year, costCentipoints: 2500, fundedCentipoints: 2500,
+    _id, kidId: kid._id, familyId: fam._id, itemId, storeId, seasonYear: sendYear, costCentipoints: 2500, fundedCentipoints: 2500,
     status: "locked", inventoryReserved: true, fullyFundedAt: new Date(Date.now() - 3 * day), lockedAt: new Date(Date.now() - 2 * day), createdAt: new Date(), updatedAt: new Date(),
+    ...extra,
   });
   wishIds.push(_id);
   return String(_id);
@@ -71,7 +81,17 @@ const mkLocked = async (itemId: mongooseLib.Types.ObjectId, storeId: mongooseLib
 const wCastle = await mkLocked(castle, houseId);
 const wBad = await mkLocked(badLink, houseId);
 const wPartner = await mkLocked(partnerItem, partnerId);
-const moneyBefore = await seasonMoney(year);
+// S3 review fixtures. (a) A locked house gift of a family that deleted its account: never bought.
+const goneItem = await mkItem(houseId, "Snap Gone", { privateForKidId: kid._id, photoRequestId: oid(), retailer: "lego", productUrl: LINK });
+const wGone = await mkLocked(goneItem, houseId, { familyDeletedAt: new Date() });
+// (b) House gifts already bought + received, of a season whose ship window is NOT open yet: held at the warehouse.
+const boughtReceived = (cost: number) => ({ status: "shipped", seasonYear: heldYear, shippedAt: new Date(), receivedAt: new Date(), orderedOnline: { at: new Date(), byUserId: oid(), vendor: "lego", vendorOrderRef: `HELD-${tag}`, actualCostCents: cost } });
+const heldItem = await mkItem(houseId, "Snap Held", { privateForKidId: kid._id, photoRequestId: oid(), retailer: "lego", productUrl: LINK });
+const wHeld = await mkLocked(heldItem, houseId, boughtReceived(2500));
+// (c) The same, but the family is truly gone (no family/child left): "Keep" only closes the row, so it never waits.
+const heldGoneItem = await mkItem(houseId, "Snap Held Gone", { retailer: "lego", productUrl: LINK });
+const wHeldGone = await mkLocked(heldGoneItem, houseId, { ...boughtReceived(2500), kidId: oid(), familyId: oid(), familyDeletedAt: new Date() });
+const moneyBefore = await seasonMoney(sendYear);
 
 const browser = await chromium.launch({ channel: "msedge", headless: true });
 const errors: string[] = [];
@@ -113,6 +133,7 @@ try {
   check("a stored link that fails the allowlist is NEVER rendered as a link", (await rBad.locator('[data-testid="product-link"]').count()) === 0 && (await rBad.locator('[data-testid="no-product-link"]').count()) === 1 && (await rBad.locator('a[href^="javascript"]').count()) === 0);
   check("a partner-store locked gift is NOT in To buy online", (await row("to-buy-online", wPartner).count()) === 0);
   check("vendor drop-down defaults to the item's retailer", (await r1.getByLabel("Bought from").inputValue()) === "lego");
+  check("S3 review: a deleted family's locked house gift is NOT in To buy online (nothing is bought for nobody)", (await row("to-buy-online", wGone).count()) === 0);
 
   // 1b. Spanish copy (separate context: /es sets the locale cookie for the whole context).
   const esCtx = await browser.newContext();
@@ -154,17 +175,20 @@ try {
 
   // 4. Server refuses: twice (changed), partner gift (notFound), bad input (invalid), bad id (notFound), over limit.
   const input = { vendor: "lego", vendorOrderRef: "X-1", actualCostCents: 2500 };
-  const [twice, partner, bad, badId, over] = [
+  const [twice, partner, bad, badId, over, gone] = [
     await markBoughtOnline(admin.id, wCastle, input),
     await markBoughtOnline(admin.id, wPartner, input),
     await markBoughtOnline(admin.id, wBad, { ...input, vendorOrderRef: "has space" }),
     await markBoughtOnline(admin.id, "not-an-id", input),
     await markBoughtOnline(admin.id, wBad, { ...input, actualCostCents: 3501 }),
+    await markBoughtOnline(admin.id, wGone, input),
   ];
   check("server: bought twice → changed", !twice.ok && twice.error === "changed");
   check("server: a partner-store gift can't be 'bought online' → notFound", !partner.ok && partner.error === "notFound" && (await get(wPartner))?.status === "locked");
   check("server: bad order number → invalid; bad id → notFound", !bad.ok && bad.error === "invalid" && !badId.ok && badId.error === "notFound");
   check("server: over the absorb limit → overLimit (max 3500), still locked", !over.ok && over.error === "overLimit" && "maxCents" in over && over.maxCents === 3500 && (await get(wBad))?.status === "locked");
+  const goneRow = await get(wGone);
+  check("S3 review, server: a deleted family's house gift can't be marked bought → changed, still locked, nothing recorded", !gone.ok && gone.error === "changed" && goneRow?.status === "locked" && !goneRow.orderedOnline && (await AuditLog.countDocuments({ targetId: trusted({ $in: [wGone] }), action: "wish.order_online" })) === 0);
 
   // 5. Sort labels: the bought gift with ref + family + child + item; nothing else of ours.
   await page.goto(`${base}/fulfilment/labels`);
@@ -185,7 +209,7 @@ try {
   check("Received: moves to To send, receivedAt by this admin", !!rec?.receivedAt && String(rec.receivedByUserId) === admin.id);
   check("Received: NO payoutOwedCents and no payout (house gift owes no store)", rec?.payoutOwedCents == null && rec?.payoutId == null);
   check("owedByStore: no house-store row", !(await owedByStore()).some((o) => o.storeId === house.storeId));
-  const moneyAfter = await seasonMoney(year);
+  const moneyAfter = await seasonMoney(sendYear);
   check(
     "seasonMoney: Bought online +1 gift, +$27.50 cost, retail +$25.00; net −$27.50; partner figures unchanged",
     moneyAfter.boughtOnline.count === moneyBefore.boughtOnline.count + 1 &&
@@ -199,6 +223,25 @@ try {
   await page.goto(`${base}/fulfilment/labels`);
   await page.locator('main:visible [data-testid="labels"]').waitFor({ timeout: 60_000 });
   check("labels: stage now 'received' (at the warehouse)", (await page.locator(`main:visible li[data-ref="${ref(wCastle)}"] [data-stage]`).getAttribute("data-stage")) === "received");
+
+  // 6b. S3 review: house gifts received before their December ship window wait, read-only, under "Held at the
+  // warehouse": no address, no button, not in "To send"; the server refuses an early send (notYet). A deleted family's
+  // held gift is still closable ("Keep for Spirit of Santa": nothing is sent).
+  await page.goto(`${base}/fulfilment`);
+  await section(page, "held-at-warehouse").waitFor({ timeout: 60_000 });
+  const heldRow = row("held-at-warehouse", wHeld);
+  const heldText = await heldRow.innerText();
+  check("held: the early house gift is listed under Held at the warehouse, with who it's for + how it was bought", heldText.includes(`Rio${tag}`) && (await heldRow.locator('[data-testid="bought-online"]').count()) === 1, heldText.replace(/\s+/g, " ").slice(0, 200));
+  check("held: no address shown and no button on the held row", (await heldRow.locator("address, [data-testid=address], [data-testid=address-missing], button").count()) === 0);
+  check("held: NOT in To send", (await row("to-send", wHeld).count()) === 0);
+  check("held: a deleted family's held gift is in To send with only the Keep step", (await row("to-send", wHeldGone).locator('[data-testid="family-deleted"]').count()) === 1 && (await row("to-send", wHeldGone).getByRole("button", { name: "Keep for Spirit of Santa" }).count()) === 1);
+  const f6 = await adminFulfilment(admin.id);
+  check("held (server list): held row carries no address; To send excludes it", f6.heldAtWarehouse.rows.some((r) => r.id === wHeld && r.address === undefined) && !f6.toSend.rows.some((r) => r.id === wHeld));
+  const early = await markSentToFamily(admin.id, wHeld);
+  const earlyRow = await get(wHeld);
+  check("held (server): Sent to family before the window → notYet, still shipped, no wish.deliver audit", !early.ok && early.error === "notYet" && earlyRow?.status === "shipped" && !earlyRow.deliveredAt && (await AuditLog.countDocuments({ targetId: trusted({ $in: [wHeld] }), action: "wish.deliver" })) === 0);
+  const keep = await markSentToFamily(admin.id, wHeldGone);
+  check("held (server): a deleted family's held gift can be closed (Keep) → delivered", keep.ok && (await get(wHeldGone))?.status === "delivered");
 
   // 7. Sent to family (unchanged step) → delivered; no label left.
   await page.goto(`${base}/fulfilment`);

@@ -670,6 +670,8 @@
     "forWhom": "For {kid} ({family} family) · parent: {email}",
     "receivedOn": "Received {date}",
     "markSent": "Sent to family",
+    "heldTitle": "Held at the warehouse until December ({count})",
+    "heldIntro": "Bought online and received. Keep each one at the warehouse: it moves to \"To send to families\" by itself on {date}. Nothing to do yet.",
     "deliveredTitle": "Sent to families (last 30 days)",
     "sentOn": "Sent {date}",
     "errors": {
@@ -679,7 +681,8 @@
       "vendor": "Choose the retailer you bought it from.",
       "vendorOrderRef": "Type the retailer's order number (letters, numbers and dashes, up to 40).",
       "actualCost": "Type what we paid in dollars, e.g. 24.99.",
-      "overLimit": "That's more than Spirit of Santa covers for this gift (at most {max}). Don't buy it: it needs a substitute, so ask the owner."
+      "overLimit": "That's more than Spirit of Santa covers for this gift (at most {max}). Don't buy it: it needs a substitute, so ask the owner.",
+      "notYet": "Not yet: this gift stays at the warehouse until the December send-out. Reload the page."
     },
     "capped": "Showing the oldest {shown} of {total}: work through these first.",
     "notice": {

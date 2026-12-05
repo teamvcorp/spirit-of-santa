@@ -8,7 +8,9 @@
  *
  * HOUSE-store gifts (Snap a Gift S3; Spirit of Santa buys them online itself, no partner store, no payout):
  *   locked ──(admin "Mark bought": markBoughtOnline, order carries only SoS-<ref>)──▶ shipped + orderedOnline
- *   ──(admin: received, NO payoutOwedCents)──▶ shipped+receivedAt ──(sent to family)──▶ delivered
+ *   ──(admin: received, NO payoutOwedCents)──▶ shipped+receivedAt ──(HELD at the warehouse until its December
+ *   ship window: canShipGift, same rule as partner stores)──▶ (sent to family)──▶ delivered
+ *   A house gift whose family deleted its account is never bought (nothing was spent on it yet; S3 review default).
  *
  * Year-round season (owner 2026-11-07): fully funded = SECURED. The store keeps one aside ("held for
  * December") and ships it only when its ship window is open: canShipGift() in @repo/lib/season, decided
@@ -414,8 +416,15 @@ export type AdminFulfilment = {
   substitutes: AdminList;
   /** Store shipped, not received yet. */
   inTransit: AdminList;
-  /** Received, to send on to the family. */
+  /** Received, to send on to the family (its ship window is open, or the family is gone and the row is just closed). */
   toSend: AdminList;
+  /**
+   * S3 review: house-store gifts received at the warehouse BEFORE their December ship window. Read-only (no address
+   * is decrypted, no button): they move to `toSend` by themselves once canShipGift says so.
+   */
+  heldAtWarehouse: AdminList;
+  /** First day this season's gifts may go out (start of the freeze day): the "held" list says so. */
+  sendFrom: Date;
   /** Sent to families in the last 30 days (newest first). */
   delivered: AdminList;
   limit: number;
@@ -435,6 +444,25 @@ type AdminRaw = RawWish & {
   costCentipoints?: number;
 };
 export const ADMIN_LIMIT = 300;
+
+/**
+ * S3 review: which received gifts may go to the family NOW (an `$or` for WishListItem filters; operators wrapped in
+ * trusted() for sanitizeFilter). The SAME season rule partner gifts already follow at markShipped (canShipGift ⇔
+ * seasonYear <= newestShippableYear), applied to house-store gifts here because markBoughtOnline moves them to
+ * "shipped" at any time of year:
+ *  - a partner-store gift: always (it only became "shipped" after passing canShipGift, and that never closes again);
+ *  - a house-store gift whose ship window is open;
+ *  - a gift of a deleted family: "Keep" only closes the row (nothing is sent, no email), so it never waits.
+ * ONE rule for the admin list (adminFulfilment) and the compare-and-set (markSentToFamily).
+ */
+type HouseIds = Awaited<ReturnType<typeof platformStoreIds>>;
+function sendableNow(house: HouseIds, newest: number) {
+  return [{ storeId: trusted({ $nin: house }) }, { seasonYear: trusted({ $lte: newest }) }, { familyDeletedAt: trusted({ $ne: null }) }];
+}
+/** The complement of sendableNow among received gifts: house gifts kept at the warehouse until December. */
+function heldAtWarehouseFilter(house: HouseIds, newest: number) {
+  return { storeId: trusted({ $in: house }), status: "shipped" as const, receivedAt: trusted({ $ne: null }), seasonYear: trusted({ $gt: newest }), familyDeletedAt: null };
+}
 
 /** Who a gift is for, loaded in bulk (a handful of queries for any number of gifts). */
 async function recipients(rows: { kidId: unknown; familyId: unknown }[]) {
@@ -469,32 +497,39 @@ export async function adminFulfilment(adminId: string, now = new Date()): Promis
   const fields = "itemId storeId kidId familyId status needsSubstitute fullyFundedAt lockedAt shippedAt trackingNote receivedAt deliveredAt familyNotifiedAt familyNoticeSkippedAt familyDeletedAt surprise costCentipoints orderedOnline";
   // Snap a Gift S3: the house store's ids (none before the seed script ran → `$in: []` matches nothing).
   const house = await platformStoreIds();
+  const season = await getSeasonState(now);
+  const newest = newestShippableYear(season);
   const filters = {
     // Locked = the daily job spent the Christmas Magic (final), so buying now can never lose money. Any season: a gift
     // locked in March is bought and kept at the warehouse until the December send-out. A gift waiting for a
-    // substitute is in "substitutes" instead.
-    toBuyOnline: { storeId: trusted({ $in: house }), status: "locked", needsSubstitute: trusted({ $ne: true }) },
+    // substitute is in "substitutes" instead. S3 review: NOT a deleted family's gift: unlike a partner gift (already
+    // set aside by its store), nothing has been bought yet, so buying it would spend new money on a gift nobody gets.
+    toBuyOnline: { storeId: trusted({ $in: house }), status: "locked", needsSubstitute: trusted({ $ne: true }), familyDeletedAt: null },
     substitutes: { needsSubstitute: true, status: trusted({ $in: ["fully_funded", "locked"] }) },
     inTransit: { status: "shipped", receivedAt: null },
-    toSend: { status: "shipped", receivedAt: trusted({ $ne: null }) },
+    // S3 review: only what may go out NOW. Early house gifts are "held" instead, so they never show a family's
+    // address months ahead, never get a "Sent" button, and never push December partner gifts past ADMIN_LIMIT.
+    toSend: { status: "shipped", receivedAt: trusted({ $ne: null }), $or: sendableNow(house, newest) },
+    heldAtWarehouse: heldAtWarehouseFilter(house, newest),
     delivered: { status: "delivered", deliveredAt: trusted({ $gte: new Date(now.getTime() - 30 * DAY_MS) }) },
   };
   const q = (filter: Record<string, unknown>, sort: Record<string, 1 | -1>) =>
     Promise.all([WishListItem.find(filter).select(fields).sort(sort).limit(ADMIN_LIMIT).lean<AdminRaw[]>(), WishListItem.countDocuments(filter)]);
-  const [toBuyOnline, substitutes, inTransit, toSend, delivered] = await Promise.all([
+  const [toBuyOnline, substitutes, inTransit, toSend, held, delivered] = await Promise.all([
     q(filters.toBuyOnline, { lockedAt: 1, _id: 1 }),
     q(filters.substitutes, { fullyFundedAt: 1, _id: 1 }),
     q(filters.inTransit, { shippedAt: 1, _id: 1 }),
     q(filters.toSend, { receivedAt: 1, _id: 1 }),
+    q(filters.heldAtWarehouse, { receivedAt: 1, _id: 1 }),
     q(filters.delivered, { deliveredAt: -1, _id: 1 }),
   ]);
-  const all = [...toBuyOnline[0], ...substitutes[0], ...inTransit[0], ...toSend[0], ...delivered[0]];
+  const all = [...toBuyOnline[0], ...substitutes[0], ...inTransit[0], ...toSend[0], ...held[0], ...delivered[0]];
   const [names, stores, whoFor, addresses, listings] = await Promise.all([
     itemNames(all.map((r) => r.itemId)),
     Store.find({ _id: trusted({ $in: [...new Set(all.map((r) => String(r.storeId)))] }) }).select("name contact.email").lean<{ _id: unknown; name: string; contact?: { email?: string } }[]>(),
     // To buy online: the family name + child's first name go on the internal sort label (owner default). NO address is
-    // decrypted for buying: the retailer ships to Spirit of Santa's own address.
-    recipients([...toBuyOnline[0], ...toSend[0], ...delivered[0]]),
+    // decrypted for buying (the retailer ships to Spirit of Santa's own address), nor for held gifts (not sent yet).
+    recipients([...toBuyOnline[0], ...toSend[0], ...held[0], ...delivered[0]]),
     deliveryAddresses(adminId, toSend[0].map((r) => String(r.familyId))),
     onlineListings(toBuyOnline[0].map((r) => r.itemId)),
   ]);
@@ -514,7 +549,8 @@ export async function adminFulfilment(adminId: string, now = new Date()): Promis
   const retryUntil = (d: Date | null | undefined) => (d ? new Date(d).getTime() + FAMILY_NOTICE_RETRY_DAYS * DAY_MS : 0);
   const notice = (r: AdminRaw): FamilyNotice =>
     r.familyNotifiedAt ? "emailed" : r.familyNoticeSkippedAt ? "none" : retryUntil(r.deliveredAt) > now.getTime() ? "pending" : "failed";
-  const toRow = (r: AdminRaw, who: boolean): AdminFulfilmentRow => {
+  /** `withAddress`: only "To send" rows carry the (decrypted, audited) address; nothing else ever needs it. */
+  const toRow = (r: AdminRaw, who: boolean, withAddress = false): AdminFulfilmentRow => {
     const st = storeBy.get(String(r.storeId));
     const w = who ? whoFor(r) : null;
     return {
@@ -532,13 +568,22 @@ export async function adminFulfilment(adminId: string, now = new Date()): Promis
       deliveredAt: r.deliveredAt ?? null,
       familyDeletedAt: r.familyDeletedAt ?? null,
       ...(w ? { kidName: w.kidName ?? "", familyName: w.familyName ?? "", parentEmail: w.parent?.email ?? "", familyNotice: notice(r), ...(w.closing ? { closingBy: w.closing.by } : {}) } : {}),
-      ...(r.status === "shipped" && r.receivedAt && !r.familyDeletedAt ? { address: addresses.get(String(r.familyId)) ?? "missing" } : {}),
+      ...(withAddress && r.status === "shipped" && r.receivedAt && !r.familyDeletedAt ? { address: addresses.get(String(r.familyId)) ?? "missing" } : {}),
       ...(r.orderedOnline ? { boughtOnline: { vendor: r.orderedOnline.vendor, vendorOrderRef: r.orderedOnline.vendorOrderRef, actualCostCents: r.orderedOnline.actualCostCents } } : {}),
     };
   };
-  const list = ([rows, total]: [AdminRaw[], number], who: boolean): AdminList => ({ rows: rows.map((r) => toRow(r, who)), total });
+  const list = ([rows, total]: [AdminRaw[], number], who: boolean, withAddress = false): AdminList => ({ rows: rows.map((r) => toRow(r, who, withAddress)), total });
   const buyList: AdminList = { rows: toBuyOnline[0].map((r) => ({ ...toRow(r, true), toBuy: toBuy(r) })), total: toBuyOnline[1] };
-  return { toBuyOnline: buyList, substitutes: list(substitutes, false), inTransit: list(inTransit, false), toSend: list(toSend, true), delivered: list(delivered, true), limit: ADMIN_LIMIT };
+  return {
+    toBuyOnline: buyList,
+    substitutes: list(substitutes, false),
+    inTransit: list(inTransit, false),
+    toSend: list(toSend, true, true),
+    heldAtWarehouse: list(held, true),
+    sendFrom: startOfDayInZone(season.shipping.from),
+    delivered: list(delivered, true),
+    limit: ADMIN_LIMIT,
+  };
 }
 
 /** Admin-only buying facts of house-store items (one query). Never sent to a family page. */
@@ -618,14 +663,32 @@ export async function markReceived(adminId: string, rawId: string, now = new Dat
   );
 }
 
+export type SendResult = AdminStepResult | { ok: false; error: "notYet" };
+
 /**
  * Sent on to the family → "delivered", then the parent is emailed right away (best effort: a
  * failed email is retried by the daily job; the delivery itself stands either way).
+ * S3 review: the season gate (sendableNow) is IN the compare-and-set filter, so a crafted POST can't send a house
+ * gift held at the warehouse before December → "notYet" (like markShipped's "notYet" for partner stores).
  */
-export async function markSentToFamily(adminId: string, rawId: string, now = new Date()): Promise<AdminStepResult> {
+export async function markSentToFamily(adminId: string, rawId: string, now = new Date()): Promise<SendResult> {
   const id = normalizeObjectId(rawId);
   if (!id) return notFound;
-  const r = await adminStep(adminId, id, { status: "shipped", receivedAt: trusted({ $ne: null }) }, { status: "delivered", deliveredAt: now, deliveredByUserId: adminId }, {}, "wish.deliver", {});
+  await connectDb();
+  const house = await platformStoreIds();
+  const newest = newestShippableYear(await getSeasonState(now));
+  const r = await adminStep(
+    adminId,
+    id,
+    { status: "shipped", receivedAt: trusted({ $ne: null }), $or: sendableNow(house, newest) },
+    { status: "delivered", deliveredAt: now, deliveredByUserId: adminId },
+    {},
+    "wish.deliver",
+    {},
+  );
+  // Refused: say WHY when it's the season gate (the admin should wait, not reload). Read after the transaction: a
+  // gift that changed in between only gets a different message, never a different outcome.
+  if (!r.ok && r.error === "changed" && (await WishListItem.exists({ _id: id, ...heldAtWarehouseFilter(house, newest) }))) return { ok: false, error: "notYet" };
   if (r.ok) {
     await notifyFamilies([id]);
     await deleteAddressIfDone(adminId, id);
@@ -650,8 +713,8 @@ export type OrderOnlineResult =
  *  - Only a HOUSE-store gift: a partner store ships its own gifts (markShipped); anything else → notFound.
  *  - Price rise rule (owner default): we absorb up to PHOTO_GIFT_ABSORB_CENTS above the gift price (the Christmas
  *    Magic already spent). Above that → "overLimit" and NOTHING changes.
- *  - Compare-and-set inside adminStep: still locked, still the house store's, not waiting for a substitute, same cost
- *    as when the limit was checked; else "changed" (two admins, double click). Audited ("wish.order_online": ids, enum
+ *  - Compare-and-set inside adminStep: still locked, still the house store's, not waiting for a substitute, family
+ *    not deleted (S3 review), same cost as when the limit was checked; else "changed" (two admins, double click). Audited ("wish.order_online": ids, enum
  *    and cents only, never the vendor's order number).
  */
 export async function markBoughtOnline(adminId: string, rawId: string, raw: unknown, now = new Date()): Promise<OrderOnlineResult> {
@@ -663,17 +726,19 @@ export async function markBoughtOnline(adminId: string, rawId: string, raw: unkn
   await connectDb();
   const house = await platformStoreIds();
   const w = await WishListItem.findOne({ _id: id, storeId: trusted({ $in: house }) })
-    .select("status needsSubstitute costCentipoints")
-    .lean<{ status: string; needsSubstitute?: boolean; costCentipoints: number }>();
+    .select("status needsSubstitute costCentipoints familyDeletedAt")
+    .lean<{ status: string; needsSubstitute?: boolean; costCentipoints: number; familyDeletedAt?: Date | null }>();
   if (!w) return notFound;
-  // Already bought / not locked yet: say so before judging the price (the admin should reload, not re-type a cost).
-  if (w.status !== "locked" || w.needsSubstitute) return { ok: false, error: "changed" };
+  // Already bought / not locked yet / family deleted its account (S3 review: nobody to give it to, so nothing is
+  // bought; the gift is no longer on the list): say so before judging the price (reload, don't re-type a cost).
+  if (w.status !== "locked" || w.needsSubstitute || w.familyDeletedAt) return { ok: false, error: "changed" };
   const priceCents = w.costCentipoints; // 1 centipoint = 1 retail cent (itemPriceCentsToCentipoints)
   if (!withinAbsorbLimit(priceCents, v.actualCostCents)) return { ok: false, error: "overLimit", maxCents: maxOnlineCostCents(priceCents) };
   return adminStep(
     adminId,
     id,
-    { storeId: trusted({ $in: house }), status: "locked", needsSubstitute: trusted({ $ne: true }), costCentipoints: priceCents },
+    // familyDeletedAt: null too: a family deleting its account between the read above and this write is still refused.
+    { storeId: trusted({ $in: house }), status: "locked", needsSubstitute: trusted({ $ne: true }), costCentipoints: priceCents, familyDeletedAt: null },
     {
       status: "shipped",
       shippedAt: now,

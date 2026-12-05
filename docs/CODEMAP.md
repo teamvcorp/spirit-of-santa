@@ -1210,6 +1210,29 @@ bottom of the spec. Charity on receipts = The Von Der Becke Academy Corp (EIN 46
     page audit 265/265 (labels page audited EMPTY: no seeded labels, so the label boxes themselves were not contrast-checked).
   - NOT built here: the substitute flow for over-limit buys (refused only), vision call, snap page, admin approval
     queue (S5's approve form writes Item.retailer/productUrl; until then only hand-seeded data has them).
+  - S3 review (2026-12-05): 2 findings, both FIXED.
+    1. Medium: markBoughtOnline moves a house gift to "shipped" at ANY time of year, so after "Received" it landed in
+       "To send" (decrypted address + live "Sent to family" button, months early; and it could push December partner
+       gifts past ADMIN_LIMIT). Fix in fulfilment.ts: ONE private rule `sendableNow(house, newest)` (`$or`: partner
+       store | seasonYear <= newestShippableYear | familyDeletedAt set) used by BOTH adminFulfilment `toSend` and
+       markSentToFamily's compare-and-set; the complement `heldAtWarehouseFilter` feeds a new read-only list
+       `heldAtWarehouse` (+ `sendFrom` date) shown as "Held at the warehouse until December" (only when non-empty; no
+       address decrypted: `toRow(..., withAddress)` is true for To send only; no button). markSentToFamily returns
+       `SendResult` = AdminStepResult | "notYet" (StepState error + copy `Fulfilment.errors.notYet`, heldTitle/heldIntro
+       EN+ES). Partner gifts are unaffected (they passed canShipGift at markShipped, and that never closes again); a
+       deleted family's held gift can still be closed with "Keep" (nothing is sent).
+    2. Low (owner default, see plan "Buying"): a deleted family's LOCKED house gift is never bought: `familyDeletedAt:
+       null` in the toBuyOnline filter, in markBoughtOnline's pre-read (→ "changed") and in its compare-and-set (race).
+       Partner gifts differ: the store already set one aside. The page's deleted-family branch in "To buy online" was
+       removed (unreachable). Such rows stay locked in the DB (the spent Christmas Magic stays with Spirit of Santa).
+    E2E browser-snap-buying.ts now 42/42 (+9: deleted-family gift not listed + server refusal; held gift listed
+    read-only, not in To send, server list has no address, markSentToFamily → notYet + no audit; deleted family's held
+    gift → To send with only Keep, closes OK). The script uses seasonYear = newestShippableYear (sent gift) and +1
+    (held gifts), so it passes in any month and never touches the season. Regressions: browser-admin-fulfilment 16/16,
+    browser-admin-payouts 19/19, snap-money 34/34, browser-house-store 38 + 2 SKIP (frozen season, expected),
+    browser-family-address 20/20, browser-family-deliver-then-delete 24/24, browser-family-erase 31/31; turbo 44/44.
+    Gotcha: `turbo check-types` runs `next typegen` into each app's .next, which can crash a running dev server
+    (HTTP 500 "Jest worker ... child process exceptions"): curl /signin for a 200 (restart if not) before browser E2Es.
 
 ## Open items / TODO
 

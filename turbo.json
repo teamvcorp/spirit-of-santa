@@ -48,6 +48,8 @@
         "ADDRESS_ENCRYPTION_KEY",
         "FAMILY_PROMO_CODE",
         "DEED_QR_KEY",
+        "ANTHROPIC_API_KEY",
+        "SOS_FAKE_VISION",
         "VERCEL",
         "VERCEL_ENV",
         "STRIPE_PAYMENT_METHOD_CONFIG",

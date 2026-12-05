@@ -1,0 +1,90 @@
+"use client";
+/**
+ * The camera button (Snap a Gift S4). No camera library (owner rule): a plain <input type=file capture> opens the
+ * phone's own camera app (so the site's `camera=()` permissions policy stays as it is), and a <canvas> in the browser:
+ *  - applies the photo's rotation, shrinks it to ≤ PHOTO_GIFT_MAX_EDGE_PX on the long edge,
+ *  - re-encodes it as JPEG, which drops EXIF (GPS location, camera, time) BEFORE it leaves the device.
+ * The server re-encodes it again and checks everything; this only makes uploads small and private by default.
+ * Nothing is shown back (no preview): the picture is never kept, here or on the server.
+ */
+import { startTransition, useActionState, useState } from "react";
+import { useTranslations } from "next-intl";
+import { PHOTO_GIFT_MAX_EDGE_PX } from "@repo/lib/limits";
+import { Alert } from "@repo/ui/alert";
+import { buttonClass } from "@repo/ui/button";
+import { useHydrated } from "@repo/ui/use-hydrated";
+import { Link } from "@/i18n/navigation";
+import { snapAction, type SnapState } from "./actions";
+
+const INITIAL: SnapState = { status: "idle" };
+
+/** Rotate, shrink and re-encode in the browser (EXIF dropped). Throws if the browser can't read the file. */
+async function shrinkToJpeg(file: File): Promise<Blob> {
+  const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+  try {
+    const scale = Math.min(1, PHOTO_GIFT_MAX_EDGE_PX / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("no canvas");
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    return await new Promise<Blob>((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("encode"))), "image/jpeg", 0.85));
+  } finally {
+    bitmap.close();
+  }
+}
+
+export function SnapForm({ kidId }: { kidId: string }) {
+  const t = useTranslations("Snap");
+  const [state, action, pending] = useActionState(snapAction, INITIAL);
+  const [unreadable, setUnreadable] = useState(false);
+  const hydrated = useHydrated();
+  const busy = pending || !hydrated;
+
+  async function onPick(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = ""; // the same picture can be picked again after a "try again"
+    if (!file) return;
+    setUnreadable(false);
+    let jpeg: Blob;
+    try {
+      jpeg = await shrinkToJpeg(file);
+    } catch {
+      setUnreadable(true);
+      return;
+    }
+    const fd = new FormData();
+    fd.set("kidId", kidId);
+    fd.set("photo", jpeg, "snap.jpg");
+    startTransition(() => action(fd));
+  }
+
+  const error = unreadable ? t("errors.badPhoto") : state.status === "error" && state.error ? (state.error === "reject" ? t(`errors.reject.${state.reason ?? "unsure"}` as never) : t(`errors.${state.error}` as never)) : null;
+  return (
+    // data-nonce changes with every answer (tests wait for a NEW answer instead of reading the previous one).
+    <div className="flex flex-col gap-4" data-testid="snap-form" data-nonce={state.nonce ?? ""}>
+      {state.status === "done" && !pending && (
+        <Alert>
+          <span data-testid="snap-sent">{t("sent")}</span>{" "}
+          <Link href={`/kids/${kidId}#wishlist`} className="font-semibold underline underline-offset-4">
+            {t("back")}
+          </Link>
+        </Alert>
+      )}
+      {error && !pending && (
+        <Alert tone="error">
+          <span data-testid="snap-error" data-error={unreadable ? "badPhoto" : state.error} data-reason={state.reason}>
+            {error}
+          </span>
+        </Alert>
+      )}
+      {pending && <p role="status">{t("sending")}</p>}
+      {/* A label styled as a button opens the camera / photo picker; the input itself is visually hidden but focusable. */}
+      <label className={buttonClass("festive", busy ? "pointer-events-none self-start opacity-60" : "self-start cursor-pointer")}>
+        {t("choose")}
+        <input type="file" name="photo" accept="image/*" capture="environment" className="sr-only" disabled={busy} onChange={onPick} data-testid="snap-input" />
+      </label>
+    </div>
+  );
+}

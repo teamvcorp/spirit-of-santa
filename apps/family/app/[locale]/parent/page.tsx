@@ -18,6 +18,7 @@ import { listPendingThankNotes } from "@repo/deeds/deeds";
 import { ThankNotes } from "./thank-notes";
 import { getLocale } from "next-intl/server";
 import { buttonClass } from "@repo/ui/button";
+import { parentSnapView } from "@repo/families/photo-gifts";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("Parent");
@@ -32,6 +33,9 @@ async function Content() {
   const format = await getFormatter();
   const kidT = await getTranslations("Kid");
   const pendingNotes = await listPendingThankNotes(parent, (await getLocale()) as "en" | "es", kidT("aDeed"));
+  // Snap a Gift (S4): who has it on, and requests the elves couldn't get (the child sees nothing about these).
+  const [snap, snapT] = [await parentSnapView(parent), await getTranslations("Snap.parent")];
+  const snapOn = new Set(snap.kids.filter((k) => k.optedIn).map((k) => k.id));
   return (
     <>
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
@@ -69,6 +73,20 @@ async function Content() {
           <ThankNotes notes={pendingNotes} />
         </Card>
       )}
+      {snap.notes.length > 0 && (
+        <Card className="mb-6" data-testid="snap-notes">
+          <h2 className="mb-1 text-lg font-semibold">{snapT("notesTitle")}</h2>
+          <p className="mb-3 text-sm text-muted">{snapT("notesIntro")}</p>
+          <ul className="flex flex-col gap-2 text-sm">
+            {/* AI-named product, parent-only, plain text (React escapes it); never shown on a child's page. */}
+            {snap.notes.map((n) => (
+              <li key={n.id} data-testid="snap-note">
+                {snapT("note", { name: n.kidName, product: [n.brand, n.productName].filter(Boolean).join(" ") })}
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
       <Card>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-lg font-semibold">{t("kidsTitle")}</h2>
@@ -90,6 +108,7 @@ async function Content() {
                   <p className="text-sm" data-testid={`tally-${k.id}`}>
                     {tallies.has(k.id) && <>{t("tally", { nice: tallies.get(k.id)!.nice, naughty: tallies.get(k.id)!.naughty, year: tallies.get(k.id)!.listYear })} · </>}
                     {t("capLine", { cap: k.itemCap })}
+                    {snap.switchOn && snapOn.has(k.id) && <> · {snapT("dashboardOn")}</>}
                   </p>
                   {k.registered && (
                     <div className="mt-2 flex flex-wrap items-center gap-3">

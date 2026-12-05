@@ -20,7 +20,7 @@
  * Tips arriving later for a deleted child are never credited: the webhook flags them for admin review.
  */
 import "server-only";
-import { ActionToken, AuditLog, connectDb, Deed, ensureLock, Family, Item, Kid, KidVote, PayLaterRequest, takeLock, Transaction, trusted, User, WishListItem, withTransaction, type DbSession } from "@repo/db";
+import { ActionToken, AuditLog, connectDb, Deed, ensureLock, Family, Item, Kid, KidVote, PayLaterRequest, PhotoGiftRequest, takeLock, Transaction, trusted, User, WishListItem, withTransaction, type DbSession } from "@repo/db";
 import { normalizeObjectId } from "@repo/lib/ids";
 import { getSeasonYear, startOfDayInZone } from "@repo/lib/season";
 import { sendEmail } from "@repo/email";
@@ -112,6 +112,9 @@ async function eraseKidInSession(kidId: string, familyId: string, actorUserId: s
   // 4. The child's own records.
   await Deed.deleteMany({ kidId }, { session });
   await KidVote.deleteMany({ kidId }, { session });
+  // Snap a Gift requests (S4): AI descriptions of the child's photos. Nothing a store or the ledger needs (an ADDED
+  // request's gift row above is what stays). S5/S7 also deactivate never-added private items here.
+  await PhotoGiftRequest.deleteMany({ kidId }, { session });
   await Kid.deleteOne({ _id: kidId, familyId }, { session });
   await AuditLog.create([{ actorUserId, action: "kid.delete", targetType: "kid", targetId: kidId, details: { forfeitedCentipoints: magic, giftsReleased: open.length, ...(escrowLeftCentipoints > 0 ? { escrowLeftCentipoints } : {}), ...(shortfallCentipoints > 0 ? { shortfallCentipoints } : {}) } }], { session });
   return true;

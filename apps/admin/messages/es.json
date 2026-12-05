@@ -519,6 +519,11 @@
     "wish_deliver": "Regalo enviado a la familia",
     "wish_substitute": "Regalo sustituto acordado",
     "wish_order_online": "Regalo comprado en línea por Spirit of Santa",
+    "photo_gift_optin": "Foto de un regalo activada para un niño (padre o madre)",
+    "photo_gift_optout": "Foto de un regalo desactivada para un niño (padre o madre)",
+    "photo_gift_max_price": "Precio máximo de Foto de un regalo cambiado (padre o madre)",
+    "photo_gift_submit": "Foto de un regalo enviada a los duendes",
+    "photo_gift_ai_reject": "Foto de un regalo rechazada (no se guardó nada)",
     "payout_record": "Pago a tienda registrado",
     "family_notify_prefs": "Ajustes de correo cambiados",
     "family_address_update": "Dirección de entrega guardada",
@@ -580,7 +585,8 @@
       "receiptsNeedCharity": "Para enviar recibos, escribe el nombre legal y el EIN de la organización.",
       "fromDay": "Elige el día desde el que los recibos cubren los regalos.",
       "shippingAddress": "Escribe la dirección en hasta 6 líneas (300 caracteres).",
-      "badge": "Escribe el monto de la insignia en dólares (por ejemplo 50000) o déjalo vacío."
+      "badge": "Escribe el monto de la insignia en dólares (por ejemplo 50000) o déjalo vacío.",
+      "changed": "Otra persona cambió esto mientras tanto. Recargue e inténtelo otra vez."
     },
     "fromDay": "Los recibos cubren regalos desde",
     "fromDayHint": "El día en que empezó el acuerdo con la organización. Los regalos anteriores nunca reciben recibo.",
@@ -591,7 +597,14 @@
     "shippingMissing": "Falta la dirección de envío: las tiendas no reciben aviso de regalos completos hasta que la guardes.",
     "badgeTitle": "Insignia de donante de Magia Navideña (Estrella Polar)",
     "badge": "Donación mínima de la tienda por temporada (dólares)",
-    "badgeHint": "Una tienda cuyas donaciones de Magia Navideña de esta temporada lleguen a este monto recibe la Estrella Polar en la página Nuestras tiendas. Tu cifra: 50000. Déjalo vacío para no mostrar insignia."
+    "badgeHint": "Una tienda cuyas donaciones de Magia Navideña de esta temporada lleguen a este monto recibe la Estrella Polar en la página Nuestras tiendas. Tu cifra: 50000. Déjalo vacío para no mostrar insignia.",
+    "snapTitle": "Foto de un regalo",
+    "snapIntro": "Los niños fotografían un regalo; la IA lo nombra; los duendes lo buscan (docs/plans/photo-gifts.md). Manténgalo APAGADO hasta que el abogado lo apruebe.",
+    "snapOn": "Foto de un regalo está ACTIVADA.",
+    "snapOff": "Foto de un regalo está APAGADA.",
+    "snapTurnOn": "Activar Foto de un regalo",
+    "snapTurnOff": "Apagar Foto de un regalo",
+    "snapSaved": "Guardado."
   },
   "Donations": {
     "title": "Donaciones de la comunidad",

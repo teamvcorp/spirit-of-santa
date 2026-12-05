@@ -914,5 +914,67 @@
     "label": "A hidden elf! Find him",
     "found": "You found {count} of {total} elves today! Keep looking.",
     "all": "You found all {total} elves today! Merry Christmas!"
+  },
+  "Snap": {
+    "title": "Snap a gift",
+    "intro": "Found a present you love? Take a picture of it, and Santa's elves will try to find it.",
+    "tip": "Only the present in the picture: no people, and no names or writing about you.",
+    "disclosure": "Not every present can be made with Christmas Magic. If Spirit of Santa can't get it, it won't show up on the wish list.",
+    "privacy": "We never keep your picture. A computer helper (AI) looks at it once to name the present, then we let it go.",
+    "lastDay": "You can send pictures until {date}.",
+    "choose": "Take or choose a picture",
+    "sending": "Sending to Santa's elves…",
+    "sent": "Santa's elves are checking your gift!",
+    "back": "Back to my wish list",
+    "link": "Snap a gift I found",
+    "tileTitle": "A present you snapped",
+    "tiles": {
+      "checking": "Santa's elves are checking your gift",
+      "grownUp": "A grown-up needs to say yes",
+      "needsMagic": "Needs {points} more Christmas Magic"
+    },
+    "errors": {
+      "off": "Snap a Gift isn't turned on. Ask a grown-up.",
+      "closed": "Picture time is over for this year. You can still look at your wish list!",
+      "full": "Your wish list is full.",
+      "tooMany": "The elves are still checking your other pictures. Try again when they're done.",
+      "limit": "That's enough pictures for today. Try again tomorrow!",
+      "badPhoto": "We couldn't read that picture. Try taking it again.",
+      "busy": "The elves are busy, try again later.",
+      "notFound": "Something went wrong. Go back and try again.",
+      "reject": {
+        "person": "Let's try again! Take the picture with just the present in it, no people.",
+        "personal_text": "Let's try again! Make sure no names or writing about you are in the picture.",
+        "blocked": "That one can't be a Christmas Magic present. Try a different present!",
+        "not_product": "We couldn't tell what that is. Try again closer up, in good light.",
+        "unsure": "We couldn't tell what that is. Try again closer up, in good light.",
+        "refusal": "We couldn't tell what that is. Try again closer up, in good light."
+      }
+    },
+    "parent": {
+      "title": "Snap a Gift",
+      "intro": "{name} can take a picture of a present they find. A computer helper (AI) names the product from the picture, and Spirit of Santa's elves look for it. Off until you turn it on.",
+      "consent": "What happens to the picture: it is sent once to our AI provider (Anthropic) to name the product. Spirit of Santa never stores it. The provider may keep it for a short time for safety checks and does not use it to train AI. Pictures showing a person or personal writing are refused.",
+      "on": "On since {date}",
+      "off": "Off",
+      "turnOn": "Turn on Snap a Gift for {name}",
+      "turnOff": "Turn off",
+      "turnOffNote": "Turning it off cancels pictures the elves are still checking.",
+      "max": "Highest price for a snapped present (optional)",
+      "maxHint": "In dollars, for example 40. Leave empty for no limit.",
+      "saveMax": "Save highest price",
+      "saved": "Saved.",
+      "dashboardOn": "Snap a Gift: on",
+      "notesTitle": "Snap a Gift",
+      "notesIntro": "Presents the elves couldn't get. Your child doesn't see these.",
+      "note": "We couldn't get this one for {name}: {product}",
+      "errors": {
+        "off": "Snap a Gift is switched off right now.",
+        "changed": "Something changed meanwhile. Please try again.",
+        "invalidMax": "Enter an amount in dollars, like 40 or 39.99, or leave it empty.",
+        "locked": "Enter your PIN again to make changes.",
+        "notFound": "That child wasn't found."
+      }
+    }
   }
 }

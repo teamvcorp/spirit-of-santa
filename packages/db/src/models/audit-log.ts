@@ -22,6 +22,11 @@ export const AUDIT_ACTIONS = [
   "wish.deliver",
   "wish.substitute",
   "wish.order_online",
+  "photo_gift.optin",
+  "photo_gift.optout",
+  "photo_gift.max_price",
+  "photo_gift.submit",
+  "photo_gift.ai_reject",
   "payout.record",
   "family.notify_prefs",
   "family.address_update",
@@ -100,7 +105,7 @@ const auditLogSchema = new Schema(
     /** Who did it. Absent = the system (e.g. the daily job deleting addresses no gift needs). */
     actorUserId: objectId("User", false),
     action: { type: String, enum: AUDIT_ACTIONS, required: true },
-    targetType: { type: String, enum: ["store", "user", "item", "season", "deed_type", "kid", "family", "deed", "settings", "donation_split", "wish_list_item"], required: true },
+    targetType: { type: String, enum: ["store", "user", "item", "season", "deed_type", "kid", "family", "deed", "settings", "donation_split", "wish_list_item", "photo_gift_request"], required: true },
     targetId: { type: Schema.Types.ObjectId, required: true },
     /** Small JSON of what changed, e.g. { from: "pending", to: "approved", discountBps: 2000 }. */
     details: { type: Schema.Types.Mixed },

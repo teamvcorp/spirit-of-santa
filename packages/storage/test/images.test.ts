@@ -79,3 +79,22 @@ test("blobPublicHost builds exactly our store's host", () => {
   assert.equal(blobPublicHost(""), null);
   assert.equal(blobPublicHost("store_evil.com/x"), null);
 });
+
+test("processVisionPhoto (Snap a Gift): JPEG out, long edge capped, metadata gone, size/type/garbage refused", async () => {
+  const { processVisionPhoto } = await import("../src/images.ts");
+  const opts = { maxBytes: 2 * 1024 * 1024, maxEdgePx: 1568 };
+  const input = await makePhoto("png", true);
+  const out = await processVisionPhoto(new Blob([new Uint8Array(input)]), opts);
+  const meta = await sharp(out).metadata();
+  assert.equal(meta.format, "jpeg");
+  assert.equal(Math.max(meta.width ?? 0, meta.height ?? 0), 1568);
+  assert.equal(meta.exif, undefined);
+  // Small photos are never enlarged (the dev fake picks its answer by width).
+  const small = await sharp({ create: { width: 301, height: 200, channels: 3, background: "#fff" } }).jpeg().toBuffer();
+  assert.equal((await sharp(await processVisionPhoto(new Blob([new Uint8Array(small)]), opts)).metadata()).width, 301);
+  const code = (p: Promise<unknown>) => p.then(() => "ok", (e: unknown) => (e instanceof ImageUploadError ? e.code : "other"));
+  assert.equal(await code(processVisionPhoto(new Blob([]), opts)), "empty");
+  assert.equal(await code(processVisionPhoto(new Blob([new Uint8Array(small)]), { ...opts, maxBytes: 10 })), "too_large");
+  assert.equal(await code(processVisionPhoto(new Blob(["<svg><script>alert(1)</script></svg>"]), opts)), "unsupported_type");
+  assert.equal(await code(processVisionPhoto(new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3])]), opts)), "unreadable");
+});

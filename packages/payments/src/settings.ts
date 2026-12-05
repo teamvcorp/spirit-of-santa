@@ -5,7 +5,7 @@
  */
 import "server-only";
 import { z } from "zod";
-import { AuditLog, connectDb, PlatformSettings, withTransaction } from "@repo/db";
+import { AuditLog, connectDb, PlatformSettings, trusted, withTransaction, type DbSession } from "@repo/db";
 import { MAX_DONATION_FEE_BPS, MAX_STORE_GIFT_CENTS } from "@repo/lib/limits";
 import { parseIsoDay, startOfDayInZone } from "@repo/lib/season";
 
@@ -24,6 +24,8 @@ export type PlatformSettingsView = {
   shippingAddress: string;
   /** Christmas Magic donor badge threshold per season, cents; null = no badge (founding partners slice 3). */
   donorBadgeCents: number | null;
+  /** Snap a Gift kill switch (S4). false = the feature is off everywhere (the default). */
+  photoGiftsEnabled: boolean;
 };
 
 export async function getPlatformSettings(): Promise<PlatformSettingsView> {
@@ -41,7 +43,44 @@ export async function getPlatformSettings(): Promise<PlatformSettingsView> {
     receiptsFrom: receiptsFromDay ? startOfDayInZone(receiptsFromDay) : null,
     shippingAddress: s?.shippingAddress ?? "",
     donorBadgeCents: typeof s?.donorBadgeCents === "number" ? s.donorBadgeCents : null,
+    photoGiftsEnabled: s?.photoGiftsEnabled === true,
   };
+}
+
+/**
+ * Is Snap a Gift switched on? The ONE reader of the kill switch (S4). Pass `session` to read it inside a transaction
+ * (S5's add gate must: a switch turned off mid-add then conflicts instead of slipping through).
+ */
+export async function photoGiftsSwitchOn(session?: DbSession): Promise<boolean> {
+  await connectDb();
+  const q = PlatformSettings.exists({ key: "platform", photoGiftsEnabled: true });
+  return Boolean(session ? await q.session(session) : await q);
+}
+
+export type PhotoGiftsSwitchResult = { ok: true } | { ok: false; error: "changed" };
+
+/**
+ * Admin: turn Snap a Gift on or off (kill switch). Compare-and-set on the value the admin SAW (`from`): if another
+ * admin flipped it meanwhile, nothing is written ("changed": reload). Audited as settings.update in the same
+ * transaction. Turning it OFF stops new snaps and hides the parent opt-in and the child's link at once; requests
+ * already waiting stay for the admin queue (S5).
+ */
+export async function setPhotoGiftsEnabled(adminUserId: string, from: boolean, to: boolean): Promise<PhotoGiftsSwitchResult> {
+  if (from === to) return { ok: true };
+  await connectDb();
+  // Make sure the ONE settings document exists first (outside the transaction: a duplicate-key race there would abort
+  // it). $setOnInsert only: an existing document is untouched.
+  await PlatformSettings.updateOne({ key: "platform" }, { $setOnInsert: { key: "platform" } }, { upsert: true }).catch((e: unknown) => {
+    if ((e as { code?: number }).code !== 11000) throw e; // another first write won: fine
+  });
+  return withTransaction(async (session) => {
+    // "from: false" also matches a document that never had the field (default off).
+    const filter = from ? { key: "platform", photoGiftsEnabled: true } : { key: "platform", photoGiftsEnabled: trusted({ $ne: true }) };
+    const after = await PlatformSettings.findOneAndUpdate(filter as Record<string, unknown>,{ $set: { photoGiftsEnabled: to, updatedByUserId: adminUserId } }, { session, runValidators: true, returnDocument: "after", projection: { _id: 1 } }).lean();
+    if (!after) return { ok: false, error: "changed" } as const;
+    await AuditLog.create([{ actorUserId: adminUserId, action: "settings.update", targetType: "settings", targetId: String(after._id), details: { photoGiftsEnabled: { from, to } } }], { session });
+    return { ok: true } as const;
+  });
 }
 
 /** "12.5" (percent, up to 2 decimals) → 1250 basis points; null if not a valid fee. */

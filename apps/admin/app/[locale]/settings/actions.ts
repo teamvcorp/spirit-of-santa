@@ -9,7 +9,7 @@ import { randomUUID } from "node:crypto";
 import { refresh } from "next/cache";
 import { requireRole } from "@repo/auth";
 import { sendPendingReceipts } from "@repo/payments/receipts";
-import { percentToBps, updatePlatformSettings } from "@repo/payments/settings";
+import { percentToBps, setPhotoGiftsEnabled, updatePlatformSettings } from "@repo/payments/settings";
 import { parseDollarsToCents } from "@repo/lib/format";
 import { authOptions } from "@/auth";
 
@@ -50,4 +50,20 @@ export async function saveSettingsAction(_prev: SettingsFormState, fd: FormData)
   const { sent } = await sendPendingReceipts({ limit: 10 });
   refresh();
   return { status: "done", sent, nonce: randomUUID() };
+}
+
+export type SnapSwitchState = { status: "idle" | "done" | "error"; error?: "changed"; nonce?: string };
+
+/**
+ * Snap a Gift kill switch (S4). The form sends the value the admin SAW ("from") and the one wanted ("to"): the service
+ * compare-and-sets on "from", so two admins flipping it at once can't silently undo each other. Audited.
+ */
+export async function snapSwitchAction(_prev: SnapSwitchState, fd: FormData): Promise<SnapSwitchState> {
+  const admin = await requireRole(authOptions, "admin");
+  const from = fd.get("from") === "on";
+  const to = fd.get("to") === "on";
+  const r = await setPhotoGiftsEnabled(admin.id, from, to);
+  if (!r.ok) return { status: "error", error: r.error, nonce: randomUUID() };
+  refresh();
+  return { status: "done", nonce: randomUUID() };
 }

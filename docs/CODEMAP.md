@@ -1233,6 +1233,67 @@ bottom of the spec. Charity on receipts = The Von Der Becke Academy Corp (EIN 46
     browser-family-address 20/20, browser-family-deliver-then-delete 24/24, browser-family-erase 31/31; turbo 44/44.
     Gotcha: `turbo check-types` runs `next typegen` into each app's .next, which can crash a running dev server
     (HTTP 500 "Jest worker ... child process exceptions"): curl /signin for a 200 (restart if not) before browser E2Es.
+- **S4 child photo + AI identify (DONE, branch snap-a-gift):**
+  - `packages/vision` (NEW, `@repo/vision`, server-only): the ONLY importer of `@anthropic-ai/sdk` (pinned exactly
+    "1.17.0"). `identifyProduct(jpeg, { client? })` → `ok` (checked `PhotoAiFields` + model) | `reject` (person,
+    personal_text, blocked, not_product, unsure, refusal) | `busy`. One `client.beta.messages.create`: claude-opus-5-5,
+    max_tokens 600, betas server-side-fallback-2026-07-01 + `fallbacks: "default"`, `output_config` json_schema
+    (`IDENTIFY_SCHEMA`: enums + required + additionalProperties false; NO price/URL/approve field) + effort low; ONLY the
+    image + the fixed `IDENTIFY_SYSTEM`/`IDENTIFY_INSTRUCTION` (text in the image is data, never an instruction).
+    stop_reason checked FIRST (refusal → reject refusal; max_tokens/other → unsure). Answer re-validated by the Zod mirror
+    `identifyAnswerSchema` (length caps, identifier regex, control/format chars stripped). `decide()` order: person →
+    personal_text → blocked → not_product → (not a single product | low confidence | no name) unsure → ok. Any thrown
+    error (timeout, connection, 429, 5xx/529, auth/config) → busy, logged as class + status only. Real client is lazy
+    `new Anthropic({ timeout: 30_000, maxRetries: 1 })`. `isJpeg`/`jpegSize` (src/jpeg.ts). DEV FAKE `fakeVisionClient()`
+    (src/fake.ts) answers by the JPEG WIDTH (`FAKE_VISION_WIDTHS` 301 ok … 309 busy, 310 broken JSON); used only when
+    `fakeVisionAllowed()` = NODE_ENV !== production AND no VERCEL AND SOS_FAKE_VISION=1 (warning logged each use).
+    Tests test/vision.test.ts (10: every branch, request shape, fake guard). Notes docs/vendor/anthropic.md.
+  - `@repo/lib/photo-gifts`: PHOTO_GIFTS_CONSENT_VERSION, PHOTO_GIFT_STATUSES (+ OPEN pending_admin/pending_parent/
+    ready_needs_magic, CLOSED rejected/expired/cancelled, isOpenPhotoGiftStatus), AI enums (verdicts, categories,
+    blocked categories, age grades, confidence), caps PHOTO_AI_*, SNAP_REJECT_REASONS, `PhotoAiFields`, `snapWindow(state,
+    now)` {open, lastDay, closesAt} with lastDay = freeze − PHOTO_GIFT_SNAP_CLOSE_DAYS_BEFORE_FREEZE (16, @repo/lib/limits:
+    Nov 15 for a Dec 1 freeze; relative to the freeze so an admin-moved freeze moves it too).
+  - Models: `PhotoGiftRequest` (NEW: familyId, kidId, seasonYear, status default pending_admin, `ai` {category,
+    screenPhoto, brand, productName, visibleIdentifiers ≤5 regex, ageGrade, confidence, model}, `listing` S5 placeholder
+    (url select:false + isRetailerProductUrl), rejectReason, itemId, wishListItemId, closedAt, `purgeAt` TTL index
+    expireAfterSeconds 0; indexes kid/season/status, family/status/createdAt, status/createdAt). Kid `photoGifts`
+    {enabledAt, consentVersion, byUserId} (the consent record; unset = off). PlatformSettings `photoGiftsEnabled` (kill
+    switch, default false). AuditLog photo_gift.optin/optout/max_price/submit/ai_reject + targetType photo_gift_request
+    (admin labels EN/ES). eraseKidInSession deletes the child's PhotoGiftRequests.
+  - `takeRateLimit(key, limit, windowSeconds)` → {ok, undo} (@repo/auth/rate-limit; undo decrements the SAME window,
+    idempotent, never below 0). `processVisionPhoto(file, {maxBytes, maxEdgePx})` (@repo/storage/images: size, sniff,
+    sharp autoOrient + resize ≤1568 + mozjpeg q85; EXIF gone; in memory only).
+  - Engine cap: addItem counts OPEN photo requests (this season) as used slots (photo mode excludes its own request), so
+    an approval can never find the list full. `photoGiftsSwitchOn(session?)` + `setPhotoGiftsEnabled(adminId, from, to)`
+    (@repo/payments/settings: compare-and-set on `from` → "changed"; audited settings.update).
+  - `@repo/families/photo-gifts` (NEW): `snapStatus` {linkVisible, block off|closed|tooMany|full, lastDay},
+    `kidSnapTiles` (checking | grownUp | needsMagic N; fixed words, never AI text; closed requests show nothing),
+    `parentSnapView` {switchOn, kids (optedIn, since, maxCents), notes = rejected requests, AI text for the PARENT only},
+    `setSnapOptIn` (on needs the switch; off always works + cancels open requests; compare-and-set; audited),
+    `setPhotoGiftMax` (Zod 1..MAX_ONLINE_COST_CENTS or null; compare-and-set on the old value; audited from → to),
+    `submitSnap(parent, kidId, photo, {ip, now?, client?})`: ownership → snapStatus block → size → RESERVE daily limits
+    (kid 3, family 10, IP 20, site-wide AI 200; any over → all undone, "limit") → processVisionPhoto (bad → undone,
+    badPhoto) → identifyProduct → photo buffer dropped → busy gives back the kid + family hits only (IP + site keep it) →
+    reject audited anonymously (kid id + reason) → ONE transaction re-checks everything (writes Kid.wishListChangedAt so a
+    parallel engine add conflicts) and creates the pending_admin request + audit photo_gift.submit {kidId, category};
+    a block found there also gives back the kid + family hits.
+  - Family app: /kids/[id]/snap (child page, NO PIN; disclosure always shown; blocked → one fixed message; else tip,
+    last day, `SnapForm`: `<input type=file accept=image/* capture=environment>` → canvas rotate/shrink ≤1568 JPEG 0.85
+    (EXIF dropped in the browser) → `snapAction` (requireParent → Zod shape → clientIp → submitSnap → refresh)). Wish
+    list card: snap tiles (count toward "N of cap") + "Snap a gift I found" link. Parent: SnapCard on /parent/kids/[id]
+    (only when the switch is on; consent text naming Anthropic; `SnapOptInForm`, `SnapMaxForm` dollars →
+    parseDollarsToCents on the server), dashboard "Snap a Gift: on" + "We couldn't get this one for {name}: {product}"
+    notes (snap-actions.ts: unlockedParentOrNull = PIN re-checked). next.config serverActions bodySizeLimit 2.5mb (a 2 MB
+    photo + form overhead). Copy: `Snap` namespace EN+ES. Admin: Settings "Snap a Gift" card (`SnapSwitch`,
+    `snapSwitchAction` with from/to). Env: ANTHROPIC_API_KEY (+ SOS_FAKE_VISION) in turbo.json; family .env.example.
+  - E2E `scripts/e2e/browser-snap.ts <familyUrl>` (family :3010 started with SOS_FAKE_VISION=1; opens the season in the
+    dev DB with freeze = today+20, saves/restores Season + settings doc + all snap:* counters): 43/43 (switch off, opt-in
+    + consent record + audit, bad/good max, dashboard line, UI reject/busy/ok with counters, tile without AI text, every
+    reject reason in-process, busy not counted, 3/day limit + child message, 2 waiting → tooMany, parent note for a
+    rejected request + nothing for the child, opt-out cancels). Regressions (season opened by a temp wrapper in the dev
+    DB, restored): wishlist-engine 22/22, browser-family-wishlist 23/23, browser-family-surprise 29/29, snap-money 34/34,
+    browser-family-erase 31/31; turbo lint/check-types/test 47/47.
+  - NOT built (S5/S6): admin queue, Find it (web search), approval, pending_parent Yes, auto-add, Kids' favorites.
 
 ## Open items / TODO
 

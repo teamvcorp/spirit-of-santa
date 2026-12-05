@@ -63,3 +63,20 @@ nothing, don't count it against their daily limit.
 ## Cost
 claude-opus-5-5: $4 / $20 per million input/output tokens. One photo ≈ ~1,600 input tokens (≈1568px image) + ~200 output:
 well under 1 cent per photo. Daily cap PHOTO_GIFT_AI_CALLS_PER_DAY bounds it.
+
+## What S4 built (SDK 1.17.0, confirmed against the installed types 2026-12-05)
+- `packages/vision` is the ONLY importer of `@anthropic-ai/sdk` (pinned `"1.17.0"`, no caret). `server-only` guards it.
+- Call: `client.beta.messages.create({ model: "claude-opus-5-5", max_tokens: 600, betas: ["server-side-fallback-2026-07-01"],
+  fallbacks: "default", system, messages: [{ role: "user", content: [image, text] }], output_config: { format:
+  { type: "json_schema", schema: IDENTIFY_SCHEMA }, effort: "low" } })`. Types: `Anthropic.Beta.Messages.
+  MessageCreateParamsNonStreaming` (request), `BetaMessage` (response); `fallbacks` is typed `BetaFallbacksParam`.
+- Structured outputs reject `maxLength`/`minLength`/`maxItems`/`minimum`/`maximum`/`pattern`: the JSON schema uses
+  only types, enums, `required`, `additionalProperties: false`; the length caps + identifier regex live in our Zod mirror
+  (`identifyAnswerSchema`, packages/vision/src/schema.ts), which also strips control/format characters (`\p{Cc}\p{Cf}`).
+- The client is INJECTABLE (`identifyProduct(jpeg, { client })`, interface `VisionMessagesClient`): unit tests pass a stub,
+  the real client is created lazily on first use (a missing key fails inside the try → "busy", never a crash).
+- Any thrown error (APIConnectionError incl. timeout, 429, 5xx/529, auth) → `{ kind: "busy" }`; logged as class name +
+  status only (never the photo, never the key).
+- Fake client for dev/E2E: `fakeVisionClient()` (src/fake.ts), answer chosen by the JPEG's WIDTH (`FAKE_VISION_WIDTHS`).
+  Used ONLY when `fakeVisionAllowed(env)`: `NODE_ENV !== "production"` AND `VERCEL` unset AND `SOS_FAKE_VISION === "1"`.
+  It logs a warning each time it is used. Production builds can never pick it (NODE_ENV is "production" there).

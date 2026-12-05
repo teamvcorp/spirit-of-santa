@@ -9,6 +9,10 @@ import { birthYearRange } from "@repo/families/schemas";
 import { Link } from "@/i18n/navigation";
 import { requireUnlockedPage } from "@/lib/parent";
 import { KidForm } from "../../parent-forms";
+import { getLocale } from "next-intl/server";
+import { parentSnapView } from "@repo/families/photo-gifts";
+import { formatLongDate } from "@repo/lib/format";
+import { SnapMaxForm, SnapOptInForm } from "./snap-forms";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("Parent");
@@ -26,6 +30,30 @@ async function Guarded({ params }: { params: PageProps<"/[locale]/parent/kids/[i
   return <KidForm id={kid.id} initial={{ firstName: kid.firstName, birthYear: String(kid.birthYear), displayName: kid.displayName, itemCap: String(kid.itemCap) }} minYear={min} maxYear={max} />;
 }
 
+/**
+ * Snap a Gift (S4): this child's opt-in + optional highest price. Shown only while the kill switch is ON (off = the
+ * feature doesn't exist for families). The consent text sits right above the switch.
+ */
+async function SnapCard({ params }: { params: PageProps<"/[locale]/parent/kids/[id]">["params"] }) {
+  await connection();
+  const { id } = await params;
+  const parent = await requireUnlockedPage(`/parent/kids/${id}`);
+  const view = await parentSnapView(parent);
+  const kid = view.kids.find((k) => k.id === id);
+  if (!view.switchOn || !kid) return null;
+  const [t, locale] = await Promise.all([getTranslations("Snap.parent"), getLocale()]);
+  return (
+    <Card className="mt-6" data-testid="snap-card">
+      <h2 className="mb-2 text-lg font-semibold">{t("title")}</h2>
+      <p className="mb-2 text-sm">{t("intro", { name: kid.firstName })}</p>
+      <p className="mb-4 text-sm text-muted" data-testid="snap-consent">{t("consent")}</p>
+      <SnapOptInForm kidId={kid.id} name={kid.firstName} optedIn={kid.optedIn} since={kid.since ? formatLongDate(kid.since, locale, "long") : ""} />
+      <hr className="my-5 border-foreground/10" />
+      <SnapMaxForm kidId={kid.id} max={kid.maxCents === null ? "" : (kid.maxCents / 100).toFixed(2)} />
+    </Card>
+  );
+}
+
 export default async function EditKidPage(props: PageProps<"/[locale]/parent/kids/[id]">) {
   const t = await getTranslations("Parent");
   return (
@@ -39,6 +67,9 @@ export default async function EditKidPage(props: PageProps<"/[locale]/parent/kid
           <Guarded params={props.params} />
         </Suspense>
       </Card>
+      <Suspense fallback={null}>
+        <SnapCard params={props.params} />
+      </Suspense>
     </main>
   );
 }

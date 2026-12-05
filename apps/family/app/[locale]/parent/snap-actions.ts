@@ -1,0 +1,47 @@
+"use server";
+/**
+ * Snap a Gift, parent side (S4): per-child opt-in and optional highest price. Each: requireParent → PIN unlock
+ * re-checked HERE (a Server Action is a public POST) → Zod → @repo/families/photo-gifts (family scoping, kill switch,
+ * compare-and-set, audit) → refresh.
+ */
+import { randomUUID } from "node:crypto";
+import { refresh } from "next/cache";
+import { z } from "zod";
+import { setPhotoGiftMax, setSnapOptIn } from "@repo/families/photo-gifts";
+import { parseDollarsToCents } from "@repo/lib/format";
+import { formString } from "@repo/lib/form";
+import { OBJECT_ID_RE } from "@repo/lib/ids";
+import { unlockedParentOrNull } from "@/lib/parent";
+
+export type SnapParentState = { status: "idle" | "done" | "error"; error?: string; values?: Record<string, string>; nonce?: string };
+
+const optInSchema = z.object({ kidId: z.string().regex(OBJECT_ID_RE), on: z.enum(["on", "off"]) });
+const maxSchema = z.object({ kidId: z.string().regex(OBJECT_ID_RE), max: z.string().max(20) });
+const fail = (error: string, values?: Record<string, string>): SnapParentState => ({ status: "error", error, values, nonce: randomUUID() });
+
+export async function snapOptInAction(_prev: SnapParentState, fd: FormData): Promise<SnapParentState> {
+  const parent = await unlockedParentOrNull();
+  if (!parent) return fail("locked");
+  const parsed = optInSchema.safeParse({ kidId: formString(fd, "kidId"), on: formString(fd, "on") });
+  if (!parsed.success) return fail("notFound");
+  const r = await setSnapOptIn(parent, parsed.data.kidId, parsed.data.on === "on");
+  if (!r.ok) return fail(r.error);
+  refresh();
+  return { status: "done", nonce: randomUUID() };
+}
+
+export async function snapMaxAction(_prev: SnapParentState, fd: FormData): Promise<SnapParentState> {
+  const values = { max: formString(fd, "max").slice(0, 20) };
+  const parent = await unlockedParentOrNull();
+  if (!parent) return fail("locked", values);
+  const parsed = maxSchema.safeParse({ kidId: formString(fd, "kidId"), max: values.max });
+  if (!parsed.success) return fail("notFound", values);
+  // Dollars typed by the parent → whole cents on the SERVER (empty = no limit).
+  const typed = parsed.data.max.trim();
+  const cents = typed === "" ? null : parseDollarsToCents(typed);
+  if (typed !== "" && (cents === null || cents < 1)) return fail("invalidMax", values);
+  const r = await setPhotoGiftMax(parent, parsed.data.kidId, cents);
+  if (!r.ok) return fail(r.error === "invalid" ? "invalidMax" : r.error, values);
+  refresh();
+  return { status: "done", nonce: randomUUID() };
+}

@@ -914,5 +914,67 @@
     "label": "¡Un duende escondido! Encuéntralo",
     "found": "¡Encontraste {count} de {total} duendes hoy! Sigue buscando.",
     "all": "¡Encontraste los {total} duendes de hoy! ¡Feliz Navidad!"
+  },
+  "Snap": {
+    "title": "Foto de un regalo",
+    "intro": "¿Encontraste un regalo que te encanta? Tómale una foto y los duendes de Santa intentarán encontrarlo.",
+    "tip": "Solo el regalo en la foto: sin personas, y sin nombres ni nada escrito sobre ti.",
+    "disclosure": "No todos los regalos se pueden hacer con Magia Navideña. Si Spirit of Santa no lo puede conseguir, no aparecerá en la lista de deseos.",
+    "privacy": "Nunca guardamos tu foto. Un ayudante de computadora (IA) la mira una vez para nombrar el regalo y luego la dejamos ir.",
+    "lastDay": "Puedes enviar fotos hasta el {date}.",
+    "choose": "Toma o elige una foto",
+    "sending": "Enviando a los duendes de Santa…",
+    "sent": "¡Los duendes de Santa están revisando tu regalo!",
+    "back": "Volver a mi lista de deseos",
+    "link": "Foto de un regalo que encontré",
+    "tileTitle": "Un regalo que fotografiaste",
+    "tiles": {
+      "checking": "Los duendes de Santa están revisando tu regalo",
+      "grownUp": "Un adulto tiene que decir que sí",
+      "needsMagic": "Necesita {points} de Magia Navideña más"
+    },
+    "errors": {
+      "off": "Foto de un regalo no está activada. Pregúntale a un adulto.",
+      "closed": "Se acabó el tiempo de fotos este año. ¡Todavía puedes ver tu lista de deseos!",
+      "full": "Tu lista de deseos está llena.",
+      "tooMany": "Los duendes todavía están revisando tus otras fotos. Inténtalo cuando terminen.",
+      "limit": "Ya son suficientes fotos por hoy. ¡Inténtalo mañana!",
+      "badPhoto": "No pudimos leer esa foto. Intenta tomarla otra vez.",
+      "busy": "Los duendes están ocupados, inténtalo más tarde.",
+      "notFound": "Algo salió mal. Vuelve e inténtalo otra vez.",
+      "reject": {
+        "person": "¡Intentémoslo otra vez! Toma la foto solo con el regalo, sin personas.",
+        "personal_text": "¡Intentémoslo otra vez! Que no salgan nombres ni nada escrito sobre ti en la foto.",
+        "blocked": "Ese no puede ser un regalo de Magia Navideña. ¡Prueba con otro regalo!",
+        "not_product": "No pudimos ver qué es. Inténtalo otra vez más de cerca y con buena luz.",
+        "unsure": "No pudimos ver qué es. Inténtalo otra vez más de cerca y con buena luz.",
+        "refusal": "No pudimos ver qué es. Inténtalo otra vez más de cerca y con buena luz."
+      }
+    },
+    "parent": {
+      "title": "Foto de un regalo",
+      "intro": "{name} puede tomarle una foto a un regalo que encuentre. Un ayudante de computadora (IA) nombra el producto a partir de la foto y los duendes de Spirit of Santa lo buscan. Está apagado hasta que usted lo active.",
+      "consent": "Qué pasa con la foto: se envía una sola vez a nuestro proveedor de IA (Anthropic) para nombrar el producto. Spirit of Santa nunca la guarda. El proveedor puede conservarla por poco tiempo para controles de seguridad y no la usa para entrenar IA. Las fotos que muestran a una persona o escritura personal se rechazan.",
+      "on": "Activada desde el {date}",
+      "off": "Apagada",
+      "turnOn": "Activar Foto de un regalo para {name}",
+      "turnOff": "Apagar",
+      "turnOffNote": "Al apagarla se cancelan las fotos que los duendes todavía están revisando.",
+      "max": "Precio máximo para un regalo fotografiado (opcional)",
+      "maxHint": "En dólares, por ejemplo 40. Déjelo vacío para no poner límite.",
+      "saveMax": "Guardar precio máximo",
+      "saved": "Guardado.",
+      "dashboardOn": "Foto de un regalo: activada",
+      "notesTitle": "Foto de un regalo",
+      "notesIntro": "Regalos que los duendes no pudieron conseguir. Su hijo o hija no ve esto.",
+      "note": "No pudimos conseguir este para {name}: {product}",
+      "errors": {
+        "off": "Foto de un regalo está apagada en este momento.",
+        "changed": "Algo cambió mientras tanto. Inténtelo otra vez.",
+        "invalidMax": "Escriba una cantidad en dólares, como 40 o 39.99, o déjelo vacío.",
+        "locked": "Vuelva a escribir su PIN para hacer cambios.",
+        "notFound": "No se encontró a ese niño."
+      }
+    }
   }
 }

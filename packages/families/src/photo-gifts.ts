@@ -1,0 +1,316 @@
+/**
+ * Snap a Gift, family side (S4, docs/plans/photo-gifts.md). SERVER-ONLY.
+ *
+ *  - Parent (behind the PIN; the CALLER checks the unlock): per-child opt-in (the consent record) and optional max price.
+ *  - Child (own page, no PIN, same signed-in family session as every kid page): `submitSnap` = photo → AI → request.
+ *  - Reads for the pages: `snapStatus` (link + snap page), `kidSnapTiles` (fixed tiles, NO AI text), `parentSnapView`.
+ *
+ * Rules (owner 2026-12-05), all re-checked on the server: kill switch on (PlatformSettings) · child opted in · season
+ * open and on/before the last snap day (snapWindow) · a free wish-list slot (gifts + waiting requests < cap) · fewer
+ * than PHOTO_GIFT_MAX_OPEN_PER_KID waiting · daily limits (kid 3, family 10, IP 20, whole site 200 AI calls).
+ * Backed Christmas Magic is NOT needed to snap (the tile says "Needs N more Christmas Magic" instead).
+ *
+ * The photo: size check → server re-encode (sharp, in memory, EXIF gone) → ONE AI call → dropped. It is never written
+ * anywhere. A reject or "busy" stores NOTHING about the photo (a reject leaves one anonymous audit row: kid id + reason).
+ */
+import "server-only";
+import { z } from "zod";
+import { ownFamilyId, type Parent } from "@repo/auth/family-owner";
+import { ipKey, takeRateLimit } from "@repo/auth/rate-limit";
+import { AuditLog, connectDb, Kid, PhotoGiftRequest, trusted, WishListItem, withTransaction, type DbSession } from "@repo/db";
+import { normalizeObjectId } from "@repo/lib/ids";
+import {
+  PHOTO_GIFT_AI_CALLS_PER_DAY,
+  PHOTO_GIFT_MAX_BYTES,
+  PHOTO_GIFT_MAX_EDGE_PX,
+  PHOTO_GIFT_MAX_OPEN_PER_KID,
+  PHOTO_GIFT_PER_FAMILY_DAY,
+  PHOTO_GIFT_PER_IP_DAY,
+  PHOTO_GIFT_PER_KID_DAY,
+  PHOTO_GIFT_RETENTION_DAYS,
+} from "@repo/lib/limits";
+import { MAX_ONLINE_COST_CENTS, PHOTO_GIFT_OPEN_STATUSES, PHOTO_GIFTS_CONSENT_VERSION, snapWindow, type SnapRejectReason } from "@repo/lib/photo-gifts";
+import { itemPriceCentsToCentipoints } from "@repo/lib/points";
+import { DAY_MS } from "@repo/lib/time";
+import { photoGiftsSwitchOn } from "@repo/payments/settings";
+import { ImageUploadError, processVisionPhoto } from "@repo/storage/images";
+import { getSeasonState } from "@repo/stores/season";
+import { identifyProduct, type VisionMessagesClient } from "@repo/vision";
+import { backedAvailableCentipoints } from "@repo/wishlists/backing";
+import { CAP_STATUSES } from "@repo/wishlists/rules";
+
+const DAY_SECONDS = 24 * 3600;
+const OPEN = () => trusted({ $in: [...PHOTO_GIFT_OPEN_STATUSES] });
+
+type KidLite = { _id: unknown; firstName: string; itemCap?: number | null; photoGifts?: { enabledAt?: Date } | null; photoGiftMaxCents?: number | null };
+
+/** The parent's own REGISTERED, not archived child (other families' children look missing). */
+async function ownKid(parent: Parent, rawKidId: string, session?: DbSession): Promise<{ kid: KidLite; fid: string; kidId: string } | null> {
+  const kidId = normalizeObjectId(rawKidId);
+  const fid = await ownFamilyId(parent);
+  if (!kidId || !fid) return null;
+  await connectDb();
+  const q = Kid.findOne({ _id: kidId, familyId: fid, archivedAt: null, "registration.status": "registered" }).select("firstName itemCap photoGifts photoGiftMaxCents");
+  const kid = await (session ? q.session(session) : q).lean<KidLite>();
+  return kid ? { kid, fid, kidId } : null;
+}
+
+/** Gifts on the list + requests still waiting (each holds a slot), this season. */
+async function slotUse(kidId: string, seasonYear: number, session?: DbSession) {
+  const gifts = WishListItem.countDocuments({ kidId, seasonYear, status: trusted({ $in: [...CAP_STATUSES] }) });
+  const waiting = PhotoGiftRequest.countDocuments({ kidId, seasonYear, status: OPEN() });
+  // Sequential on purpose: never two operations at once on one transaction session (reuse map rule).
+  const g = await (session ? gifts.session(session) : gifts);
+  const w = await (session ? waiting.session(session) : waiting);
+  return { gifts: g, waiting: w };
+}
+
+export type SnapBlock = "off" | "closed" | "full" | "tooMany";
+
+export type SnapStatus = {
+  /** The child page shows the "Snap a gift" link only when this is true (switch on + opted in + window open). */
+  linkVisible: boolean;
+  /** Why a snap can't be sent right now (null = it can). */
+  block: SnapBlock | null;
+  lastDay: string;
+};
+
+/** Pure order of the checks (the page and submitSnap agree on it). */
+function blockFor(s: { switchOn: boolean; optedIn: boolean; windowOpen: boolean; used: number; cap: number; waiting: number }): SnapBlock | null {
+  if (!s.switchOn || !s.optedIn) return "off";
+  if (!s.windowOpen) return "closed";
+  if (s.waiting >= PHOTO_GIFT_MAX_OPEN_PER_KID) return "tooMany";
+  if (s.used >= s.cap) return "full";
+  return null;
+}
+
+/** For the child's page (link) and the snap page. null = not this family's registered child. */
+export async function snapStatus(parent: Parent, rawKidId: string, now = new Date()): Promise<SnapStatus | null> {
+  const own = await ownKid(parent, rawKidId);
+  if (!own) return null;
+  const [switchOn, season] = [await photoGiftsSwitchOn(), await getSeasonState(now)];
+  const win = snapWindow(season, now);
+  const { gifts, waiting } = await slotUse(own.kidId, season.year);
+  const optedIn = Boolean(own.kid.photoGifts?.enabledAt);
+  return {
+    linkVisible: switchOn && optedIn && win.open,
+    block: blockFor({ switchOn, optedIn, windowOpen: win.open, used: gifts + waiting, cap: own.kid.itemCap ?? 5, waiting }),
+    lastDay: win.lastDay,
+  };
+}
+
+/** What the CHILD sees for a waiting request: fixed words only (never the AI's text). */
+export type SnapTile = { id: string; kind: "checking" | "grownUp" | "needsMagic"; needCentipoints: number };
+
+/**
+ * Tiles for the child's wish list. Rejected / expired / cancelled requests show NOTHING (owner); an added one is a
+ * normal wish row by then. "needsMagic" (S5 sets ready_needs_magic) = admin price − backed Christmas Magic now.
+ */
+export async function kidSnapTiles(parent: Parent, rawKidId: string, now = new Date()): Promise<SnapTile[]> {
+  const own = await ownKid(parent, rawKidId);
+  if (!own) return [];
+  const season = await getSeasonState(now);
+  const rows = await PhotoGiftRequest.find({ kidId: own.kidId, seasonYear: season.year, status: OPEN() })
+    .sort({ createdAt: 1 })
+    .limit(10)
+    .select("status listing.priceCents")
+    .lean<{ _id: unknown; status: string; listing?: { priceCents?: number | null } | null }[]>();
+  let backed: number | null = null;
+  const tiles: SnapTile[] = [];
+  for (const r of rows) {
+    if (r.status === "ready_needs_magic" && r.listing?.priceCents) {
+      // Read-only transaction: backedAvailableCentipoints reads the ledger + payments as one snapshot.
+      backed ??= await withTransaction((s) => backedAvailableCentipoints(own.kidId, s, now));
+      tiles.push({ id: String(r._id), kind: "needsMagic", needCentipoints: Math.max(0, itemPriceCentsToCentipoints(r.listing.priceCents) - backed) });
+    } else tiles.push({ id: String(r._id), kind: r.status === "pending_parent" ? "grownUp" : "checking", needCentipoints: 0 });
+  }
+  return tiles;
+}
+
+export type ParentSnapKid = { id: string; firstName: string; optedIn: boolean; since: Date | null; maxCents: number | null };
+export type ParentSnapNote = { id: string; kidName: string; brand: string; productName: string; at: Date };
+
+/**
+ * The parent area: is the feature on, each child's opt-in + max, and "We couldn't get this one" notes (rejected
+ * requests; the TTL removes them PHOTO_GIFT_RETENTION_DAYS after closing). AI text is shown to the PARENT only.
+ */
+export async function parentSnapView(parent: Parent): Promise<{ switchOn: boolean; kids: ParentSnapKid[]; notes: ParentSnapNote[] }> {
+  const fid = await ownFamilyId(parent);
+  if (!fid) return { switchOn: false, kids: [], notes: [] };
+  await connectDb();
+  const switchOn = await photoGiftsSwitchOn();
+  const kids = await Kid.find({ familyId: fid, archivedAt: null, "registration.status": "registered" })
+    .sort({ createdAt: 1 })
+    .select("firstName photoGifts photoGiftMaxCents")
+    .lean<KidLite[]>();
+  const names = new Map(kids.map((k) => [String(k._id), k.firstName]));
+  const rejected = await PhotoGiftRequest.find({ familyId: fid, status: "rejected" })
+    .sort({ closedAt: -1 })
+    .limit(20)
+    .select("kidId ai.brand ai.productName closedAt updatedAt")
+    .lean<{ _id: unknown; kidId: unknown; ai?: { brand?: string; productName?: string }; closedAt?: Date; updatedAt?: Date }[]>();
+  return {
+    switchOn,
+    kids: kids.map((k) => ({ id: String(k._id), firstName: k.firstName, optedIn: Boolean(k.photoGifts?.enabledAt), since: k.photoGifts?.enabledAt ?? null, maxCents: k.photoGiftMaxCents ?? null })),
+    notes: rejected
+      .filter((r) => names.has(String(r.kidId)))
+      .map((r) => ({ id: String(r._id), kidName: names.get(String(r.kidId))!, brand: r.ai?.brand ?? "", productName: r.ai?.productName ?? "", at: r.closedAt ?? r.updatedAt ?? new Date(0) })),
+  };
+}
+
+export type ParentSnapResult = { ok: true } | { ok: false; error: "notFound" | "off" | "changed" | "invalid" };
+
+/**
+ * Parent turns Snap a Gift on/off for one child (CALLER checks the PIN). ON = the consent record: when, which parent,
+ * which wording (PHOTO_GIFTS_CONSENT_VERSION); only while the kill switch is on. OFF always works: it removes the
+ * record and CANCELS the child's waiting requests (they close and are purged later), in one audited transaction.
+ * Compare-and-set on the current state, so a double click or two tabs can't write twice.
+ */
+export async function setSnapOptIn(parent: Parent, rawKidId: string, on: boolean, now = new Date()): Promise<ParentSnapResult> {
+  const own = await ownKid(parent, rawKidId);
+  if (!own) return { ok: false, error: "notFound" };
+  if (on && !(await photoGiftsSwitchOn())) return { ok: false, error: "off" };
+  const { kidId, fid } = own;
+  return withTransaction(async (session): Promise<ParentSnapResult> => {
+    if (on) {
+      const r = await Kid.updateOne(
+        { _id: kidId, familyId: fid, archivedAt: null, photoGifts: null },
+        { $set: { photoGifts: { enabledAt: now, consentVersion: PHOTO_GIFTS_CONSENT_VERSION, byUserId: parent.id } } },
+        { session, runValidators: true },
+      );
+      if (r.modifiedCount !== 1) return { ok: true }; // already on (another tab): nothing to record twice
+      await AuditLog.create([{ actorUserId: parent.id, action: "photo_gift.optin", targetType: "kid", targetId: kidId, details: { consentVersion: PHOTO_GIFTS_CONSENT_VERSION } }], { session });
+      return { ok: true };
+    }
+    const r = await Kid.updateOne({ _id: kidId, familyId: fid, photoGifts: trusted({ $ne: null }) }, { $unset: { photoGifts: 1 } }, { session });
+    if (r.modifiedCount !== 1) return { ok: true }; // already off
+    const cancelled = await PhotoGiftRequest.updateMany(
+      { kidId, status: OPEN() },
+      { $set: { status: "cancelled", closedAt: now, purgeAt: new Date(now.getTime() + PHOTO_GIFT_RETENTION_DAYS * DAY_MS) } },
+      { session },
+    );
+    await AuditLog.create([{ actorUserId: parent.id, action: "photo_gift.optout", targetType: "kid", targetId: kidId, details: { cancelled: cancelled.modifiedCount } }], { session });
+    return { ok: true };
+  });
+}
+
+/** Whole cents, ≥ 1, at most MAX_ONLINE_COST_CENTS (a typo guard; there is NO platform maximum by owner rule). */
+export const photoGiftMaxSchema = z.number().int().min(1).max(MAX_ONLINE_COST_CENTS).nullable();
+
+/** Parent's optional highest price for this child's photo gifts (null = no cap). Audited with from → to. */
+export async function setPhotoGiftMax(parent: Parent, rawKidId: string, rawCents: number | null): Promise<ParentSnapResult> {
+  const parsed = photoGiftMaxSchema.safeParse(rawCents);
+  if (!parsed.success) return { ok: false, error: "invalid" };
+  const own = await ownKid(parent, rawKidId);
+  if (!own) return { ok: false, error: "notFound" };
+  const from = own.kid.photoGiftMaxCents ?? null;
+  const to = parsed.data;
+  if (from === to) return { ok: true };
+  return withTransaction(async (session): Promise<ParentSnapResult> => {
+    // Compare-and-set on the value we read: a change from another tab in between → "changed" (reload and retry).
+    const r = await Kid.updateOne(
+      { _id: own.kidId, familyId: own.fid, photoGiftMaxCents: from },
+      to === null ? { $unset: { photoGiftMaxCents: 1 } } : { $set: { photoGiftMaxCents: to } },
+      { session, runValidators: true },
+    );
+    if (r.modifiedCount !== 1) return { ok: false, error: "changed" };
+    await AuditLog.create([{ actorUserId: parent.id, action: "photo_gift.max_price", targetType: "kid", targetId: own.kidId, details: { from, to } }], { session });
+    return { ok: true };
+  });
+}
+
+export type SnapError = "notFound" | SnapBlock | "limit" | "badPhoto" | "busy" | "reject";
+export type SnapResult = { ok: true } | { ok: false; error: SnapError; reason?: SnapRejectReason };
+
+/**
+ * The child's snap. `photo` = the upload (the browser already shrank it; we never trust that). `ip` = the request's
+ * client IP (rate limit only; never stored or sent to the AI). `client` = injected vision client (tests); default =
+ * @repo/vision's own choice (the real API, or the dev-only fake when SOS_FAKE_VISION=1 outside production).
+ */
+export async function submitSnap(
+  parent: Parent,
+  rawKidId: string,
+  photo: Blob,
+  { ip, now = new Date(), client }: { ip: string; now?: Date; client?: VisionMessagesClient },
+): Promise<SnapResult> {
+  // 1. Cheap checks first (nothing counted yet).
+  const own = await ownKid(parent, rawKidId);
+  if (!own) return { ok: false, error: "notFound" };
+  const { kidId, fid } = own;
+  const status = await snapStatus(parent, kidId, now);
+  if (!status) return { ok: false, error: "notFound" };
+  if (status.block) return { ok: false, error: status.block };
+  if (photo.size === 0 || photo.size > PHOTO_GIFT_MAX_BYTES) return { ok: false, error: "badPhoto" };
+
+  // 2. Daily limits, RESERVED before the AI call (parallel snaps can't slip past). Any one over → give all back.
+  const taken: { undo: () => Promise<void> }[] = [];
+  const undoAll = async (list = taken) => {
+    for (const t of list) await t.undo();
+  };
+  for (const [key, limit] of [
+    [`snap:kid:${kidId}`, PHOTO_GIFT_PER_KID_DAY],
+    [`snap:family:${fid}`, PHOTO_GIFT_PER_FAMILY_DAY],
+    [`snap:ip:${ipKey(ip)}`, PHOTO_GIFT_PER_IP_DAY],
+    [`snap:ai:all`, PHOTO_GIFT_AI_CALLS_PER_DAY],
+  ] as const) {
+    const t = await takeRateLimit(key, limit, DAY_SECONDS);
+    taken.push(t);
+    if (!t.ok) {
+      await undoAll();
+      return { ok: false, error: "limit" };
+    }
+  }
+  const [kidHit, familyHit] = taken;
+
+  // 3. Re-encode in memory (EXIF/GPS gone, ≤1568 px JPEG). A broken file isn't the child's daily try.
+  let jpeg: Buffer | null;
+  try {
+    jpeg = await processVisionPhoto(photo, { maxBytes: PHOTO_GIFT_MAX_BYTES, maxEdgePx: PHOTO_GIFT_MAX_EDGE_PX });
+  } catch (e) {
+    await undoAll();
+    if (e instanceof ImageUploadError) return { ok: false, error: "badPhoto" };
+    throw e;
+  }
+
+  // 4. ONE AI call, then the photo is DROPPED: `jpeg` is cleared and never stored, logged or returned.
+  const result = await identifyProduct(jpeg, { client });
+  jpeg = null;
+  if (result.kind === "busy") {
+    // Owner rule: an outage never uses up the child's (or family's) snaps. The IP and whole-site counters keep the
+    // hit: they guard cost and abuse, and a retry loop during an outage must still stop.
+    await undoAll([kidHit!, familyHit!]);
+    return { ok: false, error: "busy" };
+  }
+  if (result.kind === "reject") {
+    // Anonymous: the child's id + the reason enum. Nothing about the photo.
+    await AuditLog.create({ actorUserId: parent.id, action: "photo_gift.ai_reject", targetType: "kid", targetId: kidId, details: { reason: result.reason } });
+    return { ok: false, error: "reject", reason: result.reason };
+  }
+
+  // 5. Save the request, re-checking everything in ONE transaction (the switch, the opt-in or the slots may have
+  // changed during the AI call). Writing the kid document makes a concurrent wish-list add (engine) conflict and
+  // retry, so the slot count can't be passed twice.
+  const saved = await withTransaction(async (session): Promise<SnapResult> => {
+    const again = await ownKid(parent, kidId, session);
+    if (!again) return { ok: false, error: "notFound" };
+    await Kid.updateOne({ _id: kidId }, { $set: { wishListChangedAt: now } }, { session });
+    const season = await getSeasonState(now);
+    const { gifts, waiting } = await slotUse(kidId, season.year, session);
+    const block = blockFor({
+      switchOn: await photoGiftsSwitchOn(session),
+      optedIn: Boolean(again.kid.photoGifts?.enabledAt),
+      windowOpen: snapWindow(season, now).open,
+      used: gifts + waiting,
+      cap: again.kid.itemCap ?? 5,
+      waiting,
+    });
+    if (block) return { ok: false, error: block };
+    const [req] = await PhotoGiftRequest.create([{ familyId: fid, kidId, seasonYear: season.year, status: "pending_admin", ai: result.fields }], { session });
+    await AuditLog.create([{ actorUserId: parent.id, action: "photo_gift.submit", targetType: "photo_gift_request", targetId: String(req!._id), details: { kidId, category: result.fields.category } }], { session });
+    return { ok: true };
+  });
+  // Something changed during the AI call (switched off, opted out, list filled): nothing was saved, so it isn't the
+  // child's (or family's) daily try either. The IP + whole-site counters keep it (the AI call did happen).
+  if (!saved.ok) await undoAll([kidHit!, familyHit!]);
+  return saved;
+}

@@ -14,6 +14,7 @@ import { Card } from "@repo/ui/card";
 import { calendarDateIn, isoDay } from "@repo/lib/season";
 import { authOptions } from "@/auth";
 import { SettingsForm } from "./settings-form";
+import { SnapSwitch } from "./snap-switch";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("Settings");
@@ -44,6 +45,12 @@ async function Content() {
             badge: s.donorBadgeCents === null ? "" : String(s.donorBadgeCents / 100),
           }}
         />
+      </Card>
+      {/* Snap a Gift kill switch (S4, docs/plans/photo-gifts.md): off by default. */}
+      <Card>
+        <h2 className="mb-1 text-lg font-semibold">{t("snapTitle")}</h2>
+        <p className="mb-4 text-sm text-muted">{t("snapIntro")}</p>
+        <SnapSwitch on={s.photoGiftsEnabled} />
       </Card>
       <Card>
         <h2 className="mb-2 text-lg font-semibold">{t("receiptsTitle")}</h2>

@@ -9,7 +9,7 @@
  */
 import "server-only";
 import { createHash } from "node:crypto";
-import { connectDb, RateLimit } from "@repo/db";
+import { connectDb, RateLimit, trusted } from "@repo/db";
 
 /** The fixed window a moment falls in (shared by hitRateLimit and overRateLimit so they always agree). */
 function currentWindow(windowSeconds: number) {
@@ -27,11 +27,8 @@ export async function overRateLimit(key: string, limit: number, windowSeconds: n
   return (doc?.count ?? 0) >= limit;
 }
 
-/** Count one hit for `key`; returns true if still within `limit` for this window. */
-export async function hitRateLimit(key: string, limit: number, windowSeconds: number): Promise<boolean> {
-  // Often the first DB call of a request: make sure the (cached) connection is open.
-  await connectDb();
-  const { windowMs, windowStart } = currentWindow(windowSeconds);
+/** Count one hit for `key` in the window starting at `windowStart`; returns the new count. */
+async function bumpWindow(key: string, windowStart: Date, windowMs: number): Promise<number> {
   const bump = () =>
     RateLimit.findOneAndUpdate(
       { key: key.slice(0, 200), windowStart },
@@ -46,7 +43,35 @@ export async function hitRateLimit(key: string, limit: number, windowSeconds: nu
     if ((err as { code?: number }).code !== 11000) throw err;
     doc = await bump();
   }
-  return (doc?.count ?? Infinity) <= limit;
+  return doc?.count ?? Infinity;
+}
+
+/** Count one hit for `key`; returns true if still within `limit` for this window. */
+export async function hitRateLimit(key: string, limit: number, windowSeconds: number): Promise<boolean> {
+  // Often the first DB call of a request: make sure the (cached) connection is open.
+  await connectDb();
+  const { windowMs, windowStart } = currentWindow(windowSeconds);
+  return (await bumpWindow(key, windowStart, windowMs)) <= limit;
+}
+
+/**
+ * Like hitRateLimit, but the hit can be TAKEN BACK (`undo`) when the attempt turns out not to count, e.g. Snap a Gift:
+ * the hit is reserved BEFORE the AI call (so parallel requests can't slip past the limit), and given back if the AI
+ * was busy (owner rule: an outage never uses up a child's daily snaps). `undo` decrements the SAME window it counted
+ * in (never a newer one after midnight) and never below 0. Over the limit → ok false; the caller should undo then too,
+ * so a refused try doesn't inflate the counter.
+ */
+export async function takeRateLimit(key: string, limit: number, windowSeconds: number): Promise<{ ok: boolean; undo: () => Promise<void> }> {
+  await connectDb();
+  const { windowMs, windowStart } = currentWindow(windowSeconds);
+  const count = await bumpWindow(key, windowStart, windowMs);
+  let undone = false;
+  const undo = async () => {
+    if (undone) return; // idempotent: a double undo must not give back two hits
+    undone = true;
+    await RateLimit.updateOne({ key: key.slice(0, 200), windowStart, count: trusted({ $gt: 0 }) }, { $inc: { count: -1 } });
+  };
+  return { ok: count <= limit, undo };
 }
 
 /** Stable, non-reversible key part for an email address. */

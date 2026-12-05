@@ -124,3 +124,9 @@ export const PHOTO_GIFT_MAX_EDGE_PX = 1568;
 export const PHOTO_GIFT_LISTING_DAYS = 14;
 /** Rejected / expired requests are purged this many days after they close. */
 export const PHOTO_GIFT_RETENTION_DAYS = 30;
+/**
+ * Last snap day = this many days BEFORE the season's freeze date (owner default "Nov 15" with the Dec 1 freeze), so
+ * Spirit of Santa can buy the gift and have it at the warehouse before the December ship window. Relative to the
+ * freeze date on purpose: if an admin moves the freeze, the last snap day (and the ship window) move with it.
+ */
+export const PHOTO_GIFT_SNAP_CLOSE_DAYS_BEFORE_FREEZE = 16;

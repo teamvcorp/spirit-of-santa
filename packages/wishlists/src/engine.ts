@@ -28,6 +28,7 @@ import {
   connectDb,
   Item,
   Kid,
+  PhotoGiftRequest,
   Store,
   Transaction,
   trusted,
@@ -36,6 +37,7 @@ import {
   type DbSession,
 } from "@repo/db";
 import { normalizeObjectId } from "@repo/lib/ids";
+import { PHOTO_GIFT_OPEN_STATUSES } from "@repo/lib/photo-gifts";
 import { MIN_CENTIPOINTS_TO_ADD_ITEM } from "@repo/lib/limits";
 import { itemPriceCentsToCentipoints } from "@repo/lib/points";
 import { PLATFORM_STORE_KIND, privateItemVisibleTo } from "@repo/lib/store";
@@ -351,7 +353,16 @@ async function addItem(
         seasonYear: season.year,
         status: trusted({ $in: [...CAP_STATUSES] }),
       }).session(session);
-      if (onList >= (kid.itemCap ?? 5)) return { ok: false, error: "cap" };
+      // Snap a Gift (owner 2026-12-05): a photo request still waiting HOLDS a slot too, so the child is never told
+      // "list full" after the elves found their gift. The request being added right now (photo mode) is not counted:
+      // it is turning into this very wish row. (The snap writes the kid document too, so it conflicts with this add.)
+      const waiting = await PhotoGiftRequest.countDocuments({
+        kidId,
+        seasonYear: season.year,
+        status: trusted({ $in: [...PHOTO_GIFT_OPEN_STATUSES] }),
+        ...(photo && item.photoRequestId != null ? { _id: trusted({ $ne: String(item.photoRequestId) }) } : {}),
+      }).session(session);
+      if (onList + waiting >= (kid.itemCap ?? 5)) return { ok: false, error: "cap" };
       const cost = itemPriceCentsToCentipoints(item.priceCents);
       if (photo) {
         // Owner rules (2026-12-05): no platform max price, but a parent may set one per child.

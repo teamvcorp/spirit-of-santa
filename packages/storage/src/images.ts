@@ -95,6 +95,28 @@ export async function processImage(file: Blob): Promise<Buffer> {
 }
 
 /**
+ * Snap a Gift (S4): a child's product photo, cleaned for the AI call and NEVER stored. In memory only: size check,
+ * real-type check (magic bytes), decode with the same pixel cap, apply the camera rotation, shrink to `maxEdgePx`,
+ * re-encode as JPEG (the AI's format). sharp drops all metadata (EXIF/GPS/XMP) here, a second time after the
+ * browser's own canvas re-encode. The caller sends the result to @repo/vision and then lets it go out of scope.
+ * Throws ImageUploadError (same codes as uploads) so the page can show a friendly "try another photo".
+ */
+export async function processVisionPhoto(file: Blob, { maxBytes, maxEdgePx }: { maxBytes: number; maxEdgePx: number }): Promise<Buffer> {
+  if (file.size === 0) throw new ImageUploadError("empty");
+  if (file.size > maxBytes) throw new ImageUploadError("too_large");
+  const input = new Uint8Array(await file.arrayBuffer());
+  if (!sniffImageType(input)) throw new ImageUploadError("unsupported_type");
+  try {
+    return await sharp(input, { limitInputPixels: MAX_INPUT_PIXELS, failOn: "error", autoOrient: true })
+      .resize({ width: maxEdgePx, height: maxEdgePx, fit: "inside", withoutEnlargement: true })
+      .jpeg({ quality: 85, mozjpeg: true })
+      .toBuffer();
+  } catch {
+    throw new ImageUploadError("unreadable");
+  }
+}
+
+/**
  * Validate, clean and upload one image. Call ONLY after checking the signed-in user may
  * edit `ownerId` (e.g. requireRole + the item belongs to their store).
  */

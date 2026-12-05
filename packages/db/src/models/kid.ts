@@ -42,6 +42,22 @@ const kidSchema = new Schema(
      * photo mode refuses a pricier gift ("overParentMax").
      */
     photoGiftMaxCents: { ...centsField(false), min: 1 },
+    /**
+     * Snap a Gift opt-in (S4): the PARENT switched it on for this child (behind the PIN) = the consent record:
+     * when, by whom, and which wording (PHOTO_GIFTS_CONSENT_VERSION). Unset = off (the default). Turning it off unsets
+     * it and cancels the child's open requests. Written only by @repo/families/photo-gifts.
+     */
+    photoGifts: {
+      type: new Schema(
+        {
+          enabledAt: { type: Date, required: true },
+          consentVersion: { type: String, required: true, maxlength: 40 },
+          byUserId: objectId("User"),
+        },
+        { _id: false },
+      ),
+      default: undefined,
+    },
 
     /**
      * Shareable donation link (Phase 4 slice 6): token = HMAC(DEED_QR_KEY, "donate|kidId|version");

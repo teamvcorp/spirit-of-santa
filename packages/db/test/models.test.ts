@@ -138,3 +138,48 @@ test("WishListItem: orderedOnline is unset by default; when set, every field is 
   assert.ok(bad({ actualCostCents: 0 }).includes("orderedOnline.actualCostCents"));
   assert.ok(bad({ actualCostCents: 10.5 }).includes("orderedOnline.actualCostCents"));
 });
+
+// ── Snap a Gift S4 ───────────────────────────────────────────────────────────────────────────────────────────────
+test("Kid: Snap a Gift opt-in is unset by default; when set it records when, who and which wording", async () => {
+  const base = { familyId: id(), firstName: "Mia", birthYear: 2018, displayName: "M." };
+  assert.equal(new Kid(base).photoGifts, undefined); // OFF by default (owner)
+  assert.deepEqual(errorPaths(new Kid({ ...base, photoGifts: { enabledAt: new Date(), consentVersion: "snap-2026-12-05", byUserId: id() } })), []);
+  const missing = errorPaths(new Kid({ ...base, photoGifts: { enabledAt: new Date() } }));
+  assert.ok(missing.some((p) => p.includes("consentVersion")) && missing.some((p) => p.includes("byUserId")), missing.join());
+});
+
+test("PlatformSettings: the Snap a Gift kill switch defaults to OFF", async () => {
+  const { PlatformSettings } = await import("../src/index.ts");
+  assert.equal(new PlatformSettings({ key: "platform" }).photoGiftsEnabled, false);
+});
+
+test("PhotoGiftRequest: only checked AI fields, enums enforced, lengths capped, NO photo field at all", async () => {
+  const { PhotoGiftRequest } = await import("../src/index.ts");
+  const ai = { category: "toy", screenPhoto: false, brand: "LEGO", productName: "Fire Station", visibleIdentifiers: ["60320"], ageGrade: "6_8", confidence: "high", model: "claude-opus-5-5" };
+  const base = { familyId: id(), kidId: id(), seasonYear: 2027, ai };
+  const ok = new PhotoGiftRequest(base);
+  assert.deepEqual(errorPaths(ok), []);
+  assert.equal(ok.status, "pending_admin");
+  assert.equal(ok.purgeAt, undefined); // only closed requests get a purge date
+  assert.equal(ok.listing, undefined); // S5 fills it
+  // There is nowhere to put a photo: unknown fields are dropped by the strict schema.
+  const sneaky = new PhotoGiftRequest({ ...base, photo: "data:image/jpeg;base64,xxx", image: Buffer.from("x") } as never);
+  assert.equal((sneaky.toObject() as Record<string, unknown>).photo, undefined);
+  assert.equal((sneaky.toObject() as Record<string, unknown>).image, undefined);
+  const bad = (patch: Record<string, unknown>) => errorPaths(new PhotoGiftRequest({ ...base, ai: { ...ai, ...patch } }));
+  assert.ok(bad({ category: "weapon" }).includes("ai.category"));
+  assert.ok(bad({ ageGrade: "adult" }).includes("ai.ageGrade"));
+  assert.ok(bad({ confidence: "certain" }).includes("ai.confidence"));
+  assert.ok(bad({ brand: "x".repeat(61) }).includes("ai.brand"));
+  assert.ok(bad({ productName: "x".repeat(81) }).includes("ai.productName"));
+  assert.ok(bad({ visibleIdentifiers: ["<script>"] }).some((p) => p.startsWith("ai.visibleIdentifiers")));
+  assert.ok(bad({ visibleIdentifiers: ["1", "2", "3", "4", "5", "6"] }).some((p) => p.startsWith("ai.visibleIdentifiers")));
+  assert.ok(bad({ model: "Claude Opus!" }).includes("ai.model"));
+  assert.ok(errorPaths(new PhotoGiftRequest({ ...base, status: "approved" })).includes("status"));
+  // S5 listing: a product link must be on an allowed retailer's own host.
+  assert.ok(errorPaths(new PhotoGiftRequest({ ...base, listing: { retailer: "lego", url: "https://evil.example/x" } })).includes("listing.url"));
+  assert.deepEqual(errorPaths(new PhotoGiftRequest({ ...base, listing: { retailer: "lego", url: "https://www.lego.com/en-us/product/x" } })), []);
+  // TTL index on purgeAt (closed requests are deleted on time).
+  const ttl = PhotoGiftRequest.schema.indexes().find(([k]) => (k as Record<string, unknown>).purgeAt === 1);
+  assert.equal(ttl?.[1]?.expireAfterSeconds, 0);
+});

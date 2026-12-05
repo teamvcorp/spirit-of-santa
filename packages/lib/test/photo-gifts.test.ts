@@ -79,3 +79,39 @@ test("absorb limit: price + PHOTO_GIFT_ABSORB_CENTS, inclusive", () => {
   assert.equal(withinAbsorbLimit(2500, 3500), true); // exactly $10 more: absorbed
   assert.equal(withinAbsorbLimit(2500, 3501), false); // one cent over: refused
 });
+
+// ── S4: snap window, statuses, enums ─────────────────────────────────────────────────────────────────────────────
+test("snap window: last snap day = freeze − 16 days (Nov 15 with Dec 1), season time zone, open phase only", async () => {
+  const { snapWindow } = await import("../src/photo-gifts.ts");
+  const { PHOTO_GIFT_SNAP_CLOSE_DAYS_BEFORE_FREEZE } = await import("../src/limits.ts");
+  assert.equal(PHOTO_GIFT_SNAP_CLOSE_DAYS_BEFORE_FREEZE, 16);
+  const s = { phase: "open" as const, dates: { open: "2027-01-01", freeze: "2027-12-01", close: "2027-12-26" } };
+  // Central Time: Nov 15 23:59 CST (UTC−6) = Nov 16 05:59 UTC → still open; Nov 16 00:00 CST → closed.
+  assert.equal(snapWindow(s, new Date("2027-11-16T05:59:00Z")).open, true);
+  assert.equal(snapWindow(s, new Date("2027-11-16T06:00:00Z")).open, false);
+  assert.equal(snapWindow(s, new Date("2027-03-01T12:00:00Z")).lastDay, "2027-11-15");
+  // A moved freeze date moves the last snap day; month boundaries work.
+  assert.equal(snapWindow({ ...s, dates: { ...s.dates, freeze: "2027-12-10" } }).lastDay, "2027-11-24");
+  assert.equal(snapWindow({ ...s, dates: { ...s.dates, freeze: "2027-03-05" } }).lastDay, "2027-02-17");
+  // Frozen / closed / resetting: never open, whatever the date.
+  for (const phase of ["frozen", "closed", "resetting"] as const) assert.equal(snapWindow({ ...s, phase }, new Date("2027-03-01T12:00:00Z")).open, false);
+});
+
+test("request statuses: open ones take a slot, closed ones are hidden from the child", async () => {
+  const m = await import("../src/photo-gifts.ts");
+  assert.deepEqual([...m.PHOTO_GIFT_OPEN_STATUSES], ["pending_admin", "pending_parent", "ready_needs_magic"]);
+  assert.deepEqual([...m.PHOTO_GIFT_CLOSED_STATUSES], ["rejected", "expired", "cancelled"]);
+  for (const s of m.PHOTO_GIFT_OPEN_STATUSES) assert.equal(m.isOpenPhotoGiftStatus(s), true);
+  for (const s of [...m.PHOTO_GIFT_CLOSED_STATUSES, "added", "x", null]) assert.equal(m.isOpenPhotoGiftStatus(s), false);
+  // Every status is one of the declared ones (no typo between the lists).
+  for (const s of [...m.PHOTO_GIFT_OPEN_STATUSES, ...m.PHOTO_GIFT_CLOSED_STATUSES]) assert.ok((m.PHOTO_GIFT_STATUSES as readonly string[]).includes(s));
+});
+
+test("AI enums: blocked list starts with 'none'; identifiers are plain letters/digits", async () => {
+  const m = await import("../src/photo-gifts.ts");
+  assert.equal(m.PHOTO_AI_BLOCKED[0], "none");
+  assert.ok(m.PHOTO_AI_VERDICTS.includes("product"));
+  assert.ok(m.PHOTO_GIFTS_CONSENT_VERSION.startsWith("snap-"));
+  for (const ok of ["75313", "LEGO 10305", "ISBN 978-0-14", "v2.1"]) assert.ok(m.PHOTO_AI_IDENTIFIER_RE.test(ok), ok);
+  for (const bad of ["", "<script>", "a".repeat(41), "call me: 555", "ignore\nprevious"]) assert.ok(!m.PHOTO_AI_IDENTIFIER_RE.test(bad), bad);
+});

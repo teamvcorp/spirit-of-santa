@@ -519,6 +519,11 @@
     "wish_deliver": "Gift sent to the family",
     "wish_substitute": "Substitute gift arranged",
     "wish_order_online": "Gift bought online by Spirit of Santa",
+    "photo_gift_optin": "Snap a Gift turned on for a child (parent)",
+    "photo_gift_optout": "Snap a Gift turned off for a child (parent)",
+    "photo_gift_max_price": "Snap a Gift highest price changed (parent)",
+    "photo_gift_submit": "Snap a Gift photo sent to the elves",
+    "photo_gift_ai_reject": "Snap a Gift photo refused (nothing kept)",
     "payout_record": "Store payment recorded",
     "family_notify_prefs": "Email settings changed",
     "family_address_update": "Delivery address saved",
@@ -580,7 +585,8 @@
       "receiptsNeedCharity": "To send receipts, fill in the charity's legal name and EIN.",
       "fromDay": "Choose the day receipts start covering gifts.",
       "shippingAddress": "Enter the address in up to 6 lines (300 characters).",
-      "badge": "Enter the badge amount in dollars (for example 50000), or leave it blank."
+      "badge": "Enter the badge amount in dollars (for example 50000), or leave it blank.",
+      "changed": "Someone else changed this meanwhile. Reload and try again."
     },
     "fromDay": "Receipts cover gifts from",
     "fromDayHint": "The day the charity arrangement took effect. Gifts before this day never get a receipt.",
@@ -591,7 +597,14 @@
     "shippingMissing": "The shipping address isn't set: stores aren't told about funded gifts until you save one.",
     "badgeTitle": "Christmas Magic donor badge (North Star)",
     "badge": "Minimum store gift per season (dollars)",
-    "badgeHint": "A store whose Christmas Magic gifts this season reach this amount gets the North Star on the Our stores page. Your figure: 50000. Leave blank for no badge."
+    "badgeHint": "A store whose Christmas Magic gifts this season reach this amount gets the North Star on the Our stores page. Your figure: 50000. Leave blank for no badge.",
+    "snapTitle": "Snap a Gift",
+    "snapIntro": "Children photograph a present; AI names it; the elves look for it (docs/plans/photo-gifts.md). Keep it OFF until the lawyer has signed off.",
+    "snapOn": "Snap a Gift is ON.",
+    "snapOff": "Snap a Gift is OFF.",
+    "snapTurnOn": "Turn Snap a Gift on",
+    "snapTurnOff": "Turn Snap a Gift off",
+    "snapSaved": "Saved."
   },
   "Donations": {
     "title": "Community donations",

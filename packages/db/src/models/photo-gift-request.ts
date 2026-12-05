@@ -1,0 +1,102 @@
+/**
+ * PhotoGiftRequest = one "Snap a Gift" request (S4, docs/plans/photo-gifts.md): a child photographed a product, the
+ * AI named it, and Spirit of Santa's elves (admins) now look for it. Written ONLY by @repo/families/photo-gifts (S4)
+ * and the admin queue (S5).
+ *
+ * PRIVACY (COPPA, owner 2026-12-05):
+ *  - The PHOTO IS NEVER STORED (not here, not in Blob, not in logs). Only the AI's answer, after OUR Zod check, is kept:
+ *    enums + a length-capped brand / product name / visible model numbers. No raw AI response, no image hash, no EXIF.
+ *  - A request whose photo showed a person or personal text is never created at all (the snap is refused).
+ *  - Closed requests (rejected / expired / cancelled) carry `purgeAt` = closedAt + PHOTO_GIFT_RETENTION_DAYS: the TTL
+ *    index deletes them. (Added requests are purged after the gift is sent: S5/S7.)
+ *  - The child NEVER sees `ai.*` text: child tiles use fixed copy. Only the parent and the admin see it.
+ *
+ * `listing` is filled by the admin in S5 (retailer, link, admin-confirmed prices). The AI never sets a price.
+ */
+// Default import: mongoose is CommonJS, so named runtime imports fail under plain Node ESM.
+import mongoose, { type InferSchemaType, type Model } from "mongoose";
+const { Schema, model, models } = mongoose;
+import {
+  PHOTO_AI_AGE_GRADES,
+  PHOTO_AI_BRAND_MAX,
+  PHOTO_AI_CATEGORIES,
+  PHOTO_AI_CONFIDENCE,
+  PHOTO_AI_IDENTIFIER_RE,
+  PHOTO_AI_IDENTIFIERS_MAX,
+  PHOTO_AI_NAME_MAX,
+  PHOTO_GIFT_STATUSES,
+  RETAILER_IDS,
+  isRetailerProductUrl,
+} from "@repo/lib/photo-gifts";
+import { centsField, objectId, seasonYearField } from "./_shared.ts";
+
+export { PHOTO_GIFT_STATUSES };
+
+/** The AI's answer we keep (all checked again by our own Zod mirror before it gets here). */
+const aiSchema = new Schema(
+  {
+    category: { type: String, enum: PHOTO_AI_CATEGORIES, required: true },
+    /** The product was photographed on a screen (TV, tablet, phone): admin context only. */
+    screenPhoto: { type: Boolean, required: true },
+    brand: { type: String, trim: true, maxlength: PHOTO_AI_BRAND_MAX, default: "" },
+    productName: { type: String, trim: true, maxlength: PHOTO_AI_NAME_MAX, required: true },
+    visibleIdentifiers: {
+      type: [{ type: String, match: PHOTO_AI_IDENTIFIER_RE }],
+      default: [],
+      validate: { validator: (v: unknown[]) => v.length <= PHOTO_AI_IDENTIFIERS_MAX, message: "too many identifiers" },
+    },
+    ageGrade: { type: String, enum: PHOTO_AI_AGE_GRADES, required: true },
+    confidence: { type: String, enum: PHOTO_AI_CONFIDENCE, required: true },
+    /** Which model answered (a refusal fallback may have run). Letters, digits, dots and dashes only. */
+    model: { type: String, maxlength: 60, match: /^[a-z0-9.-]+$/ },
+  },
+  { _id: false },
+);
+
+/** S5 placeholder: what the admin confirmed. Every price is admin-entered and computed on the SERVER. */
+const listingSchema = new Schema(
+  {
+    retailer: { type: String, enum: RETAILER_IDS },
+    /** Admin-only (select: false); re-checked against the allowlist on save. */
+    url: { type: String, maxlength: 500, select: false, validate: { validator: (v: unknown) => v == null || isRetailerProductUrl(v), message: "not an allowed retailer link" } },
+    listPriceCents: centsField(false),
+    taxShipCents: centsField(false),
+    bufferBps: { type: Number, min: 0, max: 10_000 },
+    priceCents: { ...centsField(false), min: 1 },
+    exactMatch: Boolean,
+    displayName: { type: String, trim: true, maxlength: 120 },
+    displayNameEs: { type: String, trim: true, maxlength: 120 },
+    imagePathname: { type: String, maxlength: 200 },
+    capturedAt: Date,
+    reviewedBy: objectId("User", false),
+  },
+  { _id: false },
+);
+
+const photoGiftRequestSchema = new Schema(
+  {
+    familyId: objectId("Family"),
+    kidId: objectId("Kid"),
+    seasonYear: seasonYearField,
+    status: { type: String, enum: PHOTO_GIFT_STATUSES, default: "pending_admin", required: true },
+    ai: { type: aiSchema, required: true },
+    listing: { type: listingSchema, default: undefined },
+    /** S5: fixed reason enum when the elves can't get it (the child sees nothing; the parent gets a short note). */
+    rejectReason: { type: String, maxlength: 40, match: /^[a-z_]+$/ },
+    itemId: objectId("Item", false),
+    wishListItemId: objectId("WishListItem", false),
+    /** When it left the open statuses. */
+    closedAt: Date,
+    /** TTL: set only on closed requests (rejected / expired / cancelled) = closedAt + PHOTO_GIFT_RETENTION_DAYS. */
+    purgeAt: Date,
+  },
+  { timestamps: true, versionKey: false },
+);
+
+photoGiftRequestSchema.index({ purgeAt: 1 }, { expireAfterSeconds: 0 }); // privacy: closed requests deleted on time
+photoGiftRequestSchema.index({ kidId: 1, seasonYear: 1, status: 1 }); // open-request slots per child
+photoGiftRequestSchema.index({ familyId: 1, status: 1, createdAt: -1 }); // parent notes
+photoGiftRequestSchema.index({ status: 1, createdAt: 1 }); // admin queue (S5), oldest first
+
+export type PhotoGiftRequestDoc = InferSchemaType<typeof photoGiftRequestSchema>;
+export const PhotoGiftRequest = (models.PhotoGiftRequest ?? model("PhotoGiftRequest", photoGiftRequestSchema)) as Model<PhotoGiftRequestDoc>;

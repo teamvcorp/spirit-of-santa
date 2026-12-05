@@ -4,11 +4,15 @@
  * <progress> element (screen readers announce it). "Remove (parent)" goes to a PIN page.
  * SURPRISE gifts (owner 2026-11-08) arrive already masked by kidWishList (no name/photo/store/id): they show the
  * swappable wrapped-gift illustration and "A surprise!" instead, and no link to the gift page.
+ * SNAP A GIFT (S4): waiting photo requests show as fixed tiles ("Santa's elves are checking your gift", "Needs N more
+ * Christmas Magic"): never the AI's words. Each takes a slot (counted in "N of 5"). Closed requests show nothing.
+ * The "Snap a gift I found" link shows only when the kill switch is on, a parent opted this child in and the window is open.
  */
 import Image from "next/image";
 import { getTranslations } from "next-intl/server";
 import { formatPoints } from "@repo/lib/format";
 import type { KidWishList } from "@repo/wishlists/catalog";
+import type { SnapTile } from "@repo/families/photo-gifts";
 import { Card } from "@repo/ui/card";
 import { Link } from "@/i18n/navigation";
 import { MagicBar } from "../../../../components/magic-bar";
@@ -16,14 +20,15 @@ import { buttonClass } from "@repo/ui/button";
 import { ILLUSTRATIONS, PICTURES } from "@/lib/illustrations";
 import { Illustration } from "@/components/illustration";
 
-export async function WishListCard({ kidId, registered, cap, list }: { kidId: string; registered: boolean; cap: number; list: KidWishList }) {
+export async function WishListCard({ kidId, registered, cap, list, snap }: { kidId: string; registered: boolean; cap: number; list: KidWishList; snap: { linkVisible: boolean; tiles: SnapTile[] } }) {
   const t = await getTranslations("Gifts");
+  const s = await getTranslations("Snap");
   return (
     <Card className="mb-6">
       <div id="wishlist" className="mb-3 flex flex-wrap items-center justify-between gap-3 scroll-mt-6">
         <div>
           <h2 className="text-lg font-semibold">{t("listTitle")}</h2>
-          <p className="text-sm text-muted" data-testid="wish-count">{t("listCount", { count: list.onList, cap })}</p>
+          <p className="text-sm text-muted" data-testid="wish-count">{t("listCount", { count: list.onList + snap.tiles.length, cap })}</p>
         </div>
         {registered && list.seasonOpen && (
           <Link href={`/kids/${kidId}/gifts`} className={buttonClass()}>
@@ -32,7 +37,7 @@ export async function WishListCard({ kidId, registered, cap, list }: { kidId: st
         )}
       </div>
       {!list.seasonOpen && list.rows.length > 0 && <p className="mb-3 text-sm">{t("frozen")}</p>}
-      {list.rows.length === 0 ? (
+      {list.rows.length === 0 && snap.tiles.length === 0 ? (
         // Empty list: a friendly picture (Firefly 2026-12-05, decorative) beside the same text as before.
         <div className="flex items-center gap-4">
           <div className="w-28 shrink-0 sm:w-32">
@@ -79,7 +84,23 @@ export async function WishListCard({ kidId, registered, cap, list }: { kidId: st
               </div>
             </li>
           ))}
+          {/* Waiting photo requests: a generic picture + fixed words only (the AI's text never reaches the child). */}
+          {snap.tiles.map((tile) => (
+            <li key={tile.id} className="flex gap-4 py-4" data-testid="snap-tile" data-kind={tile.kind}>
+              {/* eslint-disable-next-line @next/next/no-img-element -- a tiny static SVG; next/image adds nothing */}
+              <img src={ILLUSTRATIONS.giftBox} alt="" width={96} height={72} className="aspect-[4/3] h-18 w-24 shrink-0 rounded-2xl bg-foreground/5 object-contain p-2" />
+              <div className="flex min-w-0 flex-1 flex-col gap-1">
+                <p className="font-semibold">{s("tileTitle")}</p>
+                <p className="text-sm">{tile.kind === "needsMagic" ? s("tiles.needsMagic", { points: formatPoints(tile.needCentipoints) }) : s(`tiles.${tile.kind}`)}</p>
+              </div>
+            </li>
+          ))}
         </ul>
+      )}
+      {registered && snap.linkVisible && (
+        <Link href={`/kids/${kidId}/snap`} className={buttonClass("secondary", "mt-3")} data-testid="snap-link">
+          {s("link")}
+        </Link>
       )}
       {registered && list.seasonOpen && <p className="mt-3 text-sm text-muted">{t("shareHint")}</p>}
       {/* Parent-only page behind the PIN (owner 2026-11-08); the words don't say WHAT the surprise is. */}

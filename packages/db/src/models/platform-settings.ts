@@ -36,6 +36,11 @@ const platformSettingsSchema = new Schema(
      * store-linked gifts that season reach this many cents. Admin-set (owner's figure: $50,000); missing = no badge.
      */
     donorBadgeCents: { type: Number, min: 1, validate: isSafeInt },
+    /**
+     * Snap a Gift KILL SWITCH (S4): off by default. Off = no snap link, no snap page, every snap action refused, no
+     * parent opt-in shown. Turn on only after the lawyer signs off (docs/plans/photo-gifts.md). Admin Settings.
+     */
+    photoGiftsEnabled: { type: Boolean, default: false },
     updatedByUserId: objectId("User", false),
   },
   { timestamps: true, versionKey: false },

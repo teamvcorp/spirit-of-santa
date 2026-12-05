@@ -18,6 +18,7 @@ import { WishListCard } from "./wish-list-card";
 import { NIGHT_SCOPE } from "@repo/ui/site-header";
 import { Celebration } from "../../../../components/celebration";
 import { kidWishList } from "@repo/wishlists/catalog";
+import { kidSnapTiles, snapStatus } from "@repo/families/photo-gifts";
 import { formatPoints } from "@repo/lib/format";
 import { Alert } from "@repo/ui/alert";
 import { Card } from "@repo/ui/card";
@@ -41,6 +42,8 @@ async function Content({ params }: { params: PageProps<"/[locale]/kids/[id]">["p
   const [kid, deeds, t, format, locale, tallies, wishes] = await Promise.all([getKid(parent, id), listKidDeeds(parent, id, origin), getTranslations("Kid"), getFormatter(), getLocale(), kidTally(parent, id), kidWishList(parent, id)]);
   if (!kid || !deeds || !wishes) notFound(); // other families' kids look the same as missing ones
   const link = kid.registered ? await donationLink(parent, id, origin) : null;
+  // Snap a Gift (S4): link + waiting-request tiles (fixed words only).
+  const [snap, tiles] = [await snapStatus(parent, id), await kidSnapTiles(parent, id)];
   const donate = link ? { url: link, image: await qrImage(link) } : null;
   const day = (d?: Date) => (d ? format.dateTime(new Date(d), { month: "short", day: "numeric" }) : "");
   const notes = await getTranslations("Qr.notes");
@@ -64,7 +67,7 @@ async function Content({ params }: { params: PageProps<"/[locale]/kids/[id]">["p
       {/* A surprise is never named here (its row is masked): "Your surprise gift is all yours". */}
       <Celebration funded={wishes.rows.filter((w) => ["fully_funded", "locked", "shipped", "delivered"].includes(w.status)).map((w) => ({ id: w.id, name: w.surprise ? gifts("surpriseName") : w.name }))} />
       {!kid.registered && <Alert className="mb-6">{t("notRegistered")}</Alert>}
-      <WishListCard kidId={kid.id} registered={kid.registered} cap={kid.itemCap} list={wishes} />
+      <WishListCard kidId={kid.id} registered={kid.registered} cap={kid.itemCap} list={wishes} snap={{ linkVisible: snap?.linkVisible ?? false, tiles }} />
       {donate && (
         <Card className="mb-6">
           <h2 className="mb-1 text-lg font-semibold">{t("donateTitle")}</h2>

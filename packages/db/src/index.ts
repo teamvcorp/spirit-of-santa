@@ -60,6 +60,7 @@ export { DonationReceipt, DONATION_RECEIPT_STATUSES, type DonationReceiptDoc } f
 export { DonationSplit, SPLIT_POOL_STATUSES, type DonationSplitDoc } from "./models/donation-split.ts";
 export { SeasonReset, type SeasonResetDoc } from "./models/season-reset.ts";
 export { PayLaterRequest, PAY_LATER_STATUSES, type PayLaterRequestDoc } from "./models/pay-later-request.ts";
+export { PhotoGiftRequest, PHOTO_GIFT_STATUSES, type PhotoGiftRequestDoc } from "./models/photo-gift-request.ts";
 export { AuditLog, AUDIT_ACTIONS, type AuditAction, type AuditLogDoc } from "./models/audit-log.ts";
 export {
   WishListItem,

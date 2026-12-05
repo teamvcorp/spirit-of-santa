@@ -4,7 +4,8 @@
  *
  * S3 (buying online) uses: the retailer allowlist, the product-link check, the vendor order-number rule, the
  * "absorb a small price rise" rule and the only text a retailer order may carry (`SoS-<ref>`).
- * Later slices add the AI enums (categories, blocked list, verdicts, age grades, reject reasons) here too.
+ * S4 (the snap) adds: request statuses, the AI enums (verdicts, categories, blocked list, age grades, confidence),
+ * reject reasons, stored-text caps, the opt-in consent version and the snap window (last snap day).
  *
  * Teaching note: why an ALLOWLIST of retailers (and of their web addresses)? Spirit of Santa buys these gifts itself
  * with a business card. Buying only first-party from a few big retailers keeps counterfeits and marketplace scams out,
@@ -12,7 +13,8 @@
  * `javascript:` URL.
  */
 import { z } from "zod";
-import { PHOTO_GIFT_ABSORB_CENTS } from "./limits.ts";
+import { PHOTO_GIFT_ABSORB_CENTS, PHOTO_GIFT_SNAP_CLOSE_DAYS_BEFORE_FREEZE } from "./limits.ts";
+import { isoDay, parseIsoDay, startOfDayInZone, type SeasonState } from "./season.ts";
 
 /** Owner list (2026-12-05): first-party sellers only. `hosts` = the exact web hosts a product link may use. */
 export const PHOTO_GIFT_RETAILERS = [
@@ -98,4 +100,85 @@ export function maxOnlineCostCents(priceCents: number): number {
 
 export function withinAbsorbLimit(priceCents: number, actualCostCents: number): boolean {
   return actualCostCents <= maxOnlineCostCents(priceCents);
+}
+
+// ── S4: the snap (child photo → AI identify → request) ───────────────────────────────────────────────────────────
+
+/**
+ * What a parent agreed to when switching Snap a Gift on for a child (stored in Kid.photoGifts.consentVersion).
+ * NEVER reuse a string: bump it whenever the opt-in wording changes (history below, like @repo/lib/family.ts).
+ */
+// snap-2026-12-05 (S4): first wording ("the photo goes to our AI provider to name the product; we never keep it").
+export const PHOTO_GIFTS_CONSENT_VERSION = "snap-2026-12-05";
+
+/**
+ * Request life cycle (docs/plans/photo-gifts.md): pending_admin → (pending_parent) → ready_needs_magic | added;
+ * or rejected / expired / cancelled (closed: purged PHOTO_GIFT_RETENTION_DAYS later).
+ */
+export const PHOTO_GIFT_STATUSES = ["pending_admin", "pending_parent", "ready_needs_magic", "added", "rejected", "expired", "cancelled"] as const;
+export type PhotoGiftStatus = (typeof PHOTO_GIFT_STATUSES)[number];
+/** Still waiting: each takes one of the child's wish-list slots (owner: "a pending request takes one of the 5"). */
+export const PHOTO_GIFT_OPEN_STATUSES = ["pending_admin", "pending_parent", "ready_needs_magic"] as const satisfies readonly PhotoGiftStatus[];
+/** Closed without a gift: the CHILD sees nothing; the TTL purge deletes them. */
+export const PHOTO_GIFT_CLOSED_STATUSES = ["rejected", "expired", "cancelled"] as const satisfies readonly PhotoGiftStatus[];
+export const isOpenPhotoGiftStatus = (s: unknown) => (PHOTO_GIFT_OPEN_STATUSES as readonly unknown[]).includes(s);
+
+/**
+ * The AI's answer, as ENUMS (the structured-output schema in @repo/vision and the PhotoGiftRequest model share these).
+ * Teaching note: enums instead of free text mean the model can only pick from our words; whatever text is printed on
+ * the photographed box can at most choose a wrong enum, never write a sentence into our database or a child's page.
+ */
+export const PHOTO_AI_VERDICTS = ["product", "not_product", "multiple_products", "unclear"] as const;
+export const PHOTO_AI_CATEGORIES = ["toy", "game", "puzzle", "book", "art_craft", "sports", "outdoor", "electronics", "video_game", "clothing", "music", "baby", "other"] as const;
+/** Never a Christmas Magic present (lawyer list in the plan): any of these forces a reject, whatever else it says. */
+export const PHOTO_AI_BLOCKED = ["none", "weapon_or_replica", "vape_or_tobacco", "alcohol", "cannabis", "adult", "medicine", "gift_card_or_cash", "crypto", "digital_goods", "live_animal", "used_item", "other_unsafe"] as const;
+export const PHOTO_AI_AGE_GRADES = ["0_2", "3_5", "6_8", "9_12", "13_plus", "all_ages", "unknown"] as const;
+export const PHOTO_AI_CONFIDENCE = ["high", "medium", "low"] as const;
+export type PhotoAiCategory = (typeof PHOTO_AI_CATEGORIES)[number];
+export type PhotoAiAgeGrade = (typeof PHOTO_AI_AGE_GRADES)[number];
+export type PhotoAiConfidence = (typeof PHOTO_AI_CONFIDENCE)[number];
+
+/** Length caps for the stored AI text (the API's JSON schema can't enforce lengths: our Zod mirror cuts them). */
+export const PHOTO_AI_BRAND_MAX = 60;
+export const PHOTO_AI_NAME_MAX = 80;
+export const PHOTO_AI_IDENTIFIERS_MAX = 5;
+export const PHOTO_AI_IDENTIFIER_MAX = 40;
+/** Model numbers, set numbers, ISBN/UPC digits: letters, digits, spaces, dots and dashes only. */
+export const PHOTO_AI_IDENTIFIER_RE = /^[A-Za-z0-9 .-]{1,40}$/;
+
+/**
+ * Why a snap was refused (fixed EN/ES retake copy per reason; NOTHING is stored but an anonymous audit row).
+ * refusal = the AI (and its fallback) declined; unsure = blurry / several items / cut off / unreadable answer.
+ */
+export const SNAP_REJECT_REASONS = ["person", "personal_text", "blocked", "not_product", "unsure", "refusal"] as const;
+export type SnapRejectReason = (typeof SNAP_REJECT_REASONS)[number];
+
+/** The AI fields we KEEP on a request (only after our own Zod check; the photo itself is never kept). */
+export type PhotoAiFields = {
+  category: PhotoAiCategory;
+  screenPhoto: boolean;
+  brand: string;
+  productName: string;
+  visibleIdentifiers: string[];
+  ageGrade: PhotoAiAgeGrade;
+  confidence: PhotoAiConfidence;
+};
+
+/** "YYYY-MM-DD" minus `days` (pure calendar arithmetic, no time zone involved). */
+function isoDayMinus(iso: string, days: number): string {
+  const d = parseIsoDay(iso);
+  if (!d) throw new RangeError("not a YYYY-MM-DD day");
+  const t = new Date(Date.UTC(d.year, d.month - 1, d.day - days));
+  return isoDay({ year: t.getUTCFullYear(), month: t.getUTCMonth() + 1, day: t.getUTCDate() });
+}
+
+/**
+ * Can a child send a NEW photo now? Only while the season is OPEN (a force-freeze stops it too) AND on/before the
+ * last snap day = freeze date − PHOTO_GIFT_SNAP_CLOSE_DAYS_BEFORE_FREEZE (Nov 15 with the default Dec 1 freeze).
+ * `closesAt` = the first instant snaps are refused (start of the day after the last snap day, season time zone).
+ */
+export function snapWindow(state: Pick<SeasonState, "phase" | "dates">, now: Date = new Date()): { open: boolean; lastDay: string; closesAt: Date } {
+  const lastDay = isoDayMinus(state.dates.freeze, PHOTO_GIFT_SNAP_CLOSE_DAYS_BEFORE_FREEZE);
+  const closesAt = startOfDayInZone(isoDayMinus(state.dates.freeze, PHOTO_GIFT_SNAP_CLOSE_DAYS_BEFORE_FREEZE - 1));
+  return { open: state.phase === "open" && now.getTime() < closesAt.getTime(), lastDay, closesAt };
 }

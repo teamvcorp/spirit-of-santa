@@ -1346,8 +1346,8 @@ bottom of the spec. Charity on receipts = The Von Der Becke Academy Corp (EIN 46
   - Engine: `addPhotoGift(..., gate, now, { onAdded })` (PhotoGiftAdded hook runs INSIDE the add's transaction after the
     gift is fully funded; throwing rolls the add back) + WishListItem.photoRequestId set for photo gifts.
   - `@repo/families/photo-gift-admin` (NEW; callers do requireRole admin / the PIN): `adminPhotoGiftQueue(now)`
-    {switchOn, seasonOpen, rows (open: pending_admin oldest first, then pending_parent, then ready; kid first name +
-    family name, ageDays, AI fields, BACKED Magic via read-only transaction, parent max, listing + `stale`), recent
+    {switchOn, seasonOpen, rows (open: pending_admin oldest first, then pending_parent, then ready; the child's AGE
+    `kidAge` (season year − birth year; NO first or family name since the S5 review), `itemId`, ageDays, AI fields, BACKED Magic via read-only transaction, parent max, listing + `stale`), recent
     (closed last 7 days)}; `findForRequest(adminId, id, {client?})` (switch on, pending_admin, hitRateLimit
     `snapfind:admin:<id>` 20/h + `snapfind:all` 100/day, audit photo_gift.find {kidId, outcome, count, dropped,
     resumes, searches}); `approvePhotoGift(adminId, id, raw, {now, fetchImpl, upload})`: Zod → switch → season open +
@@ -1393,6 +1393,40 @@ bottom of the spec. Charity on receipts = The Von Der Becke Academy Corp (EIN 46
   - Follow-ups (not built): the child's own "Put it on my list!" tap on a covered ready tile (the daily retry and
     "Try adding now" add it instead); manual add WITHOUT a child's request (needs a kid picker: S6+); retailer search
     links on the row; dashboard count; deleting a closed request's stored seller picture (S7 clean-up).
+  - S5 review (2026-12-05): 8 findings, ALL FIXED (none rejected).
+    1. (medium) Stale-tab approve could silently re-price. approvePhotoGiftSchema now carries `mode` (approve|reprice)
+       + `seenItemId` (required for reprice; hidden fields in the form). approve ⇒ request must be pending_admin;
+       reprice ⇒ ready_needs_magic + itemId === seenItemId + listing stale; both re-checked in the compare-and-set
+       (reprice CAS also has `listing.capturedAt < now − LISTING_DAYS`). Otherwise "changed", nothing written.
+    2. (low) tryAddReady's overParentMax / seasonNotOpen close now passes the checked `itemId` into closeRequest's CAS
+       (`audit.itemId`): a request re-priced meanwhile stays open ("gone"). Not E2E-raced (needs an injected pause
+       between the engine and the close); the filter is covered by code review.
+    3. (low) Queue shows the child's AGE, never names (plan §7). AdminQueueRow kidName/familyName → `kidAge`;
+       AdminRecentRow has no names; copy `PhotoGifts.who` = "Age {age} · …" EN/ES.
+    4. (low) The 3 plan §7 attestations: schema `ageSuitable: literal(true)`, `notBlocked: literal(true)`,
+       `recallCheckedOn` (YYYY-MM-DD); service checks `recallCheckIsRecent(day, now)` (today … −PHOTO_GIFT_RECALL_CHECK_DAYS
+       7, season zone, never future) → error "recallCheck". Stored as `listing.recallCheckedOn` (model) + all three in
+       the photo_gift.approve audit details. Form: "Required checks" fieldset (never pre-ticked).
+    5. (low) "Use this" no longer fills List price: the page price (untrusted web text) shows as a hint
+       (`PhotoGifts.pageSaid`), the admin types the price. `Prefill.priceHint`.
+    6. (low) kidSnapTiles: ready_needs_magic shows "needsMagic" ONLY when need > 0 AND the price is fresh
+       (`isListingStale`, new pure helper in @repo/lib/photo-gifts, also used by tryAddReady + the queue); else
+       "checking". Never "Needs 0 more".
+    7. (low) Parent feedback after Yes: `parentSnapView.waiting` (ready_needs_magic: admin title EN/ES + price) →
+       /parent card "Waiting for Christmas Magic" (`snap-waiting`, Snap.parent.waitingTitle/Intro/Item EN/ES). Added
+       gifts show on the child's list + email.
+    8. (low) Orphaned private items: opt-out (setSnapOptIn off) reads the open requests' itemIds, cancels them and
+       archives exactly those items in the same transaction (audit `archivedItems`); eraseKidInSession archives every
+       active `privateForKidId` item not used by a remaining wish row (locked+ gifts keep theirs for fulfilment). The
+       Blob seller picture of an archived item is still left for the S7 clean-up.
+    Also fixed: browser-family-erase.ts detail regex `/s+/g` → `/\s+/g` (stripped backslash, cosmetic).
+    Results: turbo lint/check-types/test 47/47 (241 unit tests); E2E browser-snap-admin 86/86 (new: age not names,
+    price hint, unticked checks, audit + listing record the checks, stale-tab approve/fresh re-price/wrong item →
+    changed, missing checks / old or future recall date refused, opt-out archives the item, covered + stale tiles
+    "checking", parent waiting list), browser-snap 61/61 (stale priced tile "checking" in the browser + parent
+    "Waiting for Christmas Magic" card), snap-money 34/34, browser-snap-buying 42/42, browser-house-store 38/38,
+    browser-family-erase 32/32 (never-added private item archived, locked gift's item kept). Builds not re-run (a
+    production build next to running dev servers broke their dev cache during verification).
 
 ## Open items / TODO
 

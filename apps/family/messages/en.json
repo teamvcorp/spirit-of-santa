@@ -982,7 +982,10 @@
         "invalidMax": "Enter an amount in dollars, like 40 or 39.99, or leave it empty.",
         "locked": "Enter your PIN again to make changes.",
         "notFound": "That child wasn't found."
-      }
+      },
+      "waitingTitle": "Waiting for Christmas Magic",
+      "waitingIntro": "Gifts the elves have priced. Each one goes on the wish list by itself as soon as enough Christmas Magic is ready (money counts 7 days after it is paid).",
+      "waitingItem": "For {name}: {title}. Costs {magic} Christmas Magic."
     }
   }
 }

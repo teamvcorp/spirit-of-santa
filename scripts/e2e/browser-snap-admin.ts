@@ -28,7 +28,7 @@ import {
   tryAddReady,
   type ApproveDeps,
 } from "@repo/families/photo-gift-admin";
-import { kidSnapTiles, parentSnapView } from "@repo/families/photo-gifts";
+import { kidSnapTiles, parentSnapView, setSnapOptIn } from "@repo/families/photo-gifts";
 import { PHOTO_GIFT_FIND_PER_ADMIN_HOUR } from "@repo/lib/limits";
 import { PHOTO_GIFTS_CONSENT_VERSION } from "@repo/lib/photo-gifts";
 import { calendarDateIn, getSeasonYear, isoDay } from "@repo/lib/season";
@@ -108,7 +108,12 @@ const mkRequest = async (kidId: string, extra: Record<string, unknown> = {}) => 
 const req = (id: string) => PhotoGiftRequest.findById(id).select("+listing.url").lean();
 const audits = (id: string, action: string) => AuditLog.countDocuments({ targetId: id, action });
 const PRICE = 11879; // ceil((9999 + 800) × 1.10)
+const TODAY = isoDay(calendarDateIn(new Date()));
 const input = (over: Record<string, unknown> = {}) => ({
+  mode: "approve",
+  ageSuitable: true,
+  notBlocked: true,
+  recallCheckedOn: TODAY,
   retailer: "lego",
   productUrl: FAKE_FIND.good[0].url,
   title: "LEGO City Fire Station",
@@ -129,12 +134,15 @@ const kNo = await mkKid("Dot"); // close match with a picture (fake download) �
 const kMax = await mkKid("Eli", { photoGiftMaxCents: 5000 }); // over the parent's max → rejected
 const kReject = await mkKid("Fay"); // UI reject → parent note, nothing for the child
 const kOld = await mkKid("Gus"); // expiry + re-price
+const kOpt = await mkKid("Hal"); // S5 review: approved, then the parent turns Snap a Gift off → item archived
+const kTile = await mkKid("Ivy"); // S5 review: covered / stale ready requests show "checking", not "Needs 0 more"
 await credit(kExact, 15_000);
 await credit(kNeeds, 5_000);
 await credit(kYes, 15_000);
 await credit(kNo, 15_000);
 await credit(kMax, 15_000);
 await credit(kOld, 15_000);
+await credit(kTile, 15_000);
 const rExact = await mkRequest(kExact);
 const rReject = await mkRequest(kReject);
 
@@ -165,11 +173,13 @@ try {
   await hydrated(page);
   check("nav has the Snap a Gift link", (await page.locator('nav a[href$="/photo-gifts"]').count()) > 0);
 
-  // ── 1. The queue row: AI words, child + family, backed Christmas Magic ─────────────────────────────────────────
+  // ── 1. The queue row: AI words, the child's AGE (never a name: plan §7, S5 review), backed Christmas Magic ─────
   const row = rowOf(rExact);
   check("queue shows the waiting request", (await row.count()) === 1);
   const rowText = await row.innerText();
-  check("row shows the AI's product words, the child's first name and the family name", rowText.includes("LEGO City Fire Station") && rowText.includes(`Ava${tag}`) && rowText.includes(`Elf${tag}`), rowText.slice(0, 200));
+  check("row shows the AI's product words", rowText.includes("LEGO City Fire Station"), rowText.slice(0, 200));
+  const age = year - 2017;
+  check("row shows the child's age and NO first name or family name", (await row.locator('[data-testid="who"]').innerText()).includes(`Age ${age}`) && !rowText.includes(`Ava${tag}`) && !rowText.includes(`Elf${tag}`), rowText.slice(0, 200));
   check("row shows the child's backed Christmas Magic (150)", (await row.locator('[data-testid="backed"]').innerText()).includes("150"));
 
   // ── 2. Find it (fake: pauses once, then 5 rows of which 3 are dropped) ─────────────────────────────────────────
@@ -185,12 +195,20 @@ try {
   // ── 3. Use this → prefilled form → approve (exact) → auto-added, fully funded ─────────────────────────────────
   await row.locator('[data-testid="candidate"]').first().getByRole("button", { name: "Use this" }).click();
   const form = row.locator('[data-testid="approve-form"]');
-  check("Use this prefills retailer, link, name and the page price", (await form.locator('[name="retailer"]').inputValue()) === "lego" && (await form.locator('[name="productUrl"]').inputValue()) === FAKE_FIND.good[0].url && (await form.locator('[name="listPrice"]').inputValue()) === "99.99" && (await form.locator('[name="title"]').inputValue()) === FAKE_FIND.good[0].title);
+  check("Use this prefills retailer, link and name", (await form.locator('[name="retailer"]').inputValue()) === "lego" && (await form.locator('[name="productUrl"]').inputValue()) === FAKE_FIND.good[0].url && (await form.locator('[name="title"]').inputValue()) === FAKE_FIND.good[0].title);
+  // S5 review: the page price is web-page text (untrusted): a hint only, the admin types the price.
+  check("Use this does NOT fill the price; the page price is a hint", (await form.locator('[name="listPrice"]').inputValue()) === "" && (await form.innerText()).includes("The page said $99.99"));
+  check("the 3 required checks start unticked / empty", !(await form.locator('[name="ageSuitable"]').isChecked()) && !(await form.locator('[name="notBlocked"]').isChecked()) && (await form.locator('[name="recallCheckedOn"]').inputValue()) === "");
+  check("the form says what it was rendered for (approve)", (await form.locator('input[name="mode"]').inputValue()) === "approve");
   check("Share as a Kids' favorite is on by default", await form.locator('[name="shareFavorite"]').isChecked());
   // No Blob token locally: approve without the picture here (the picture path is tested below with a fake upload).
   await form.locator('[name="imageUrl"]').fill("");
+  await form.locator('[name="listPrice"]').fill("99.99");
   await form.locator('[name="taxShip"]').fill("8.00");
   await form.locator('[name="exactMatch"]').check();
+  await form.locator('[name="ageSuitable"]').check();
+  await form.locator('[name="notBlocked"]').check();
+  await form.locator('[name="recallCheckedOn"]').fill(TODAY);
   await form.getByRole("button", { name: "Approve and price" }).click();
   await page.locator(`main:visible [data-testid="recent-row"][data-id="${rExact}"]`).waitFor({ timeout: 60_000 });
   const after = await req(rExact);
@@ -203,6 +221,8 @@ try {
   const wish = await WishListItem.findById(String(after?.wishListItemId)).lean<{ _id: unknown; kidId: unknown; familyId: unknown; seasonYear: number; status: string; fundedCentipoints: number; costCentipoints: number; photoRequestId?: unknown }>();
   check("the wish is fully funded at once and remembers its request", wish?.status === "fully_funded" && wish.fundedCentipoints === PRICE && String(wish.photoRequestId) === rExact);
   check("approve + add audited", (await audits(rExact, "photo_gift.approve")) === 1 && (await audits(rExact, "photo_gift.add")) === 1);
+  const apAudit = await AuditLog.findOne({ targetId: rExact, action: "photo_gift.approve" }).lean<{ details: { ageSuitable?: boolean; notBlocked?: boolean; recallCheckedOn?: string } }>();
+  check("the approve audit row + listing record the 3 checks", apAudit?.details.ageSuitable === true && apAudit.details.notBlocked === true && apAudit.details.recallCheckedOn === TODAY && after?.listing?.recallCheckedOn === TODAY, JSON.stringify(apAudit?.details));
   check("recent list says Added", (await page.locator(`main:visible [data-testid="recent-row"][data-id="${rExact}"]`).getAttribute("data-status")) === "added");
   // Locked (Christmas Magic spent) → on the admin's "To buy online" list (S3).
   if (wish) await withTransaction((s) => lockGiftsInSession([wish], s, new Date()));
@@ -228,6 +248,13 @@ try {
   check("request is ready_needs_magic", (await req(rNeeds))?.status === "ready_needs_magic");
   const tiles = await kidSnapTiles(parent, kNeeds);
   check("the child's tile says how much Christmas Magic is still needed", tiles.length === 1 && tiles[0]!.kind === "needsMagic" && tiles[0]!.needCentipoints === PRICE - 5000, JSON.stringify(tiles));
+  check("the parent area lists it under 'Waiting for Christmas Magic' (S5 review)", (await parentSnapView(parent)).waiting.some((w) => w.id === rNeeds && w.priceCents === PRICE));
+  // S5 review: a form rendered for "approve" (stale tab) can't re-price a request another admin already priced.
+  const stalePrice = (await req(rNeeds))?.listing?.priceCents;
+  const staleTab = await approvePhotoGift(admin.id, rNeeds, input({ listPriceCents: 1000, exactMatch: false }));
+  check("a stale 'approve' tab on an already-priced request → changed, nothing written", !staleTab.ok && staleTab.error === "changed" && (await req(rNeeds))?.listing?.priceCents === stalePrice, JSON.stringify(staleTab));
+  const freshReprice = await approvePhotoGift(admin.id, rNeeds, input({ mode: "reprice", seenItemId: String((await req(rNeeds))?.itemId), listPriceCents: 1000 }));
+  check("a re-price of a FRESH price is refused (changed)", !freshReprice.ok && freshReprice.error === "changed", JSON.stringify(freshReprice));
   const q1 = await adminPhotoGiftQueue();
   check("queue lists it under 'waiting for Christmas Magic'", q1.rows.some((r) => r.id === rNeeds && r.status === "ready_needs_magic" && r.listing?.priceCents === PRICE));
   check("retry while still short: nothing added", (await retryReadyPhotoGifts(new Date(), { kidIds: [kNeeds] })).added === 0);
@@ -300,9 +327,38 @@ try {
   await Item.collection.updateOne({ _id: staleItem }, { $set: { photoRequestId: new mongooseLib.Types.ObjectId(rS) } });
   check("a 15-day-old price is not added (stale)", (await tryAddReady(rS)) === "stale" && (await req(rS))?.status === "ready_needs_magic");
   check("the queue flags it for re-pricing", (await adminPhotoGiftQueue()).rows.some((r) => r.id === rS && r.listing?.stale === true));
-  const rp = await approvePhotoGift(admin.id, rS, input({ listPriceCents: 2600 }));
+  check("re-price naming another item is refused (changed)", ((r) => !r.ok && r.error === "changed")(await approvePhotoGift(admin.id, rS, input({ mode: "reprice", seenItemId: String(oid()), listPriceCents: 2600 }))));
+  check("an 'approve' form on a stale priced request is refused (changed)", ((r) => !r.ok && r.error === "changed")(await approvePhotoGift(admin.id, rS, input({ listPriceCents: 2600 }))));
+  check("the queue row carries the item a re-price must name", (await adminPhotoGiftQueue()).rows.some((r) => r.id === rS && r.itemId === String(staleItem)));
+  const rp = await approvePhotoGift(admin.id, rS, input({ mode: "reprice", seenItemId: String(staleItem), listPriceCents: 2600 }));
   check("re-price: new item, new price, then added", rp.ok && rp.outcome === "added" && (await req(rS))?.status === "added" && String((await req(rS))?.itemId) !== String(staleItem));
   check("re-price archived the old item", (await Item.findById(staleItem).lean<{ status: string }>())?.status === "archived");
+
+  // ── 9b. S5 review: required checks, recall date, opt-out archives the item, honest child tiles ───────────────
+  const rChk = await mkRequest(kOpt);
+  check("approve without 'age-suitable' is refused", ((r) => !r.ok && r.error === "invalid")(await approvePhotoGift(admin.id, rChk, input({ ageSuitable: false }))));
+  check("approve without 'not blocked' is refused", ((r) => !r.ok && r.error === "invalid")(await approvePhotoGift(admin.id, rChk, input({ notBlocked: false }))));
+  check("a recall check older than 7 days is refused", ((r) => !r.ok && r.error === "recallCheck")(await approvePhotoGift(admin.id, rChk, input({ recallCheckedOn: inDays(-8) }))));
+  check("a recall check dated in the future is refused", ((r) => !r.ok && r.error === "recallCheck")(await approvePhotoGift(admin.id, rChk, input({ recallCheckedOn: inDays(1) }))));
+  check("refused checks changed nothing", (await req(rChk))?.status === "pending_admin" && !(await req(rChk))?.itemId);
+  const optAp = await approvePhotoGift(admin.id, rChk, input({ exactMatch: false }));
+  const optItem = String((await req(rChk))?.itemId);
+  check("close match approved (pending_parent, live private item)", optAp.ok && (await Item.findById(optItem).lean<{ status: string }>())?.status === "active");
+  await setSnapOptIn(parent, kOpt, false);
+  check("parent turns Snap a Gift off → request cancelled AND its private item archived", (await req(rChk))?.status === "cancelled" && (await Item.findById(optItem).lean<{ status: string }>())?.status === "archived");
+  check("opt-out audit counts the archived item", !!(await AuditLog.findOne({ targetId: kOpt, action: "photo_gift.optout", "details.archivedItems": 1 }).lean()));
+  // Tiles: a ready request whose price backed Magic already covers, and a covered one with a stale price.
+  const mkReady = async (capturedAt: Date) => {
+    const it = oid();
+    await Item.collection.insertOne({ _id: it, storeId: new mongooseLib.Types.ObjectId(houseId), seasonYear: year, name: `Tile ${tag}`, priceCents: 1000, inventory: 1, status: "active", privateForKidId: new mongooseLib.Types.ObjectId(kTile), retailer: "lego", productUrl: FAKE_FIND.good[0].url, createdAt: new Date(), updatedAt: new Date() });
+    return mkRequest(kTile, { status: "ready_needs_magic", itemId: it, listing: { retailer: "lego", listPriceCents: 900, taxShipCents: 0, bufferBps: 1000, priceCents: 1000, exactMatch: true, displayName: "Tile", capturedAt } });
+  };
+  const tCovered = await mkReady(new Date());
+  const tStale = await mkReady(new Date(Date.now() - 15 * DAY_MS));
+  const tt = await kidSnapTiles(parent, kTile);
+  check("covered but not added yet → 'checking', never 'Needs 0 more'", tt.find((x) => x.id === tCovered)?.kind === "checking", JSON.stringify(tt));
+  check("stale price → 'checking'", tt.find((x) => x.id === tStale)?.kind === "checking", JSON.stringify(tt));
+  check("no tile says it needs 0", !tt.some((x) => x.kind === "needsMagic" && x.needCentipoints <= 0));
 
   // ── 10. Expiry ────────────────────────────────────────────────────────────────────────────────────────────────
   const old = new Date(Date.now() - 15 * DAY_MS);
@@ -332,7 +388,7 @@ try {
   // The queue streams in (Suspense): wait for the alert instead of reading the page at once.
   check("switch off: the page says so", await page.locator("main:visible").getByText("switched off").first().waitFor({ timeout: 60_000 }).then(() => true, () => false));
   await switchTo(true);
-  check("season shut: approve refused", ((r) => !r.ok && r.error === "seasonClosed")(await approvePhotoGift(admin.id, rSw, input(), { now: frozenNow })));
+  check("season shut: approve refused", ((r) => !r.ok && r.error === "seasonClosed")(await approvePhotoGift(admin.id, rSw, input({ recallCheckedOn: isoDay(calendarDateIn(frozenNow)) }), { now: frozenNow })));
   for (let i = 1; i < PHOTO_GIFT_FIND_PER_ADMIN_HOUR; i++) await hitRateLimit(`snapfind:admin:${admin.id}`, 10_000, 3600);
   check("Find it is rate-limited per admin", ((r) => !r.ok && r.error === "limit")(await findForRequest(admin.id, rSw, { client: fakeVisionClient() })));
   check("bad input refused (Zod): link of another retailer", ((r) => !r.ok && r.error === "invalid")(await approvePhotoGift(admin.id, rSw, input({ retailer: "target" }))));

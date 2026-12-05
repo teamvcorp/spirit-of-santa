@@ -982,7 +982,10 @@
         "invalidMax": "Escriba una cantidad en dólares, como 40 o 39.99, o déjelo vacío.",
         "locked": "Vuelva a escribir su PIN para hacer cambios.",
         "notFound": "No se encontró a ese niño."
-      }
+      },
+      "waitingTitle": "Esperando Magia Navideña",
+      "waitingIntro": "Regalos a los que los duendes ya les pusieron precio. Cada uno se añade solo a la lista en cuanto haya suficiente Magia Navideña (el dinero cuenta 7 días después de pagarse).",
+      "waitingItem": "Para {name}: {title}. Cuesta {magic} de Magia Navideña."
     }
   }
 }

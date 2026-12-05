@@ -43,9 +43,11 @@ import {
   ADMIN_REJECT_REASONS,
   approvePhotoGiftSchema,
   hasCurrentSnapConsent,
+  isListingStale,
   isRetailerImageUrl,
   PHOTO_GIFT_OPEN_STATUSES,
   photoGiftPriceCents,
+  recallCheckIsRecent,
   type FindCandidate,
   type PhotoGiftRejectReason,
   type PhotoGiftStatus,
@@ -105,8 +107,13 @@ export type AdminQueueRow = {
   createdAt: Date;
   /** Whole days since the child's snap (pending_admin) or since the admin priced it (the other two). */
   ageDays: number;
-  kidName: string;
-  familyName: string;
+  /**
+   * The child's age this Christmas (season year − birth year; we only keep the birth year). Plan §7 / S5 review:
+   * the queue shows the AGE, never a name. Names appear only after the gift is locked (to-buy list, sort label).
+   */
+  kidAge: number | null;
+  /** The private item the current listing points at (a re-price must name it: compare-and-set against a stale tab). */
+  itemId: string | null;
   /** The AI's checked fields (admin + parent only; never shown to the child). */
   ai: AiFields;
   /** BACKED Christmas Magic the child has right now (centipoints; what the engine will check). */
@@ -120,7 +127,7 @@ const QUEUE_LIMIT = 100;
 const RECENT_DAYS = 7;
 
 /** A request closed in the last RECENT_DAYS (so the admin sees where an approval or a reject ended up). */
-export type AdminRecentRow = { id: string; status: "added" | "rejected" | "expired" | "cancelled"; reason: string | null; kidName: string; familyName: string; title: string; product: string; closedAt: Date };
+export type AdminRecentRow = { id: string; status: "added" | "rejected" | "expired" | "cancelled"; reason: string | null; title: string; product: string; closedAt: Date };
 
 /**
  * Everything still open, for /photo-gifts: waiting for the elves (oldest first: first come, first served), then the
@@ -140,15 +147,12 @@ export async function adminPhotoGiftQueue(now = new Date()): Promise<{ switchOn:
   const closed = await PhotoGiftRequest.find({ status: trusted({ $in: ["added", "rejected", "expired", "cancelled"] }), closedAt: trusted({ $gte: daysAgo(now, RECENT_DAYS) }) })
     .sort({ closedAt: -1 })
     .limit(QUEUE_LIMIT)
-    .select("familyId kidId status rejectReason ai.brand ai.productName listing.displayName closedAt")
-    .lean<{ _id: unknown; familyId: unknown; kidId: unknown; status: AdminRecentRow["status"]; rejectReason?: string; ai?: { brand?: string; productName?: string }; listing?: { displayName?: string }; closedAt: Date }[]>();
+    .select("status rejectReason ai.brand ai.productName listing.displayName closedAt")
+    .lean<{ _id: unknown; status: AdminRecentRow["status"]; rejectReason?: string; ai?: { brand?: string; productName?: string }; listing?: { displayName?: string }; closedAt: Date }[]>();
   const kidIds = [...new Set(rows.map((r) => String(r.kidId)))];
-  const [kids, families] = await Promise.all([
-    Kid.find({ _id: trusted({ $in: [...new Set([...kidIds, ...closed.map((r) => String(r.kidId))])] }) }).select("firstName photoGiftMaxCents").lean<{ _id: unknown; firstName: string; photoGiftMaxCents?: number | null }[]>(),
-    Family.find({ _id: trusted({ $in: [...new Set([...rows, ...closed].map((r) => String(r.familyId)))] }) }).select("familyName").lean<{ _id: unknown; familyName: string }[]>(),
-  ]);
+  // Data minimisation (plan §7, S5 review): birth year + the parent's max only. No first name, no family name.
+  const kids = await Kid.find({ _id: trusted({ $in: kidIds }) }).select("birthYear photoGiftMaxCents").lean<{ _id: unknown; birthYear?: number; photoGiftMaxCents?: number | null }[]>();
   const kidBy = new Map(kids.map((k) => [String(k._id), k]));
-  const famBy = new Map(families.map((f) => [String(f._id), f.familyName]));
   // One read-only transaction per child: backedAvailableCentipoints reads the ledger + payments as one snapshot.
   const backed = new Map<string, number>();
   for (const kidId of kidIds) backed.set(kidId, await withTransaction((s) => backedAvailableCentipoints(kidId, s, now)));
@@ -159,8 +163,6 @@ export async function adminPhotoGiftQueue(now = new Date()): Promise<{ switchOn:
       id: String(r._id),
       status: r.status,
       reason: r.rejectReason ?? null,
-      kidName: kidBy.get(String(r.kidId))?.firstName ?? "",
-      familyName: famBy.get(String(r.familyId)) ?? "",
       title: r.listing?.displayName ?? "",
       product: [r.ai?.brand, r.ai?.productName].filter(Boolean).join(" "),
       closedAt: new Date(r.closedAt),
@@ -169,13 +171,14 @@ export async function adminPhotoGiftQueue(now = new Date()): Promise<{ switchOn:
       const l = r.listing;
       const captured = l?.capturedAt ? new Date(l.capturedAt) : null;
       const since = r.status === "pending_admin" || !captured ? new Date(r.createdAt) : captured;
+      const birthYear = kidBy.get(String(r.kidId))?.birthYear;
       return {
         id: String(r._id),
         status: r.status as AdminQueueRow["status"],
         createdAt: new Date(r.createdAt),
         ageDays: Math.max(0, Math.floor((now.getTime() - since.getTime()) / DAY_MS)),
-        kidName: kidBy.get(String(r.kidId))?.firstName ?? "",
-        familyName: famBy.get(String(r.familyId)) ?? "",
+        kidAge: typeof birthYear === "number" ? Math.max(0, season.year - birthYear) : null,
+        itemId: r.itemId ? String(r.itemId) : null,
         ai: { ...r.ai, brand: r.ai.brand ?? "", visibleIdentifiers: r.ai.visibleIdentifiers ?? [] },
         backedCentipoints: backed.get(String(r.kidId)) ?? 0,
         parentMaxCents: kidBy.get(String(r.kidId))?.photoGiftMaxCents ?? null,
@@ -191,7 +194,7 @@ export async function adminPhotoGiftQueue(now = new Date()): Promise<{ switchOn:
                 exactMatch: !!l.exactMatch,
                 shareFavorite: !!l.shareFavorite,
                 capturedAt: captured,
-                stale: !!captured && captured.getTime() < daysAgo(now, PHOTO_GIFT_LISTING_DAYS).getTime(),
+                stale: isListingStale(captured, now),
               }
             : null,
       };
@@ -251,12 +254,15 @@ export type ApproveDeps = {
 export type ApproveOutcome = AddOutcome | "askParent";
 export type ApproveResult =
   | { ok: true; outcome: ApproveOutcome; priceCents: number }
-  | { ok: false; error: "invalid" | "notFound" | "off" | "seasonClosed" | "noHouseStore" | "image" | "changed"; detail?: string };
+  | { ok: false; error: "invalid" | "recallCheck" | "notFound" | "off" | "seasonClosed" | "noHouseStore" | "image" | "changed"; detail?: string };
 
 /**
  * Approve a request (first time: pending_admin) or RE-PRICE one (ready_needs_magic whose listing is older than
  * PHOTO_GIFT_LISTING_DAYS, plan §8: an old price goes back to the admin). Steps:
- *  1. Zod (the action already checked; checked again here), kill switch on, season open, house store exists.
+ *  1. Zod (the action already checked; checked again here) incl. the 3 attestations and a RECENT recall check, kill
+ *     switch on, season open, house store exists. The form's `mode` must match the request's state (S5 review):
+ *     "approve" ⇒ pending_admin; "reprice" ⇒ ready_needs_magic, listing stale, still on the item the admin saw.
+ *     Anything else = another admin (or the parent, or the daily job) got there first → "changed", nothing written.
  *  2. Seller picture (optional): downloaded on the SERVER through the SSRF fence (exact retailer hosts, https,
  *     redirects re-checked, size + time limits), then re-encoded by processImage and stored under items/<house id>.
  *  3. ONE transaction: the child (still registered, family not closing) → a NEW private Item in the house store
@@ -271,11 +277,19 @@ export async function approvePhotoGift(adminId: string, rawRequestId: string, ra
   if (!parsed.success) return { ok: false, error: "invalid" };
   if (!id || !admin) return { ok: false, error: "notFound" };
   const v = parsed.data;
+  // The recall check must be RECENT on OUR clock (the schema only checks it is a real day).
+  if (!recallCheckIsRecent(v.recallCheckedOn, now)) return { ok: false, error: "recallCheck" };
   await connectDb();
-  const req = await PhotoGiftRequest.findOne({ _id: id, status: trusted({ $in: ["pending_admin", "ready_needs_magic"] }) })
-    .select("familyId kidId seasonYear status itemId")
-    .lean<Pick<RequestLite, "familyId" | "kidId" | "seasonYear" | "status" | "itemId">>();
+  const req = await PhotoGiftRequest.findOne({ _id: id, status: OPEN() })
+    .select("familyId kidId seasonYear status itemId listing.capturedAt")
+    .lean<Pick<RequestLite, "familyId" | "kidId" | "seasonYear" | "status" | "itemId" | "listing">>();
   if (!req) return { ok: false, error: "notFound" };
+  const reprice = v.mode === "reprice";
+  // What the admin's form was rendered for must still be true (S5 review: two admins, two tabs).
+  const stillAsSeen = reprice
+    ? req.status === "ready_needs_magic" && !!req.itemId && String(req.itemId) === v.seenItemId && isListingStale(req.listing?.capturedAt, now)
+    : req.status === "pending_admin";
+  if (!stillAsSeen) return { ok: false, error: "changed" };
   if (!(await photoGiftsSwitchOn())) return { ok: false, error: "off" };
   const season = await getSeasonState(now);
   if (season.phase !== "open" || req.seasonYear !== season.year) return { ok: false, error: "seasonClosed" };
@@ -304,7 +318,6 @@ export async function approvePhotoGift(adminId: string, rawRequestId: string, ra
   const reqId = id;
   const kidId = String(req.kidId);
   const next: PhotoGiftStatus = v.exactMatch ? "ready_needs_magic" : "pending_parent";
-  const reprice = req.status === "ready_needs_magic";
   let saved: { itemId: string } | "notFound" | "changed";
   try {
     saved = await withTransaction(async (session) => {
@@ -331,10 +344,13 @@ export async function approvePhotoGift(adminId: string, rawRequestId: string, ra
         { session },
       );
       const itemId = String(item!._id);
-      // Compare-and-set on the status we read (and, for a re-price, the item we read): two admins, two tabs, a
-      // parent's opt-out or the daily expiry in between → nothing is written (the new item is rolled back too).
+      // Compare-and-set on what the ADMIN SAW (mode + item), re-checked atomically: approve ⇒ still pending_admin;
+      // re-price ⇒ still ready_needs_magic on the same item AND still stale (a fresh price from another tab is never
+      // overwritten). A parent's opt-out or the daily expiry in between → nothing is written (new item rolled back).
       const r = await PhotoGiftRequest.updateOne(
-        { _id: reqId, status: req.status, ...(reprice ? { itemId: String(req.itemId) } : {}) },
+        reprice
+          ? { _id: reqId, status: "ready_needs_magic", itemId: v.seenItemId, "listing.capturedAt": trusted({ $lt: daysAgo(now, PHOTO_GIFT_LISTING_DAYS) }) }
+          : { _id: reqId, status: "pending_admin" },
         {
           $set: {
             status: next,
@@ -353,6 +369,7 @@ export async function approvePhotoGift(adminId: string, rawRequestId: string, ra
               ...(photo ? { imagePathname: photo.pathname } : {}),
               capturedAt: now,
               reviewedBy: admin,
+              recallCheckedOn: v.recallCheckedOn,
             },
           },
         },
@@ -360,7 +377,7 @@ export async function approvePhotoGift(adminId: string, rawRequestId: string, ra
       );
       if (r.modifiedCount !== 1) throw new RequestChanged();
       // A re-price replaces the old private item (never on any list: the request was still waiting).
-      if (reprice && req.itemId) await Item.updateOne({ _id: String(req.itemId), privateForKidId: kidId, status: "active" }, { $set: { status: "archived" } }, { session });
+      if (reprice && v.seenItemId) await Item.updateOne({ _id: v.seenItemId, privateForKidId: kidId, status: "active" }, { $set: { status: "archived" } }, { session });
       await AuditLog.create(
         [
           {
@@ -381,6 +398,10 @@ export async function approvePhotoGift(adminId: string, rawRequestId: string, ra
               exactMatch: v.exactMatch,
               shareFavorite: v.shareFavorite,
               picture: !!photo,
+              // Plan §7 attestations (the schema refuses an approval without them).
+              ageSuitable: v.ageSuitable,
+              notBlocked: v.notBlocked,
+              recallCheckedOn: v.recallCheckedOn,
             },
           },
         ],
@@ -425,8 +446,7 @@ export async function tryAddReady(rawRequestId: string, { now = new Date(), acto
   const req = await PhotoGiftRequest.findOne({ _id: reqId, status: "ready_needs_magic" }).select("familyId kidId itemId listing.capturedAt").lean<Pick<RequestLite, "familyId" | "kidId" | "itemId" | "listing">>();
   if (!req || !req.itemId) return "gone";
   // Plan §8: a price older than PHOTO_GIFT_LISTING_DAYS is not bought blind; the admin re-prices it first.
-  const captured = req.listing?.capturedAt ? new Date(req.listing.capturedAt) : null;
-  if (!captured || captured.getTime() < daysAgo(now, PHOTO_GIFT_LISTING_DAYS).getTime()) return "stale";
+  if (isListingStale(req.listing?.capturedAt, now)) return "stale";
   const fam = await Family.findOne({ _id: String(req.familyId), deletionRequestedAt: null }).select("ownerUserId").lean<{ ownerUserId: unknown }>();
   if (!fam) return "gone";
   const kidId = String(req.kidId);
@@ -462,10 +482,12 @@ export async function tryAddReady(rawRequestId: string, { now = new Date(), acto
   switch (res.error) {
     case "notEnoughMagic":
       return "needsMagic";
+    // S5 review: close ONLY if the request still holds the item (= the price) the engine just refused. A re-price that
+    // committed in between gets its own try; it is not rejected because of the OLD price.
     case "overParentMax":
-      return (await closeRequest(reqId, ["ready_needs_magic"], "rejected", "over_parent_max", actorId, now)) ? "rejected" : "gone";
+      return (await closeRequest(reqId, ["ready_needs_magic"], "rejected", "over_parent_max", actorId, now, { itemId })) ? "rejected" : "gone";
     case "seasonNotOpen":
-      return (await closeRequest(reqId, ["ready_needs_magic"], "rejected", "season_closed", actorId, now)) ? "rejected" : "gone";
+      return (await closeRequest(reqId, ["ready_needs_magic"], "rejected", "season_closed", actorId, now, { itemId })) ? "rejected" : "gone";
     default:
       // itemUnavailable (gate said no: opt-in or switch), cap, soldOut, alreadyListed, notFound: leave it; the daily
       // job retries and the expiry closes it in time.
@@ -478,6 +500,7 @@ export async function tryAddReady(rawRequestId: string, { now = new Date(), acto
 /**
  * Close one request: compare-and-set from `from` to rejected/expired, start the privacy clock (purgeAt), archive its
  * private item (never on a list: an added request is not open), audit. Returns false if it had already moved on.
+ * `audit.itemId` = also require the request to still point at THIS item (a decision based on that item's price).
  */
 async function closeRequest(
   reqId: string,
@@ -486,11 +509,11 @@ async function closeRequest(
   reason: PhotoGiftRejectReason | null,
   actorId: string | null,
   now: Date,
-  audit: { action?: "photo_gift.reject" | "photo_gift.expire" | "photo_gift.parent_confirm"; extra?: Record<string, unknown> } = {},
+  audit: { action?: "photo_gift.reject" | "photo_gift.expire" | "photo_gift.parent_confirm"; extra?: Record<string, unknown>; itemId?: string } = {},
 ): Promise<boolean> {
   return withTransaction(async (session: DbSession) => {
     const before = await PhotoGiftRequest.findOneAndUpdate(
-      { _id: reqId, status: trusted({ $in: [...from] }) },
+      { _id: reqId, status: trusted({ $in: [...from] }), ...(audit.itemId ? { itemId: audit.itemId } : {}) },
       { $set: { status: to, closedAt: now, purgeAt: purgeAt(now), ...(reason ? { rejectReason: reason } : {}) } },
       { session, runValidators: true, returnDocument: "before", projection: { status: 1, kidId: 1, itemId: 1 } },
     ).lean<{ status: string; kidId: unknown; itemId?: unknown }>();

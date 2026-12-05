@@ -828,7 +828,7 @@
     "readyTitle": "Con precio, esperando Magia Navideña",
     "recentTitle": "Cerradas en los últimos 7 días",
     "none": "Nada por aquí.",
-    "who": "{kid} · familia {family} · {days, plural, =0 {menos de un día} one {hace # día} other {hace # días}}",
+    "who": "Edad {age} · {days, plural, =0 {menos de un día} one {hace # día} other {hace # días}}",
     "aiProduct": "La IA vio: {product}",
     "aiDetails": "Categoría: {category} · Edades: {age} · Seguridad: {confidence}",
     "identifiers": "Números de modelo vistos: {ids}",
@@ -894,7 +894,7 @@
       "gone": "Ya cambió mientras tanto."
     },
     "errors": {
-      "invalid": "Revisa los campos: el enlace debe ser de la tienda y los importes en dólares.",
+      "invalid": "Revisa los campos: el enlace debe ser de la tienda, los importes en dólares y las 3 comprobaciones son obligatorias.",
       "notFound": "Esa solicitud ya no está esperando. Vuelve a cargar la página.",
       "off": "Foto de un regalo está apagado.",
       "seasonClosed": "La temporada no está abierta.",
@@ -903,7 +903,14 @@
       "changed": "Otra persona lo cambió mientras tanto. Vuelve a cargar la página.",
       "limit": "Demasiadas búsquedas. Inténtalo más tarde.",
       "busy": "El asistente de búsqueda está ocupado. Inténtalo en un minuto o escríbelo tú.",
-      "refused": "El asistente de búsqueda no aceptó esta. Escríbelo tú."
-    }
+      "refused": "El asistente de búsqueda no aceptó esta. Escríbelo tú.",
+      "recallCheck": "La revisión de retiros es demasiado antigua (o es una fecha futura). Revisa cpsc.gov/Recalls otra vez y pon la fecha de hoy."
+    },
+    "pageSaid": "La página decía {price}. Compruébalo en la página de la tienda y escribe tú el precio.",
+    "checksTitle": "Comprobaciones obligatorias",
+    "ageSuitable": "Adecuado para la edad de este niño (según la edad que indica la tienda)",
+    "notBlocked": "No es una categoría bloqueada (nada de armas o réplicas, vapeo o tabaco, alcohol, cannabis, artículos para adultos, medicinas, tarjetas regalo o dinero, cripto, productos digitales, animales vivos, artículos usados ni nada peligroso)",
+    "recallCheckedOn": "Revisé cpsc.gov/Recalls el (sin retiros del mercado)",
+    "recallHint": "El día en que lo revisaste. Debe ser de los últimos 7 días."
   }
 }

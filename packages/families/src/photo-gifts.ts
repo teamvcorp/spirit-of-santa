@@ -17,7 +17,7 @@ import "server-only";
 import { z } from "zod";
 import { ownFamilyId, type Parent } from "@repo/auth/family-owner";
 import { ipKey, takeRateLimit } from "@repo/auth/rate-limit";
-import { AuditLog, connectDb, Kid, PhotoGiftRequest, trusted, withTransaction, type DbSession } from "@repo/db";
+import { AuditLog, connectDb, Item, Kid, PhotoGiftRequest, trusted, withTransaction, type DbSession } from "@repo/db";
 import { normalizeObjectId } from "@repo/lib/ids";
 import {
   PHOTO_GIFT_AI_CALLS_PER_DAY,
@@ -31,6 +31,7 @@ import {
 } from "@repo/lib/limits";
 import {
   hasCurrentSnapConsent,
+  isListingStale,
   MAX_ONLINE_COST_CENTS,
   PHOTO_GIFT_OPEN_STATUSES,
   PHOTO_GIFTS_CONSENT_VERSION,
@@ -104,7 +105,9 @@ export type SnapTile = { id: string; kind: "checking" | "grownUp" | "needsMagic"
 
 /**
  * Tiles for the child's wish list. Rejected / expired / cancelled requests show NOTHING (owner); an added one is a
- * normal wish row by then. "needsMagic" (S5 sets ready_needs_magic) = admin price − backed Christmas Magic now.
+ * normal wish row by then. "needsMagic" (S5 sets ready_needs_magic) = admin price − backed Christmas Magic now, shown
+ * ONLY while that is more than 0 and the price is fresh. S5 review: a covered request can still wait (stale price
+ * being re-checked, kill switch, consent, the next daily try); "Needs 0 more" would mislead, so it says "checking".
  */
 export async function kidSnapTiles(parent: Parent, rawKidId: string, now = new Date()): Promise<SnapTile[]> {
   const own = await ownKid(parent, rawKidId);
@@ -113,15 +116,16 @@ export async function kidSnapTiles(parent: Parent, rawKidId: string, now = new D
   const rows = await PhotoGiftRequest.find({ kidId: own.kidId, seasonYear: season.year, status: OPEN() })
     .sort({ createdAt: 1 })
     .limit(10)
-    .select("status listing.priceCents")
-    .lean<{ _id: unknown; status: string; listing?: { priceCents?: number | null } | null }[]>();
+    .select("status listing.priceCents listing.capturedAt")
+    .lean<{ _id: unknown; status: string; listing?: { priceCents?: number | null; capturedAt?: Date | null } | null }[]>();
   let backed: number | null = null;
   const tiles: SnapTile[] = [];
   for (const r of rows) {
-    if (r.status === "ready_needs_magic" && r.listing?.priceCents) {
+    if (r.status === "ready_needs_magic" && r.listing?.priceCents && !isListingStale(r.listing.capturedAt, now)) {
       // Read-only transaction: backedAvailableCentipoints reads the ledger + payments as one snapshot.
       backed ??= await withTransaction((s) => backedAvailableCentipoints(own.kidId, s, now));
-      tiles.push({ id: String(r._id), kind: "needsMagic", needCentipoints: Math.max(0, itemPriceCentsToCentipoints(r.listing.priceCents) - backed) });
+      const need = itemPriceCentsToCentipoints(r.listing.priceCents) - backed;
+      tiles.push(need > 0 ? { id: String(r._id), kind: "needsMagic", needCentipoints: need } : { id: String(r._id), kind: "checking", needCentipoints: 0 });
     } else tiles.push({ id: String(r._id), kind: r.status === "pending_parent" ? "grownUp" : "checking", needCentipoints: 0 });
   }
   return tiles;
@@ -135,15 +139,20 @@ export type ParentSnapKid = { id: string; firstName: string; optedIn: boolean; n
 export type ParentSnapNote = { id: string; kidName: string; brand: string; productName: string; at: Date };
 /** S5: a CLOSE match the elves found, waiting for the parent's Yes or No (title + price typed/computed by an admin). */
 export type ParentSnapConfirm = { id: string; kidName: string; brand: string; productName: string; title: string; titleEs: string; priceCents: number };
+/**
+ * S5 review: a priced gift (ready_needs_magic) that is NOT on the list yet, so the parent area always shows where a
+ * "Yes" (or an exact match) ended up. Title + price were set by an admin; the elves add it once Christmas Magic covers it.
+ */
+export type ParentSnapWaiting = { id: string; kidName: string; title: string; titleEs: string; priceCents: number };
 
 /**
  * The parent area: is the feature on, each child's opt-in + max, "We couldn't get this one" notes (rejected or expired
  * requests, except the ones the parent declined; the TTL removes them PHOTO_GIFT_RETENTION_DAYS after closing) and
  * (S5) the close matches waiting for the parent's Yes/No. AI text is shown to the PARENT only.
  */
-export async function parentSnapView(parent: Parent): Promise<{ switchOn: boolean; kids: ParentSnapKid[]; notes: ParentSnapNote[]; confirm: ParentSnapConfirm[] }> {
+export async function parentSnapView(parent: Parent): Promise<{ switchOn: boolean; kids: ParentSnapKid[]; notes: ParentSnapNote[]; confirm: ParentSnapConfirm[]; waiting: ParentSnapWaiting[] }> {
   const fid = await ownFamilyId(parent);
-  if (!fid) return { switchOn: false, kids: [], notes: [], confirm: [] };
+  if (!fid) return { switchOn: false, kids: [], notes: [], confirm: [], waiting: [] };
   await connectDb();
   const switchOn = await photoGiftsSwitchOn();
   const kids = await Kid.find({ familyId: fid, archivedAt: null, "registration.status": "registered" })
@@ -156,11 +165,16 @@ export async function parentSnapView(parent: Parent): Promise<{ switchOn: boolea
     .limit(20)
     .select("kidId ai.brand ai.productName closedAt updatedAt")
     .lean<{ _id: unknown; kidId: unknown; ai?: { brand?: string; productName?: string }; closedAt?: Date; updatedAt?: Date }[]>();
-  const waiting = await PhotoGiftRequest.find({ familyId: fid, status: "pending_parent" })
+  const asking = await PhotoGiftRequest.find({ familyId: fid, status: "pending_parent" })
     .sort({ createdAt: 1 })
     .limit(10)
     .select("kidId ai.brand ai.productName listing.displayName listing.displayNameEs listing.priceCents")
     .lean<{ _id: unknown; kidId: unknown; ai?: { brand?: string; productName?: string }; listing?: { displayName?: string; displayNameEs?: string; priceCents?: number } }[]>();
+  const ready = await PhotoGiftRequest.find({ familyId: fid, status: "ready_needs_magic" })
+    .sort({ createdAt: 1 })
+    .limit(10)
+    .select("kidId listing.displayName listing.displayNameEs listing.priceCents")
+    .lean<{ _id: unknown; kidId: unknown; listing?: { displayName?: string; displayNameEs?: string; priceCents?: number } }[]>();
   return {
     switchOn,
     kids: kids.map((k) => ({
@@ -174,7 +188,10 @@ export async function parentSnapView(parent: Parent): Promise<{ switchOn: boolea
     notes: rejected
       .filter((r) => names.has(String(r.kidId)))
       .map((r) => ({ id: String(r._id), kidName: names.get(String(r.kidId))!, brand: r.ai?.brand ?? "", productName: r.ai?.productName ?? "", at: r.closedAt ?? r.updatedAt ?? new Date(0) })),
-    confirm: waiting
+    waiting: ready
+      .filter((r) => names.has(String(r.kidId)) && (r.listing?.priceCents ?? 0) > 0)
+      .map((r) => ({ id: String(r._id), kidName: names.get(String(r.kidId))!, title: r.listing?.displayName ?? "", titleEs: r.listing?.displayNameEs ?? "", priceCents: r.listing!.priceCents! })),
+    confirm: asking
       .filter((r) => names.has(String(r.kidId)) && (r.listing?.priceCents ?? 0) > 0)
       .map((r) => ({
         id: String(r._id),
@@ -230,12 +247,20 @@ export async function setSnapOptIn(parent: Parent, rawKidId: string, on: boolean
     }
     const r = await Kid.updateOne({ _id: kidId, familyId: fid, photoGifts: trusted({ $ne: null }) }, { $unset: { photoGifts: 1 } }, { session });
     if (r.modifiedCount !== 1) return { ok: true }; // already off
+    // S5 review: an approved-but-not-added request owns a live PRIVATE item in the house store. Read the open
+    // requests' items first (same transaction), cancel the requests, then archive exactly those items: an open request's
+    // item is never on a list (an added request isn't open), so nothing a family already has is touched.
+    const open = await PhotoGiftRequest.find({ kidId, status: OPEN() }).select("itemId").session(session).lean<{ itemId?: unknown }[]>();
+    const itemIds = open.flatMap((o) => (o.itemId ? [String(o.itemId)] : []));
     const cancelled = await PhotoGiftRequest.updateMany(
       { kidId, status: OPEN() },
       { $set: { status: "cancelled", closedAt: now, purgeAt: new Date(now.getTime() + PHOTO_GIFT_RETENTION_DAYS * DAY_MS) } },
       { session },
     );
-    await AuditLog.create([{ actorUserId: parent.id, action: "photo_gift.optout", targetType: "kid", targetId: kidId, details: { cancelled: cancelled.modifiedCount } }], { session });
+    const archived = itemIds.length
+      ? (await Item.updateMany({ _id: trusted({ $in: itemIds }), privateForKidId: kidId, status: "active" }, { $set: { status: "archived" } }, { session })).modifiedCount
+      : 0;
+    await AuditLog.create([{ actorUserId: parent.id, action: "photo_gift.optout", targetType: "kid", targetId: kidId, details: { cancelled: cancelled.modifiedCount, archivedItems: archived } }], { session });
     return { ok: true };
   });
 }

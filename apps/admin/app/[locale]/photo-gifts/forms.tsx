@@ -4,6 +4,11 @@
  * Reject and "Try adding now". Every value is re-checked on the server (actions.ts → @repo/families). Forms are
  * keyed by the action's nonce (+ the prefill) so echoed or prefilled values come back as defaults after React 19
  * resets a form.
+ *
+ * S5 review: "Use this" NEVER fills the price. The page price comes from text on a web page the AI read (reviews,
+ * Q&A…), so it is untrusted: it is shown as a hint next to the empty price box and the admin types the price after
+ * checking the retailer page. The form also carries the mode it was rendered for (+ the item a re-price replaces), and
+ * the 3 required attestations (age-suitable, not a blocked category, CPSC recall check date). Never pre-ticked.
  */
 import { useActionState, useState } from "react";
 import { useTranslations } from "next-intl";
@@ -20,18 +25,16 @@ const FIND_IDLE: FindState = { status: "idle" };
 const APPROVE_IDLE: ApproveState = { status: "idle" };
 const ROW_IDLE: RowState = { status: "idle" };
 
-export type Prefill = Partial<ApproveValues>;
-
-/** Cents → "99.99" for a dollars field (whole cents only; never floats). */
-const dollars = (cents: number) => `${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, "0")}`;
+/** `priceHint` = the page price Find it read (cents): shown as a hint only, never put in the price box. */
+export type Prefill = Partial<ApproveValues> & { priceHint?: number | null };
 
 /** Find it + the approve form for ONE waiting request. `initial` = the current listing on a re-price. */
-export function RequestTools({ id, initial, mode, canFind }: { id: string; initial?: Prefill; mode: "approve" | "reprice"; canFind: boolean }) {
+export function RequestTools({ id, initial, mode, canFind, seenItemId }: { id: string; initial?: Prefill; mode: "approve" | "reprice"; canFind: boolean; seenItemId?: string }) {
   const [prefill, setPrefill] = useState<{ n: number; values: Prefill }>({ n: 0, values: initial ?? {} });
   return (
     <div className="flex flex-col gap-4">
-      {canFind && <FindPanel id={id} onUse={(c) => setPrefill((p) => ({ n: p.n + 1, values: { retailer: c.retailer, productUrl: c.url, title: c.title, listPrice: c.priceCents ? dollars(c.priceCents) : "", imageUrl: c.imageUrl ?? "" } }))} />}
-      <ApproveForm id={id} prefill={prefill.values} prefillKey={prefill.n} mode={mode} />
+      {canFind && <FindPanel id={id} onUse={(c) => setPrefill((p) => ({ n: p.n + 1, values: { retailer: c.retailer, productUrl: c.url, title: c.title, listPrice: "", priceHint: c.priceCents, imageUrl: c.imageUrl ?? "" } }))} />}
+      <ApproveForm id={id} prefill={prefill.values} prefillKey={prefill.n} mode={mode} seenItemId={seenItemId} />
     </div>
   );
 }
@@ -78,18 +81,21 @@ function FindPanel({ id, onUse }: { id: string; onUse: (c: FindCandidate) => voi
   );
 }
 
-function ApproveForm({ id, prefill, prefillKey, mode }: { id: string; prefill: Prefill; prefillKey: number; mode: "approve" | "reprice" }) {
+function ApproveForm({ id, prefill, prefillKey, mode, seenItemId }: { id: string; prefill: Prefill; prefillKey: number; mode: "approve" | "reprice"; seenItemId?: string }) {
   const t = useTranslations("PhotoGifts");
   const [state, action, pending] = useActionState(approveAction, APPROVE_IDLE);
   const hydrated = useHydrated();
   // After an error, what was typed wins; otherwise the latest prefill ("Use this" / the current listing).
   const v: Prefill = state.status === "error" && state.values ? state.values : prefill;
+  const hint = prefill.priceHint ? t("pageSaid", { price: formatCents(prefill.priceHint) }) : undefined;
   return (
     <form key={`${state.nonce ?? "first"}-${prefillKey}`} action={action} className="flex flex-col gap-3" data-testid="approve-form" aria-label={t(mode === "reprice" ? "repriceTitle" : "approveTitle")}>
       <h4 className="font-semibold">{t(mode === "reprice" ? "repriceTitle" : "approveTitle")}</h4>
       {state.status === "error" && state.error && <Alert tone="error">{t(`errors.${state.error}`, { detail: state.detail ?? "" })}</Alert>}
       {state.status === "done" && state.outcome && <Alert>{t(`outcomes.${state.outcome}`)}</Alert>}
       <input type="hidden" name="id" value={id} />
+      <input type="hidden" name="mode" value={mode} />
+      {seenItemId && <input type="hidden" name="seenItemId" value={seenItemId} />}
       <div className="grid gap-3 sm:grid-cols-2">
         <SelectField label={t("retailer")} name="retailer" required defaultValue={v.retailer ?? ""}>
           <option value="">{t("retailerChoose")}</option>
@@ -102,7 +108,7 @@ function ApproveForm({ id, prefill, prefillKey, mode }: { id: string; prefill: P
         <TextField label={t("productUrl")} name="productUrl" type="url" required maxLength={500} autoComplete="off" defaultValue={v.productUrl ?? ""} hint={t("productUrlHint")} />
         <TextField label={t("titleEn")} name="title" required minLength={2} maxLength={120} autoComplete="off" defaultValue={v.title ?? ""} />
         <TextField label={t("titleEs")} name="titleEs" maxLength={120} autoComplete="off" defaultValue={v.titleEs ?? ""} />
-        <TextField label={t("listPrice")} name="listPrice" required inputMode="decimal" autoComplete="off" defaultValue={v.listPrice ?? ""} />
+        <TextField label={t("listPrice")} name="listPrice" required inputMode="decimal" autoComplete="off" defaultValue={v.listPrice ?? ""} hint={hint} data-testid="list-price" />
         <TextField label={t("taxShip")} name="taxShip" inputMode="decimal" autoComplete="off" defaultValue={v.taxShip ?? ""} />
       </div>
       <TextField label={t("imageUrl")} name="imageUrl" type="url" maxLength={1000} autoComplete="off" defaultValue={v.imageUrl ?? ""} hint={t("imageUrlHint")} />
@@ -115,6 +121,18 @@ function ApproveForm({ id, prefill, prefillKey, mode }: { id: string; prefill: P
         <input type="checkbox" name="shareFavorite" value="yes" defaultChecked={v.shareFavorite ?? true} className="mt-1 size-4" />
         <span>{t("shareFavorite")}</span>
       </label>
+      <fieldset className="flex flex-col gap-2 rounded border border-current/20 p-3" data-testid="attestations">
+        <legend className="px-1 text-sm font-semibold">{t("checksTitle")}</legend>
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" name="ageSuitable" value="yes" required defaultChecked={v.ageSuitable ?? false} className="mt-1 size-4" />
+          <span>{t("ageSuitable")}</span>
+        </label>
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" name="notBlocked" value="yes" required defaultChecked={v.notBlocked ?? false} className="mt-1 size-4" />
+          <span>{t("notBlocked")}</span>
+        </label>
+        <TextField label={t("recallCheckedOn")} name="recallCheckedOn" type="date" required defaultValue={v.recallCheckedOn ?? ""} hint={t("recallHint")} />
+      </fieldset>
       <Button type="submit" pending={pending} disabled={!hydrated} className="self-start">
         {t("approve")}
       </Button>

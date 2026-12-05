@@ -828,7 +828,7 @@
     "readyTitle": "Priced, waiting for Christmas Magic",
     "recentTitle": "Closed in the last 7 days",
     "none": "Nothing here.",
-    "who": "{kid} · {family} family · {days, plural, =0 {less than a day} one {# day ago} other {# days ago}}",
+    "who": "Age {age} · {days, plural, =0 {less than a day} one {# day ago} other {# days ago}}",
     "aiProduct": "The AI saw: {product}",
     "aiDetails": "Category: {category} · Ages: {age} · Sure: {confidence}",
     "identifiers": "Model numbers seen: {ids}",
@@ -894,7 +894,7 @@
       "gone": "It already changed meanwhile."
     },
     "errors": {
-      "invalid": "Check the fields: the link must belong to the retailer, the amounts must be in dollars.",
+      "invalid": "Check the fields: the link must belong to the retailer, the amounts must be in dollars, and all 3 checks are required.",
       "notFound": "That request isn't waiting any more. Reload the page.",
       "off": "Snap a Gift is switched off.",
       "seasonClosed": "The season isn't open.",
@@ -903,7 +903,14 @@
       "changed": "Someone else changed it meanwhile. Reload the page.",
       "limit": "Too many searches. Try again later.",
       "busy": "The search helper is busy. Try again in a minute, or type it in yourself.",
-      "refused": "The search helper declined this one. Type it in yourself."
-    }
+      "refused": "The search helper declined this one. Type it in yourself.",
+      "recallCheck": "The recall check is too old (or in the future). Check cpsc.gov/Recalls again and enter today's date."
+    },
+    "pageSaid": "The page said {price}. Check it on the retailer's page and type the price yourself.",
+    "checksTitle": "Required checks",
+    "ageSuitable": "Suitable for this child's age (the retailer's age grading)",
+    "notBlocked": "Not a blocked category (no weapons or replicas, vaping or tobacco, alcohol, cannabis, adult items, medicine, gift cards or cash, crypto, digital goods, live animals, used items or anything unsafe)",
+    "recallCheckedOn": "Checked cpsc.gov/Recalls on (no recall found)",
+    "recallHint": "The day you checked. Must be within the last 7 days."
   }
 }

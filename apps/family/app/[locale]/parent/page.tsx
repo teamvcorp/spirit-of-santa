@@ -99,6 +99,25 @@ async function Content() {
           </ul>
         </Card>
       )}
+      {snap.waiting.length > 0 && (
+        <Card className="mb-6" data-testid="snap-waiting">
+          {/* S5 review: where a "Yes" (or an exact match) ended up when it couldn't be added at once. Admin-set
+              title + server price only (no AI text needed here). */}
+          <h2 className="mb-1 text-lg font-semibold">{snapT("waitingTitle")}</h2>
+          <p className="mb-3 text-sm text-muted">{snapT("waitingIntro")}</p>
+          <ul className="flex flex-col gap-2 text-sm">
+            {snap.waiting.map((w) => (
+              <li key={w.id} data-testid="snap-waiting-item" data-id={w.id}>
+                {snapT("waitingItem", {
+                  name: w.kidName,
+                  title: locale === "es" && w.titleEs ? w.titleEs : w.title,
+                  magic: formatPoints(itemPriceCentsToCentipoints(w.priceCents), intlLocale(locale)),
+                })}
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
       {snap.notes.length > 0 && (
         <Card className="mb-6" data-testid="snap-notes">
           <h2 className="mb-1 text-lg font-semibold">{snapT("notesTitle")}</h2>

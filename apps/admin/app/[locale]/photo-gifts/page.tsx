@@ -1,7 +1,7 @@
 /**
  * /photo-gifts (Snap a Gift S5): the elves' queue. Admin only (requireRole here AND in every action).
- *  1. Waiting for the elves (pending_admin), oldest first: the AI's product words, the child's first name + family
- *     name, how long it has waited, the child's BACKED Christmas Magic. "Find it" suggests retailer pages; the admin
+ *  1. Waiting for the elves (pending_admin), oldest first: the AI's product words, the child's AGE (never a name: plan
+ *     §7, S5 review), how long it has waited, the child's BACKED Christmas Magic. "Find it" suggests retailer pages; the admin
  *     checks and approves (the server prices it) or closes it with a reason.
  *  2. Waiting for a parent's Yes (close matches).
  *  3. Priced, waiting for Christmas Magic (retried daily; "Try adding now"; an old price must be re-priced).
@@ -46,7 +46,7 @@ async function Content() {
   /** The facts every row shows. AI words are plain text (React escapes them); admin + parent only. */
   const facts = (r: AdminQueueRow) => (
     <div className="flex flex-col gap-1 text-sm">
-      <p className="font-semibold">{t("who", { kid: r.kidName, family: r.familyName, days: r.ageDays })}</p>
+      <p className="font-semibold" data-testid="who">{t("who", { age: r.kidAge ?? "?", days: r.ageDays })}</p>
       <p data-testid="ai-product">{t("aiProduct", { product: [r.ai.brand, r.ai.productName].filter(Boolean).join(" ") })}</p>
       <p className="text-muted">{t("aiDetails", { category: r.ai.category, age: r.ai.ageGrade, confidence: r.ai.confidence })}</p>
       {r.ai.visibleIdentifiers.length > 0 && <p className="text-muted">{t("identifiers", { ids: r.ai.visibleIdentifiers.join(", ") })}</p>}
@@ -119,6 +119,7 @@ async function Content() {
                           id={r.id}
                           mode="reprice"
                           canFind={false}
+                          seenItemId={r.itemId ?? undefined}
                           initial={{ retailer: r.listing.retailer ?? "", title: r.listing.title, titleEs: r.listing.titleEs, exactMatch: r.listing.exactMatch, shareFavorite: r.listing.shareFavorite }}
                         />
                       </>
@@ -142,7 +143,7 @@ async function Content() {
               {q.recent.map((r) => (
                 <li key={r.id} data-testid="recent-row" data-id={r.id} data-status={r.status} data-reason={r.reason ?? ""}>
                   <span className="font-semibold">{t(`status.${r.status}`)}</span>
-                  {r.reason && <> ({t(`reasons.${r.reason}` as never)})</>} · {r.kidName} · {r.familyName} · {r.title || r.product}
+                  {r.reason && <> ({t(`reasons.${r.reason}` as never)})</>} · {r.title || r.product}
                 </li>
               ))}
             </ul>

@@ -143,5 +143,10 @@ export const PHOTO_GIFT_READY_DAYS = 30;
 /** S5 "Find it" (Claude web search, real cost): per admin per hour, and for the whole site per day. */
 export const PHOTO_GIFT_FIND_PER_ADMIN_HOUR = 20;
 export const PHOTO_GIFT_FIND_PER_DAY = 100;
+/**
+ * S5 review: the admin's "no CPSC recall found" check must be from today or the last this-many days (season time
+ * zone) when they approve. Older = check again (recalls are announced every week).
+ */
+export const PHOTO_GIFT_RECALL_CHECK_DAYS = 7;
 /** S5 seller picture download: total time allowed (milliseconds) before we give up (admin can retry or skip it). */
 export const PHOTO_GIFT_IMAGE_TIMEOUT_MS = 10_000;

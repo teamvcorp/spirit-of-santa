@@ -1,16 +1,19 @@
 // Snap a Gift S5: the pure admin-queue rules (price formula, seller-picture fence, approve input, search domains).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { PHOTO_GIFT_BUFFER_BPS } from "../src/limits.ts";
+import { PHOTO_GIFT_BUFFER_BPS, PHOTO_GIFT_LISTING_DAYS, PHOTO_GIFT_RECALL_CHECK_DAYS } from "../src/limits.ts";
 import {
   ADMIN_REJECT_REASONS,
   approvePhotoGiftSchema,
+  isListingStale,
   isRetailerImageUrl,
   MAX_ONLINE_COST_CENTS,
   photoGiftPriceCents,
   PHOTO_GIFT_REJECT_REASONS,
+  recallCheckIsRecent,
   retailerSearchDomains,
 } from "../src/photo-gifts.ts";
+import { DAY_MS } from "../src/time.ts";
 
 test("price: ceil((retail + tax/shipping) × 1.10), whole cents, no float drift", () => {
   assert.equal(PHOTO_GIFT_BUFFER_BPS, 1000);
@@ -64,6 +67,10 @@ test("approve input: link must match the retailer; picture on its hosts; typo gu
     imageUrl: "https://www.lego.com/cdn/x.png",
     exactMatch: true,
     shareFavorite: true,
+    mode: "approve",
+    ageSuitable: true,
+    notBlocked: true,
+    recallCheckedOn: "2026-12-05",
   };
   const p = approvePhotoGiftSchema.safeParse(ok);
   assert.equal(p.success, true);
@@ -80,4 +87,32 @@ test("approve input: link must match the retailer; picture on its hosts; typo gu
   assert.equal(bad({ listPriceCents: MAX_ONLINE_COST_CENTS }), false); // + 10% buffer > typo guard
   assert.equal(bad({ title: "x" }), false);
   assert.equal(bad({ exactMatch: "yes" }), false);
+  // S5 review: the 3 attestations are required (ticked = true, nothing else) and a recall-check day is a real day.
+  assert.equal(bad({ ageSuitable: false }), false);
+  assert.equal(bad({ ageSuitable: undefined }), false);
+  assert.equal(bad({ notBlocked: "yes" }), false);
+  assert.equal(bad({ recallCheckedOn: "" }), false);
+  assert.equal(bad({ recallCheckedOn: "2026-13-40" }), false);
+  // A form rendered for one mode can't be replayed as another; a re-price names the item it replaces.
+  assert.equal(bad({ mode: "force" }), false);
+  assert.equal(bad({ mode: "reprice" }), false);
+  assert.equal(bad({ mode: "reprice", seenItemId: "0123456789abcdef01234567" }), true);
+  assert.equal(bad({ mode: "reprice", seenItemId: "{\"$ne\":1}" }), false);
+});
+
+test("recall check day: today or the last PHOTO_GIFT_RECALL_CHECK_DAYS days (season time zone), never the future", () => {
+  const now = new Date("2026-11-10T18:00:00Z"); // Nov 10 in the season zone
+  assert.equal(recallCheckIsRecent("2026-11-10", now), true);
+  assert.equal(recallCheckIsRecent("2026-11-03", now), PHOTO_GIFT_RECALL_CHECK_DAYS >= 7);
+  assert.equal(recallCheckIsRecent("2026-11-02", now), PHOTO_GIFT_RECALL_CHECK_DAYS >= 8);
+  assert.equal(recallCheckIsRecent("2026-11-11", now), false); // tomorrow
+  assert.equal(recallCheckIsRecent("nope", now), false);
+});
+
+test("listing stale: older than PHOTO_GIFT_LISTING_DAYS, or no date at all", () => {
+  const now = new Date("2026-11-20T12:00:00Z");
+  assert.equal(isListingStale(new Date(now.getTime() - PHOTO_GIFT_LISTING_DAYS * DAY_MS + 1000), now), false);
+  assert.equal(isListingStale(new Date(now.getTime() - PHOTO_GIFT_LISTING_DAYS * DAY_MS - 1000), now), true);
+  assert.equal(isListingStale(null, now), true);
+  assert.equal(isListingStale(undefined, now), true);
 });

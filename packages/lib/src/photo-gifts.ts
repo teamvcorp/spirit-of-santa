@@ -13,8 +13,10 @@
  * `javascript:` URL.
  */
 import { z } from "zod";
-import { PHOTO_GIFT_ABSORB_CENTS, PHOTO_GIFT_BUFFER_BPS, PHOTO_GIFT_SNAP_CLOSE_DAYS_BEFORE_FREEZE } from "./limits.ts";
-import { isoDay, parseIsoDay, startOfDayInZone, type SeasonState } from "./season.ts";
+import { OBJECT_ID_RE } from "./ids.ts";
+import { PHOTO_GIFT_ABSORB_CENTS, PHOTO_GIFT_BUFFER_BPS, PHOTO_GIFT_LISTING_DAYS, PHOTO_GIFT_RECALL_CHECK_DAYS, PHOTO_GIFT_SNAP_CLOSE_DAYS_BEFORE_FREEZE } from "./limits.ts";
+import { calendarDateIn, isoDay, parseIsoDay, startOfDayInZone, type SeasonState } from "./season.ts";
+import { DAY_MS } from "./time.ts";
 
 /**
  * Owner list (2026-12-05): first-party sellers only. `hosts` = the exact web hosts a product link may use.
@@ -258,6 +260,25 @@ export type AdminRejectReason = (typeof ADMIN_REJECT_REASONS)[number];
 export const PHOTO_GIFT_REJECT_REASONS = [...ADMIN_REJECT_REASONS, "over_parent_max", "season_closed", "parent_declined"] as const;
 export type PhotoGiftRejectReason = (typeof PHOTO_GIFT_REJECT_REASONS)[number];
 
+/**
+ * Is a priced listing too old to add without a fresh look (plan §8)? A missing date counts as stale. ONE rule for the
+ * add (tryAddReady), the admin's re-price form, the re-price compare-and-set and the child's tile.
+ */
+export function isListingStale(capturedAt: Date | string | null | undefined, now: Date = new Date()): boolean {
+  if (!capturedAt) return true;
+  return new Date(capturedAt).getTime() < now.getTime() - PHOTO_GIFT_LISTING_DAYS * DAY_MS;
+}
+
+/**
+ * S5 review: the admin's CPSC recall check date ("YYYY-MM-DD", season time zone) is acceptable when it is today or at
+ * most PHOTO_GIFT_RECALL_CHECK_DAYS days ago, and never in the future. ISO days compare correctly as strings.
+ */
+export function recallCheckIsRecent(day: string, now: Date = new Date()): boolean {
+  if (!parseIsoDay(day)) return false;
+  const today = isoDay(calendarDateIn(now));
+  return day <= today && day >= isoDayMinus(today, PHOTO_GIFT_RECALL_CHECK_DAYS);
+}
+
 /** Longest admin-typed gift name (same as Item.name / nameEs). */
 export const PHOTO_GIFT_TITLE_MAX = 120;
 
@@ -277,8 +298,21 @@ export const approvePhotoGiftSchema = z
     imageUrl: z.string().trim().max(IMAGE_URL_MAX).optional().transform((v) => (v ? v : undefined)),
     exactMatch: z.boolean(),
     shareFavorite: z.boolean(),
+    /**
+     * S5 review: what the admin's form was RENDERED for. "approve" may only move a pending_admin request; "reprice"
+     * only a ready_needs_magic one whose listing is stale AND still holds `seenItemId` (the item the admin looked at).
+     * A stale tab (another admin already approved it) therefore gets "changed" instead of silently re-pricing.
+     */
+    mode: z.enum(["approve", "reprice"]),
+    seenItemId: z.string().regex(OBJECT_ID_RE).optional(),
+    /** Plan §7: the 3 required attestations. `literal(true)` = the box must be ticked; recorded in the listing + audit. */
+    ageSuitable: z.literal(true),
+    notBlocked: z.literal(true),
+    /** The day the admin checked CPSC recalls (YYYY-MM-DD); "recent" (recallCheckIsRecent) is checked with the service's clock. */
+    recallCheckedOn: z.string().refine((d) => parseIsoDay(d) !== null, "not a YYYY-MM-DD day"),
   })
   .superRefine((v, ctx) => {
+    if (v.mode === "reprice" && !v.seenItemId) ctx.addIssue({ code: "custom", path: ["seenItemId"], message: "a re-price names the item it replaces" });
     if (!isRetailerProductUrl(v.productUrl, v.retailer)) ctx.addIssue({ code: "custom", path: ["productUrl"], message: "not this retailer's product link" });
     if (v.imageUrl !== undefined && !isRetailerImageUrl(v.imageUrl, v.retailer)) ctx.addIssue({ code: "custom", path: ["imageUrl"], message: "not this retailer's picture link" });
     // Zod v4 still runs this refinement when a field above already failed: only price whole, non-negative numbers.

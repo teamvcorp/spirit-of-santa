@@ -75,6 +75,11 @@ const listingSchema = new Schema(
     imagePathname: { type: String, maxlength: 200 },
     capturedAt: Date,
     reviewedBy: objectId("User", false),
+    /**
+     * S5 review (plan §7): the day ("YYYY-MM-DD", season zone) the approving admin checked CPSC recalls. The other two
+     * attestations (age-suitable, not a blocked category) are required to approve at all, so they are not stored.
+     */
+    recallCheckedOn: { type: String, match: /^\d{4}-\d{2}-\d{2}$/ },
   },
   { _id: false },
 );

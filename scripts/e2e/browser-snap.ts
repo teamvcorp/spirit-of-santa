@@ -272,6 +272,18 @@ try {
   await page.goto(`${base}/kids/${K}`);
   await page.locator('main:visible [data-testid="wish-count"]').waitFor({ timeout: 60_000 });
   check("child: no tile and no text for the rejected request (2 'checking' tiles only)", (await page.locator('main:visible [data-testid="snap-tile"]').count()) === 2 && !(await page.content()).includes(BRAND));
+  // 8b. S5 review: a PRICED request whose price is stale (being re-checked) shows "checking", never "Needs 0 more".
+  const oneWaiting = await PhotoGiftRequest.findOne({ kidId: K, status: "pending_admin" }).select("_id").lean<{ _id: unknown }>();
+  await PhotoGiftRequest.updateOne({ _id: String(oneWaiting!._id) }, { $set: { status: "ready_needs_magic", listing: { retailer: "lego", listPriceCents: 900, taxShipCents: 0, bufferBps: 1000, priceCents: 1000, exactMatch: true, displayName: "Tile", capturedAt: new Date(Date.now() - 15 * DAY_MS) } } });
+  await page.goto(`${base}/kids/${K}`);
+  await page.locator('main:visible [data-testid="wish-count"]').waitFor({ timeout: 60_000 });
+  const kinds = await page.locator('main:visible [data-testid="snap-tile"]').evaluateAll((els) => els.map((e) => e.getAttribute("data-kind")));
+  check("a stale priced request shows 'checking' (2 'checking' tiles, no 'needs' tile)", kinds.length === 2 && kinds.every((k) => k === "checking") && !(await page.content()).includes("Needs 0"), JSON.stringify(kinds));
+  // …and the PARENT area always says where a priced gift is (S5 review: no silent disappearing after "Yes").
+  await page.goto(`${base}/parent`);
+  const waitingItem = page.locator('main:visible [data-testid="snap-waiting-item"]');
+  await waitingItem.first().waitFor({ timeout: 60_000 });
+  check("parent sees 'Waiting for Christmas Magic: For <name>: Tile'", (await waitingItem.count()) === 1 && (await waitingItem.innerText()).includes(`For ${NAME}: Tile. Costs`), await waitingItem.innerText());
 
   // 9. Parent turns it off: waiting requests are cancelled, the link and tiles go away.
   await page.goto(`${base}/parent/kids/${K}`);

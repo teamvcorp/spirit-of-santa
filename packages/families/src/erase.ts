@@ -113,8 +113,13 @@ async function eraseKidInSession(kidId: string, familyId: string, actorUserId: s
   await Deed.deleteMany({ kidId }, { session });
   await KidVote.deleteMany({ kidId }, { session });
   // Snap a Gift requests (S4): AI descriptions of the child's photos. Nothing a store or the ledger needs (an ADDED
-  // request's gift row above is what stays). S5/S7 also deactivate never-added private items here.
+  // request's gift row above is what stays).
   await PhotoGiftRequest.deleteMany({ kidId }, { session });
+  // S5 review (plan §11): the child's PRIVATE house-store items that no remaining gift row uses (approved but never
+  // added, or released just above) are archived, so no live listing points at an erased child. Items of locked or
+  // later gifts STAY active: fulfilment still needs them to buy and ship the gift.
+  const keptItemIds = (await WishListItem.distinct("itemId", { kidId }).session(session)).map(String);
+  await Item.updateMany({ privateForKidId: kidId, status: "active", _id: trusted({ $nin: keptItemIds }) }, { $set: { status: "archived" } }, { session });
   await Kid.deleteOne({ _id: kidId, familyId }, { session });
   await AuditLog.create([{ actorUserId, action: "kid.delete", targetType: "kid", targetId: kidId, details: { forfeitedCentipoints: magic, giftsReleased: open.length, ...(escrowLeftCentipoints > 0 ? { escrowLeftCentipoints } : {}), ...(shortfallCentipoints > 0 ? { shortfallCentipoints } : {}) } }], { session });
   return true;

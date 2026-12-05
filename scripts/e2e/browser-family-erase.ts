@@ -66,6 +66,11 @@ await Deed.collection.insertOne({ _id: benDeedId, kidId: ben._id, familyId: fam.
 const plrId = oid();
 await PayLaterRequest.collection.insertOne({ _id: plrId, deedId: benDeedId, kidId: ben._id, familyId: fam._id, active: true, status: "sent", phoneKey: "a".repeat(64), consentAt: new Date(), consentVersion: "test", consentLocale: "en", amountCents: 500, expiresAt: new Date(Date.now() + 86_400_000), createdAt: new Date(), updatedAt: new Date() });
 await KidVote.collection.insertOne({ kidId: ben._id, familyId: fam._id, seasonYear: year, day: "2026-11-01", vote: "nice", createdAt: new Date(), updatedAt: new Date() });
+// Snap a Gift (S5 review, plan §11): Ava's PRIVATE items. One approved but never added (must be archived by the erase),
+// and the locked Bike marked private to her (a kept gift's item must stay active: fulfilment still buys/ships it).
+const snapLeftId = oid();
+await Item.collection.insertOne({ _id: snapLeftId, storeId, seasonYear: year, name: `Snap ${tag}`, priceCents: 2000, inventory: 1, status: "active", privateForKidId: ava._id, createdAt: new Date(), updatedAt: new Date() });
+await Item.collection.updateOne({ _id: bikeId }, { $set: { privateForKidId: ava._id } });
 
 const browser = await chromium.launch({ channel: "msedge", headless: true });
 const errors: string[] = [];
@@ -109,6 +114,7 @@ try {
   check("the store's set-aside unit for the funded gift is back in stock (2 → 3)", sled?.inventory === 3);
   const bike = await Item.findById(bikeId).lean();
   check("the locked gift's unit stays with the order (1)", bike?.inventory === 1);
+  check("Snap a Gift: the never-added private item is archived; the locked gift's private item stays active", (await Item.findById(snapLeftId).lean())?.status === "archived" && bike?.status === "active");
   const forfeit = await Transaction.find({ kidId: ava._id, type: "forfeit" }).lean();
   check("Ava's UNSPENT magic (500 + 300 + 1500) went to Spirit of Santa in ONE forfeit row, not the locked gift's 2000", forfeit.length === 1 && forfeit[0]?.amountCentipoints === 2300, `forfeit ${forfeit[0]?.amountCentipoints}`);
   const releases = await Transaction.countDocuments({ kidId: ava._id, type: "release" });
@@ -137,7 +143,7 @@ try {
   await ready(page);
   const preview = await main(page).getByTestId("erase-preview").innerText();
   // Ben (2 available) + Cy (open gift holding 15) = 17 Christmas Magic; 2 children left.
-  check("the page says what happens: 2 children, 17 Christmas Magic to Spirit of Santa", preview.includes("2 children") && preview.includes("17 Christmas Magic"), preview.replace(/s+/g, " ").slice(0, 200));
+  check("the page says what happens: 2 children, 17 Christmas Magic to Spirit of Santa", preview.includes("2 children") && preview.includes("17 Christmas Magic"), preview.replace(/\s+/g, " ").slice(0, 200));
   check("…and that the 1 gift already secured with a store is kept", preview.includes("One gift is already secured with a store"));
   const submit = async (password: string, word: string) => {
     await ready(page);

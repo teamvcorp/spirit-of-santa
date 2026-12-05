@@ -31,11 +31,25 @@ export async function findAction(_prev: FindState, fd: FormData): Promise<FindSt
 }
 
 /** What the admin typed, echoed back on an error (React 19 resets a form after its action). */
-export type ApproveValues = { retailer: string; productUrl: string; title: string; titleEs: string; listPrice: string; taxShip: string; imageUrl: string; exactMatch: boolean; shareFavorite: boolean };
+export type ApproveValues = {
+  retailer: string;
+  productUrl: string;
+  title: string;
+  titleEs: string;
+  listPrice: string;
+  taxShip: string;
+  imageUrl: string;
+  exactMatch: boolean;
+  shareFavorite: boolean;
+  /** Plan §7 attestations (S5 review): echoed back on an error so a typo elsewhere doesn't untick them. */
+  ageSuitable: boolean;
+  notBlocked: boolean;
+  recallCheckedOn: string;
+};
 export type ApproveState = {
   status: "idle" | "done" | "error";
   outcome?: ApproveOutcome;
-  error?: "invalid" | "notFound" | "off" | "seasonClosed" | "noHouseStore" | "image" | "changed";
+  error?: "invalid" | "recallCheck" | "notFound" | "off" | "seasonClosed" | "noHouseStore" | "image" | "changed";
   /** image only: the short reason code (not_allowed, too_large, …), never a server message. */
   detail?: string;
   values?: ApproveValues;
@@ -56,10 +70,16 @@ export async function approveAction(_prev: ApproveState, fd: FormData): Promise<
     imageUrl: formString(fd, "imageUrl").trim().slice(0, 1200),
     exactMatch: formString(fd, "exactMatch") === "yes",
     shareFavorite: formString(fd, "shareFavorite") === "yes",
+    ageSuitable: formString(fd, "ageSuitable") === "yes",
+    notBlocked: formString(fd, "notBlocked") === "yes",
+    recallCheckedOn: formString(fd, "recallCheckedOn").trim().slice(0, 10),
   };
   const err = (error: NonNullable<ApproveState["error"]>, detail?: string): ApproveState => ({ status: "error", error, values, nonce: randomUUID(), ...(detail ? { detail } : {}) });
   const id = idSchema.safeParse(formString(fd, "id"));
   if (!id.success) return err("notFound");
+  // What the form was rendered for (S5 review): the service refuses it ("changed") if the request moved on since.
+  const mode = formString(fd, "mode");
+  const seenItemId = formString(fd, "seenItemId");
   const list = parseDollarsToCents(values.listPrice);
   const taxShip = values.taxShip === "" ? 0 : parseDollarsToCents(values.taxShip);
   if (list === null || taxShip === null) return err("invalid");
@@ -75,6 +95,12 @@ export async function approveAction(_prev: ApproveState, fd: FormData): Promise<
     imageUrl: values.imageUrl,
     exactMatch: values.exactMatch,
     shareFavorite: values.shareFavorite,
+    mode,
+    ...(seenItemId ? { seenItemId } : {}),
+    // An unticked box arrives as false → z.literal(true) refuses it ("invalid"): approval needs all three.
+    ageSuitable: values.ageSuitable,
+    notBlocked: values.notBlocked,
+    recallCheckedOn: values.recallCheckedOn,
   });
   if (!r.ok) return err(r.error, r.detail && IMAGE_DETAIL.test(r.detail) ? r.detail : undefined);
   refresh();

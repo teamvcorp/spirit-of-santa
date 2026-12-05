@@ -52,7 +52,9 @@ const confirmSchema = z.object({ id: z.string().regex(OBJECT_ID_RE), answer: z.e
 /**
  * S5: the parent's Yes / No on a CLOSE match the elves found. PIN re-checked here; @repo/families/photo-gift-admin
  * scopes it to this family, moves the request with a compare-and-set, audits it, and (Yes) runs the covered add.
- * `outcome` tells the card what to say: added now, or waiting for Christmas Magic.
+ * After refresh() the answered row leaves the card, so the RESULT is shown by the page itself (S5 review): an added
+ * gift is on the child's list (+ the parent email); anything else is listed under "Waiting for Christmas Magic"
+ * (parentSnapView.waiting). `outcome` is still returned for tests and logs.
  */
 export async function snapConfirmAction(_prev: SnapParentState, fd: FormData): Promise<SnapParentState> {
   const parent = await unlockedParentOrNull();

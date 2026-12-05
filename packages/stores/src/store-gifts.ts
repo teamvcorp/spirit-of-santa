@@ -17,6 +17,7 @@ import { localizePath } from "@repo/i18n/paths";
 import { DEFAULT_LOCALE, isLocale } from "@repo/lib/locales";
 import { consumeActionToken, createActionToken, peekActionToken } from "@repo/auth/tokens";
 import { familyAppOrigin } from "./urls.ts";
+import { partnerStoreFilter } from "./house-store.ts";
 
 /** Stores that can give: live, or signed up and waiting (a partner often gives before going live). */
 const GIVING_STATUSES = ["approved", "pending"] as const;
@@ -39,7 +40,8 @@ export function storeGiftLinksAvailable(): boolean {
  */
 export async function sendStoreGiftLink(storeId: string, actorUserId: string): Promise<GiftLinkResult> {
   await connectDb();
-  const store = await Store.findById(storeId).select("name status ownerUserId").lean();
+  // Never the house store (Snap a Gift S1): Spirit of Santa doesn't give to itself as a "store".
+  const store = await Store.findOne({ _id: storeId, ...partnerStoreFilter() }).select("name status ownerUserId").lean();
   if (!store) return { ok: false, error: "notFound" };
   if (!(GIVING_STATUSES as readonly string[]).includes(store.status)) return { ok: false, error: "badStatus" };
   const owner = store.ownerUserId ? await User.findById(store.ownerUserId).select("email locale status").lean() : null;
@@ -68,7 +70,7 @@ export async function peekStoreGift(raw: unknown): Promise<{ storeId: string; st
   await connectDb();
   const token = await peekActionToken(raw, "store_gift");
   if (!token?.storeId) return null;
-  const store = await Store.findOne({ _id: token.storeId, status: trusted({ $in: [...GIVING_STATUSES] }) }).select("name").lean();
+  const store = await Store.findOne({ _id: token.storeId, status: trusted({ $in: [...GIVING_STATUSES] }), ...partnerStoreFilter() }).select("name").lean();
   return store ? { storeId: String(store._id), storeName: store.name } : null;
 }
 

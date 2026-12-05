@@ -17,6 +17,7 @@ import { normalizeObjectId } from "@repo/lib/ids";
 import { getSeasonYear } from "@repo/lib/season";
 import { hitRateLimit, ipKey } from "@repo/auth/rate-limit";
 import { EMPTY_TOTALS, FUNDED_STATUSES, LOCKED_STATUSES, ON_LIST_STATUSES, type WishListTotals } from "./engagement-math.ts";
+import { partnerStoreFilter } from "./house-store.ts";
 
 /** Most views one visitor can add across ALL items per day (blunts scripted inflation). */
 export const MAX_COUNTED_VIEWS_PER_VISITOR_PER_DAY = 300;
@@ -61,7 +62,9 @@ async function countView(itemId: string, viewer: Viewer): Promise<boolean> {
   await connectDb();
   const item = await Item.findOne({ _id: itemId, seasonYear: getSeasonYear(), status: "active" }).select("storeId").lean();
   if (!item) return false;
-  if (!(await Store.exists({ _id: item.storeId, status: "approved" }))) return false;
+  // Partner stores only (Snap a Gift S1): view counts are store engagement stats; the house store has no dashboard,
+  // and a child opening their own private photo gift is not "interest" from families.
+  if (!(await Store.exists({ _id: item.storeId, status: "approved", ...partnerStoreFilter() }))) return false;
   const who = viewerKey(viewer);
   // Dedupe first (a repeat view costs nothing from the daily cap), then the per-viewer cap.
   if (!(await hitRateLimit(`view:${itemId}:${who}`, 1, DAY_SECONDS))) return false;

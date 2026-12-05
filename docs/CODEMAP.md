@@ -1072,6 +1072,48 @@ bottom of the spec. Charity on receipts = The Von Der Becke Academy Corp (EIN 46
 - Next: slice 3b = admin offline
   gift with "donor signed the acknowledgment" tick: ensureDonationReceipt refuses gifts without donorAck).
 
+## Snap a Gift (plan docs/plans/photo-gifts.md, owner 2026-12-05; Anthropic notes docs/vendor/anthropic.md)
+- **S1 house store + leak filters (DONE, branch snap-a-gift):**
+  - `Store.kind` "partner" (default) | "platform" (@repo/lib/store STORE_KINDS, isPlatformStore, HOUSE_STORE_NAME/SLUG).
+    `kind` is immutable; unique PARTIAL index `kind_1` {kind:"platform"} = at most one house store. Old stores have NO
+    kind field, so every filter is "kind $ne platform", never "kind = partner".
+  - House store "Spirit of Santa Elf Shop" (slug spirit-of-santa-elf-shop, category other, status APPROVED so the
+    engine/catalog store checks accept a child's own private gift). NO owner (model: ownerUserId and contact.email
+    not required for kind platform): admins run it from the admin app; an owner account would open a store-app login
+    onto our own purchases, and every store-app path starts from the signed-in user's own store, so none can reach it.
+    Seed: `npm run db:seed-house-store` (scripts/seed-house-store.ts → ensureHouseStore: creates only if missing,
+    refuses without the kind_1 index → run `npm run db:sync-indexes` first on prod). `getHouseStoreId()`.
+  - Item: `privateForKidId`, `photoRequestId`, `nameEs` (+ partial index privateForKidId). A private item opens ONLY
+    on its own child's gift page (`giftDetail(id, now, { forKidId })`, rule `privateItemVisibleTo` @repo/lib/store);
+    never in browse/search/categories (PUBLIC_ITEM in the first $match) nor the surprise page (no forKidId).
+    House PUBLIC items are also hidden for now (giftDetail null): Kids' favorites (S6) opens chosen ones on purpose.
+  - ONE helper @repo/stores/house-store: `partnerStoreFilter()` (Store filters, also inside $lookup pipelines),
+    `partnerStoreIdFilter()` (storeId $nin house ids, for WishListItem/Item queries; real ObjectIds, so aggregate-safe),
+    `platformStoreIds`, `getHouseStoreId`, `ensureHouseStore`.
+  - **Store queries CHANGED** (house store kept out): catalog.ts approvedStoreStages (browse + categories), browseGifts
+    ?store= lookup, giftDetail (own private only); engine addItem (Store.exists + Item privateForKidId:null: ordinary
+    kid/surprise add refuses house + private items until S2 photo mode / S6); partners.ts listPartners + partnerBySlug;
+    store-gifts.ts sendStoreGiftLink + peekStoreGift; catalog-rollover Store.find; engagement countView (no views);
+    queries.ts storeStatusCounts + listStores + getStoreDetail (house → 404); admin.ts transition (approve/reject/
+    suspend/reinstate), approveStore lookup, setStoreDiscount, explain (→ notFound); payouts.ts fillMissingAmounts,
+    owedByStore, recordPayout (→ notFound), seasonMoney gifts (S3 adds an online-purchase cost line); fulfilment.ts
+    sendStoreDigests filter (else a "failed" digest every run); apps/admin/lib/dashboard.ts item counts + views.
+  - **Store queries LEFT on purpose:** christmasMagicDonorStoreIds/storeSeasonGiftCents (Payment.storeId comes only
+    from store gift links, which refuse the house store); partner-fee.ts (fee settable only on invited/pending stores;
+    house is approved; its pages sit behind the 404 store page); owner.ts, items.ts, storeOrders/orderCounts/
+    markShipped, wishListTotals, storePayoutView (all start from memberStore: the house store has no members);
+    adminFulfilment store names (admins SHOULD see house gifts: S3 to-buy list); owedForGift (no discount → null; S3
+    skips it in markReceived); listPayouts (house never paid); hideItem/unhideItem/listItemsForAdmin (hide email only
+    to an owner; NOTE unhide counts toward the 50-item limit, revisit in S5/S6); invite/resend/decline/cancel (invited/
+    declined stores only); auth account-flows + admin-users (by owner/token/user.storeId: never the house store);
+    kidWishList store lookup (a child's own list shows the house name on purpose); dashboard "on wish lists" count
+    (photo gifts are gifts too); data-export/payup Item name lookups (the family's own gifts).
+  - Tests: packages/lib/test/store-kind.test.ts, packages/stores/test/house-store.test.ts (filter survives
+    sanitizeFilter), packages/db/test/models.test.ts (kind/owner/index/private fields). E2E leak test
+    scripts/e2e/browser-house-store.ts (family :3010 + admin :3002; 38 checks + 3 engine add checks that run only while the
+    season is OPEN). browser-admin-dashboard.ts now expects partner-only counts.
+  - New indexes → prod: `npm run db:sync-indexes`, THEN `npm run db:seed-house-store`.
+
 ## Open items / TODO
 
 - **No DB integration test yet.** `connectDb()` and auth flows are untested against a real MongoDB.

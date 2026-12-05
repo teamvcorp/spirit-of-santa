@@ -64,6 +64,20 @@ const itemSchema = new Schema(
     replacesItemId: objectId("Item", false),
     /** Set on the Jan 1 copy of last season's item (@repo/stores/catalog-rollover): the source item. Unique = idempotent copy. */
     copiedFromItemId: objectId("Item", false),
+
+    /**
+     * SNAP A GIFT (S1, docs/plans/photo-gifts.md). Only ever set on items of the HOUSE store (kind "platform"); the
+     * admin path that creates them (S5) is the one writer.
+     * privateForKidId = this item was made for ONE child's photo gift. It is visible ONLY on that child's own gift
+     *   pages (giftDetail with forKidId); it never shows in browse, search, categories or any other child's pages
+     *   (privateItemVisibleTo in @repo/lib/store). Unset = an ordinary listing.
+     * photoRequestId = the PhotoGiftRequest it came from (S4/S5).
+     * nameEs = optional Spanish display name (partner items are typed once, by the store, in its own language; the
+     *   house store's names are typed by our admins, who can give both).
+     */
+    privateForKidId: objectId("Kid", false),
+    photoRequestId: objectId("PhotoGiftRequest", false),
+    nameEs: { type: String, trim: true, maxlength: 120 },
     status: {
       type: String,
       enum: ITEM_STATUSES,
@@ -91,6 +105,8 @@ itemSchema.index({ seasonYear: 1, status: 1 }); // admin dashboard season totals
 itemSchema.index({ copiedFromItemId: 1 }, { unique: true, partialFilterExpression: { copiedFromItemId: { $exists: true } } });
 itemSchema.index({ "photo.pathname": 1 }, { partialFilterExpression: { "photo.pathname": { $exists: true } } }); // shared-photo check
 itemSchema.index({ name: "text", description: "text" }); // national item search (Phase 6)
+// A child's private photo-gift items (erase/export, S7). Partial: almost no item is private.
+itemSchema.index({ privateForKidId: 1 }, { partialFilterExpression: { privateForKidId: { $exists: true } } });
 
 export type ItemDoc = InferSchemaType<typeof itemSchema>;
 export const Item = (models.Item ??

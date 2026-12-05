@@ -10,6 +10,7 @@ import { countPendingTexts } from "@repo/deeds/moderation";
 import { NEWS_MAX_SYNC_ATTEMPTS } from "@repo/lib/news";
 import { getSeasonState } from "@repo/stores/season";
 import { storeStatusCounts } from "@repo/stores/queries";
+import { partnerStoreIdFilter } from "@repo/stores/house-store";
 
 const countBy = async <K extends string>(rows: Promise<{ _id: K; n: number }[]>) =>
   Object.fromEntries((await rows).map((r) => [r._id, r.n])) as Partial<Record<K, number>>;
@@ -17,14 +18,17 @@ const countBy = async <K extends string>(rows: Promise<{ _id: K; n: number }[]>)
 export async function dashboardStats() {
   await connectDb();
   const year = getSeasonYear(); // no DB trip needed for the year: season state runs in parallel
+  // Item counts/views are about PARTNER stores' catalogues: the house store's photo-gift items are left out (Snap a
+  // Gift S1; they get their own counts with the admin queue, S5).
+  const notHouse = await partnerStoreIdFilter();
   const [season, stores, items, roles, statuses, deeds, views, onLists, activity, pendingTexts, news, newsUnsynced, newsStuck] = await Promise.all([
     getSeasonState(),
     storeStatusCounts(),
-    countBy(Item.aggregate<{ _id: string; n: number }>([{ $match: { seasonYear: year } }, { $group: { _id: "$status", n: { $sum: 1 } } }])),
+    countBy(Item.aggregate<{ _id: string; n: number }>([{ $match: { seasonYear: year, ...notHouse } }, { $group: { _id: "$status", n: { $sum: 1 } } }])),
     countBy(User.aggregate<{ _id: string; n: number }>([{ $match: { status: "active" } }, { $group: { _id: "$role", n: { $sum: 1 } } }])),
     countBy(User.aggregate<{ _id: string; n: number }>([{ $group: { _id: "$status", n: { $sum: 1 } } }])),
     DeedType.countDocuments({ active: true }),
-    Item.aggregate<{ n: number }>([{ $match: { seasonYear: year } }, { $group: { _id: null, n: { $sum: "$stats.views" } } }]),
+    Item.aggregate<{ n: number }>([{ $match: { seasonYear: year, ...notHouse } }, { $group: { _id: null, n: { $sum: "$stats.views" } } }]),
     WishListItem.countDocuments({ seasonYear: year, status: trusted({ $ne: "removed" }) }),
     AuditLog.find().sort({ createdAt: -1 }).limit(15).select("action actorUserId createdAt").lean(),
     countPendingTexts(),

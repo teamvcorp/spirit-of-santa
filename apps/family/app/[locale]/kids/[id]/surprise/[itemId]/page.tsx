@@ -37,7 +37,8 @@ async function Content({ params }: Pick<Props, "params">) {
   if (!kidId || !giftId) notFound();
   // After the PIN, back to the surprise LIST: no gift id in ?next= (it would sit in the browser history, review).
   const parent = await requireUnlockedPage(`/kids/${kidId}/surprise`);
-  const [kid, gift, list, t, g] = await Promise.all([getKid(parent, kidId), giftDetail(giftId), kidWishList(parent, kidId, undefined, { reveal: true }), getTranslations("Surprise"), getTranslations("Gifts")]);
+  // No forKidId: a child's private photo gift is never offered as a surprise (giftDetail → null → 404).
+  const [kid, gift, list, t, g] = await Promise.all([getKid(parent, kidId), giftDetail(giftId),kidWishList(parent, kidId, undefined, { reveal: true }), getTranslations("Surprise"), getTranslations("Gifts")]);
   if (!kid || !list || !gift) notFound();
 
   // Same order as the engine checks them.

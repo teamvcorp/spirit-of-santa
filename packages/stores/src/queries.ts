@@ -5,6 +5,7 @@
  */
 import "server-only";
 import { AuditLog, connectDb, Item, Store, STORE_STATUSES, trusted, User } from "@repo/db";
+import { partnerStoreFilter } from "./house-store.ts";
 
 export type StoreStatus = (typeof STORE_STATUSES)[number];
 
@@ -25,7 +26,9 @@ export const STORES_PAGE_SIZE = 50;
 /** Counts per status for the queue tabs (one aggregation). */
 export async function storeStatusCounts(): Promise<Record<StoreStatus, number>> {
   await connectDb();
-  const rows = await Store.aggregate<{ _id: StoreStatus; n: number }>([{ $group: { _id: "$status", n: { $sum: 1 } } }]);
+  // Partner stores only (Snap a Gift S1): the house store is not in the review queue, so it isn't counted on its tabs
+  // or the dashboard ("approved stores" means partners).
+  const rows = await Store.aggregate<{ _id: StoreStatus; n: number }>([{ $match: partnerStoreFilter() }, { $group: { _id: "$status", n: { $sum: 1 } } }]);
   const counts = Object.fromEntries(STORE_STATUSES.map((s) => [s, 0])) as Record<StoreStatus, number>;
   for (const r of rows) if (r._id in counts) counts[r._id] = r.n;
   return counts;
@@ -34,7 +37,7 @@ export async function storeStatusCounts(): Promise<Record<StoreStatus, number>> 
 /** Stores in one status, oldest first (first come, first reviewed). */
 export async function listStores(status: StoreStatus, page = 0): Promise<StoreListRow[]> {
   await connectDb();
-  const stores = await Store.find({ status })
+  const stores = await Store.find({ status, ...partnerStoreFilter() })
     .sort({ createdAt: 1 })
     .skip(Math.max(0, page) * STORES_PAGE_SIZE)
     .limit(STORES_PAGE_SIZE)
@@ -51,7 +54,7 @@ export async function listStores(status: StoreStatus, page = 0): Promise<StoreLi
     status: s.status,
     city: s.contact?.address?.city ?? undefined,
     state: s.contact?.address?.state ?? undefined,
-    ownerEmail: (s.ownerUserId && emailById.get(String(s.ownerUserId))) || s.contact?.email,
+    ownerEmail: (s.ownerUserId && emailById.get(String(s.ownerUserId))) || s.contact?.email || undefined,
     discountBps: s.discountBps ?? undefined,
     createdAt: s.createdAt.toISOString(),
   }));
@@ -73,9 +76,13 @@ export type StoreDetail = StoreListRow & {
   history: { action: string; at: string; actorEmail?: string; details?: Record<string, unknown> }[];
 };
 
+/**
+ * One partner store for the admin store page. The house store returns null (page 404): its approve/suspend/discount/
+ * fee/gift-link buttons make no sense for Spirit of Santa's own shop, and the admin actions refuse it anyway.
+ */
 export async function getStoreDetail(storeId: string): Promise<StoreDetail | null> {
   await connectDb();
-  const s = await Store.findById(storeId).lean();
+  const s = await Store.findOne({ _id: storeId, ...partnerStoreFilter() }).lean();
   if (!s) return null;
   const [owner, itemCount, logs] = await Promise.all([
     s.ownerUserId ? User.findById(s.ownerUserId).select("email name status").lean() : null,
@@ -99,7 +106,7 @@ export async function getStoreDetail(storeId: string): Promise<StoreDetail | nul
       : undefined,
     city: s.contact?.address?.city ?? undefined,
     state: s.contact?.address?.state ?? undefined,
-    ownerEmail: owner?.email ?? s.contact?.email,
+    ownerEmail: owner?.email ?? s.contact?.email ?? undefined,
     ownerName: owner?.name ?? undefined,
     ownerVerified: owner?.status === "active",
     repCount: s.repUserIds?.length ?? 0,

@@ -26,6 +26,37 @@ export function isStoreCategory(v: unknown): v is StoreCategory {
 }
 
 /**
+ * What kind of store a Store record is (Snap a Gift S1, docs/plans/photo-gifts.md):
+ *  - "partner"  = a real business that signed up or was invited (every store before 2026-12-05).
+ *  - "platform" = Spirit of Santa's OWN "house store" (the Elf Shop): items Spirit of Santa buys online itself
+ *    (photo gifts). At most ONE exists (unique partial index). It must never look like a partner: no partners page,
+ *    no store emails, no payouts, no admin store queue (`partnerStoreFilter()` in @repo/stores/house-store).
+ * Old records have no `kind` field at all, so queries test "kind is NOT platform" (never "kind is partner").
+ */
+export const STORE_KINDS = ["partner", "platform"] as const;
+export type StoreKind = (typeof STORE_KINDS)[number];
+export const PLATFORM_STORE_KIND = "platform" satisfies StoreKind;
+
+/** True only for the house store. Missing/unknown kind = an ordinary partner store (old records). */
+export function isPlatformStore(kind: unknown): boolean {
+  return kind === PLATFORM_STORE_KIND;
+}
+
+/** The house store's fixed name + slug (scripts/seed-house-store.ts creates it once). A proper name: not translated. */
+export const HOUSE_STORE_NAME = "Spirit of Santa Elf Shop";
+export const HOUSE_STORE_SLUG = "spirit-of-santa-elf-shop";
+
+/**
+ * May this child see this item? A PRIVATE item (Item.privateForKidId, made for one child's photo gift) is visible
+ * ONLY on that child's own gift pages; every other item is visible to everyone. Ids compared as strings, so an
+ * ObjectId and its hex string match. A missing kid id never matches a private item (fail closed).
+ */
+export function privateItemVisibleTo(privateForKidId: unknown, kidId: string | null | undefined): boolean {
+  if (privateForKidId == null) return true;
+  return !!kidId && String(privateForKidId) === kidId;
+}
+
+/**
  * Store statuses whose owner/reps may change the profile, photos, reps and items.
  * "rejected"/"suspended" stores are read-only; "invited" stores have no owner yet.
  * ONE list for every gate (service layer and dashboard UI) so they can't drift apart.

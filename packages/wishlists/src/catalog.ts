@@ -6,6 +6,11 @@
  * is pending, suspended or rejected disappears from the browser at once (its items too).
  * Nothing here reveals other families: item pages show stock and price, never who listed it.
  *
+ * Snap a Gift S1 (2026-12-05): the HOUSE store (Store.kind "platform", @repo/stores/house-store) is approved but is
+ * NOT a partner, so browse/search/categories and the ?store= filter leave it out (partnerStoreFilter). A PRIVATE item
+ * (Item.privateForKidId) never shows in browse/search for anyone; its gift page opens only for its own child
+ * (giftDetail forKidId). Kids' favorites (S6) will later open chosen PUBLIC house items to everyone, on purpose.
+ *
  * Security notes (teaching):
  *  - Search text and category come from the URL. They're validated by `giftQuerySchema` (Zod)
  *    and only ever used as plain string VALUES in the pipeline (`$text.$search` and an equality
@@ -19,8 +24,10 @@ import { ownFamilyId, type Parent } from "@repo/auth/family-owner";
 import { connectDb, Item, Kid, Store, toObjectId, WishListItem } from "@repo/db";
 import { normalizeObjectId } from "@repo/lib/ids";
 import { itemPriceCentsToCentipoints } from "@repo/lib/points";
+import { isPlatformStore, privateItemVisibleTo } from "@repo/lib/store";
 import { getSeasonState } from "@repo/stores/season";
 import { christmasMagicDonorStoreIds } from "@repo/stores/partners";
+import { partnerStoreFilter } from "@repo/stores/house-store";
 import { countsTowardCap, isRemovable, maskSurprise } from "./rules.ts";
 
 export const GIFT_SORTS = ["price_asc", "price_desc", "name", "store"] as const;
@@ -81,19 +88,27 @@ const toCard = (g: RawGift): GiftCard => ({
   soldOut: (g.inventory ?? 0) <= 0,
 });
 
-/** Pipeline stages: only items whose store is APPROVED (joined, so the store's name comes along). */
-const approvedStoreStages = [
+/**
+ * Pipeline stages for LISTINGS (browse, search, categories): only items whose store is an APPROVED PARTNER (joined,
+ * so the store's name comes along). The house store drops out here (partnerStoreFilter), and so does every private
+ * item (PUBLIC_ITEM, also in the first $match: belt and braces). A function, not a constant: partnerStoreFilter()
+ * returns a fresh object each time.
+ */
+const approvedStoreStages = () => [
   {
     $lookup: {
       from: "stores",
       localField: "storeId",
       foreignField: "_id",
       as: "store",
-      pipeline: [{ $match: { status: "approved" } }, { $project: { _id: 0, name: 1 } }],
+      pipeline: [{ $match: { status: "approved", ...partnerStoreFilter() } }, { $project: { _id: 0, name: 1 } }],
     },
   },
-  { $unwind: "$store" }, // no approved store → the item drops out
+  { $unwind: "$store" }, // no approved partner store → the item drops out
 ];
+
+/** Never a child's private photo-gift item ($eq null also matches "field missing", i.e. every ordinary item). */
+const PUBLIC_ITEM = { privateForKidId: null } as const;
 
 const SORT_STAGES: Record<GiftSort, Record<string, 1 | -1>> = {
   price_asc: { priceCents: 1, _id: 1 },
@@ -111,7 +126,8 @@ export async function browseGifts(query: GiftQuery, now = new Date()): Promise<G
   const { year } = await getSeasonState(now);
   // Store filter: only an APPROVED store narrows the list. An unknown or not-approved slug is ignored (all gifts),
   // so an old link never shows an empty page or reveals a hidden store.
-  const store = query.store ? await Store.findOne({ slug: query.store, status: "approved" }).select("_id slug name").lean() : null;
+  // The house store's slug is ignored too (partnerStoreFilter): it has no public "store page" (Snap a Gift S1).
+  const store = query.store ? await Store.findOne({ slug: query.store, status: "approved", ...partnerStoreFilter() }).select("_id slug name").lean() : null;
   const storeId = store ? String(store._id) : null;
   // Independent queries: run together (one round-trip of latency, not two).
   const [first, categories] = await Promise.all([giftPage(query, year, storeId), giftCategories(year)]);
@@ -130,7 +146,7 @@ export async function browseGifts(query: GiftQuery, now = new Date()): Promise<G
 
 async function giftPage(query: GiftQuery, year: number, storeId: string | null): Promise<{ items: GiftCard[]; total: number }> {
   // $text must be in the FIRST $match (uses the name+description text index from the Item model).
-  const match: Record<string, unknown> = { seasonYear: year, status: "active", priceCents: { $gt: 0 } };
+  const match: Record<string, unknown> = { seasonYear: year, status: "active", priceCents: { $gt: 0 }, ...PUBLIC_ITEM };
   if (storeId) match.storeId = toObjectId(storeId); // aggregate doesn't cast ids
   if (query.q) match.$text = { $search: query.q };
   if (query.category) match.category = query.category;
@@ -139,7 +155,7 @@ async function giftPage(query: GiftQuery, year: number, storeId: string | null):
   const donorsP = christmasMagicDonorStoreIds().catch(() => new Set<string>()); // a badge problem never breaks the gift page
   const [result] = await Item.aggregate<{ rows: RawGift[]; total: { n: number }[] }>([
     { $match: match },
-    ...approvedStoreStages,
+    ...approvedStoreStages(),
     {
       $facet: {
         rows: [
@@ -161,8 +177,8 @@ async function giftPage(query: GiftQuery, year: number, storeId: string | null):
 /** Categories that have at least one visible gift this season (for the filter list). */
 async function giftCategories(year: number): Promise<string[]> {
   const rows = await Item.aggregate<{ _id: string }>([
-    { $match: { seasonYear: year, status: "active", priceCents: { $gt: 0 }, category: { $nin: [null, ""] } } },
-    ...approvedStoreStages,
+    { $match: { seasonYear: year, status: "active", priceCents: { $gt: 0 }, category: { $nin: [null, ""] }, ...PUBLIC_ITEM } },
+    ...approvedStoreStages(),
     { $group: { _id: "$category" } },
     { $sort: { _id: 1 } },
     { $limit: MAX_CATEGORIES },
@@ -170,18 +186,40 @@ async function giftCategories(year: number): Promise<string[]> {
   return rows.map((r) => r._id);
 }
 
-/** One gift's page, or null if families may not see it (wrong id, inactive, store not approved). */
-export async function giftDetail(rawItemId: string, now = new Date()): Promise<GiftDetail | null> {
+/**
+ * One gift's page, or null if this viewer may not see it (wrong id, inactive, store not approved, another child's
+ * private item, a house-store item that isn't this child's own).
+ * `forKidId` = the child whose gift page this is. The CALLER must have checked that the child belongs to the signed-in
+ * parent (the gift page 404s otherwise). Without it (e.g. the parent's surprise page) a private item never opens.
+ */
+export async function giftDetail(rawItemId: string, now = new Date(), { forKidId }: { forKidId?: string } = {}): Promise<GiftDetail | null> {
   const id = normalizeObjectId(rawItemId);
   if (!id) return null;
+  const kidId = forKidId ? normalizeObjectId(forKidId) : null;
   await connectDb();
   const { year } = await getSeasonState(now);
-  const [g] = await Item.aggregate<RawGift>([
+  const [g] = await Item.aggregate<RawGift & { privateForKidId?: unknown; store: { kind?: string } }>([
     { $match: { _id: toObjectId(id), seasonYear: year, status: "active", priceCents: { $gt: 0 } } },
-    ...approvedStoreStages,
-    { $project: { name: 1, description: 1, category: 1, "photo.url": 1, priceCents: 1, inventory: 1, store: 1 } },
+    // Approved store, ANY kind here (the kind rule below needs to see it): a child's own private gift lives in the
+    // house store.
+    {
+      $lookup: {
+        from: "stores",
+        localField: "storeId",
+        foreignField: "_id",
+        as: "store",
+        pipeline: [{ $match: { status: "approved" } }, { $project: { _id: 0, name: 1, kind: 1 } }],
+      },
+    },
+    { $unwind: "$store" },
+    { $project: { name: 1, description: 1, category: 1, "photo.url": 1, priceCents: 1, inventory: 1, store: 1, privateForKidId: 1 } },
   ]);
-  return g ? { ...toCard(g), description: g.description || undefined } : null;
+  if (!g) return null;
+  // Private item: only its own child (fail closed without a kid). House store: ONLY a child's own private item for
+  // now (its public items join the browser with Kids' favorites, S6), so a guessed house item id shows "not found".
+  if (!privateItemVisibleTo(g.privateForKidId, kidId)) return null;
+  if (isPlatformStore(g.store.kind) && g.privateForKidId == null) return null;
+  return { ...toCard(g), description: g.description || undefined };
 }
 
 export type WishRow = {

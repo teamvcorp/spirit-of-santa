@@ -33,6 +33,7 @@ import { normalizeObjectId } from "@repo/lib/ids";
 import { MIN_CENTIPOINTS_TO_ADD_ITEM } from "@repo/lib/limits";
 import { itemPriceCentsToCentipoints } from "@repo/lib/points";
 import { getSeasonState } from "@repo/stores/season";
+import { partnerStoreFilter } from "@repo/stores/house-store";
 import { planAllocation } from "./plan.ts";
 import { CAP_STATUSES, isRemovable } from "./rules.ts";
 import { classifyFailure, LedgerDataError, RowChangedError } from "./ledger-errors.ts";
@@ -225,6 +226,9 @@ async function addItem(
         _id: itemId,
         status: "active",
         seasonYear: season.year,
+        // Snap a Gift S1: a child's PRIVATE photo-gift item never goes through the ordinary add (another child's
+        // forged id, or a parent's surprise). Its own add (S2 "photo mode") checks backed Magic first.
+        privateForKidId: null,
       })
         .select("storeId priceCents inventory")
         .session(session)
@@ -239,6 +243,9 @@ async function addItem(
         !(await Store.exists({
           _id: String(item.storeId),
           status: "approved",
+          // The house store's items are bought by Spirit of Santa with money that must be 7 days old (owner rule):
+          // the ordinary add doesn't check that, so it refuses them until S2/S6 add the checked path.
+          ...partnerStoreFilter(),
         }).session(session))
       )
         return { ok: false, error: "itemUnavailable" };

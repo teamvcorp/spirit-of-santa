@@ -31,6 +31,7 @@ import { getSeasonState } from "@repo/stores/season";
 import { canShipGift, newestShippableYear, shipLate, startOfDayInZone } from "@repo/lib/season";
 import { formatLongDate } from "@repo/lib/format";
 import { memberStore, type StoreActor } from "@repo/stores/owner";
+import { partnerStoreIdFilter } from "@repo/stores/house-store";
 import { familyAppOrigin, storeAppOrigin } from "@repo/stores/urls";
 import { unsealJson } from "@repo/auth/sealed";
 import { addressLines, type DeliveryAddress } from "@repo/lib/address";
@@ -256,6 +257,9 @@ export async function sendStoreDigests(now = new Date()): Promise<DigestResult> 
   ];
   const filter = {
     needsSubstitute: trusted({ $ne: true }),
+    // Partner stores only (Snap a Gift S1): the house store has nobody to email (admins buy those gifts online), and
+    // without this its gifts would count as a "failed" digest on every run.
+    ...(await partnerStoreIdFilter()),
     $or: [
       // Shippable seasons: the usual set-aside / ready news.
       { seasonYear: trusted({ $gte: year - 1, $lte: newest }), $or: shippableNews },

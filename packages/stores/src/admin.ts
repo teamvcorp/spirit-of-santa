@@ -23,6 +23,7 @@ import { DEFAULT_LOCALE, isLocale } from "@repo/lib/locales";
 import { createActionToken } from "@repo/auth/tokens";
 import { slugify } from "@repo/auth/slug";
 import { storeAppOrigin } from "./urls.ts";
+import { partnerStoreFilter } from "./house-store.ts";
 import type { InviteStoreInput } from "./schemas.ts";
 
 export type AdminActor = { id: string; role: string };
@@ -85,7 +86,8 @@ async function transition(
     const before = await Store.findOneAndUpdate(
       // status filter = the atomic guard. Values are our own constants (no user input), but
       // $in is still an operator we write, so it's marked trusted for sanitizeFilter.
-      { _id: storeId, status: trusted({ $in: from }), ...filterExtra },
+      // partnerStoreFilter: the house store (Snap a Gift S1) is never approved/rejected/suspended from the queue.
+      { _id: storeId, status: trusted({ $in: from }), ...partnerStoreFilter(), ...filterExtra },
       { $set: set, ...(Object.keys(unset).length ? { $unset: unset } : {}) },
       { session, runValidators: true },
     )
@@ -176,7 +178,8 @@ export async function unhideItem(actor: AdminActor, itemId: string): Promise<Ite
 }
 
 async function explain(storeId: string): Promise<AdminResult> {
-  const exists = await Store.exists({ _id: storeId });
+  // The house store answers "not found", like the admin store page does for it.
+  const exists = await Store.exists({ _id: storeId, ...partnerStoreFilter() });
   return { ok: false, error: exists ? "badStatus" : "notFound" };
 }
 
@@ -184,7 +187,7 @@ export async function approveStore(actor: AdminActor, storeId: string, discountB
   // An owner who never confirmed their email can't run the store (and the daily purge would
   // delete them), so approval waits until they confirm (review finding 2026-11-05).
   await connectDb();
-  const target = await Store.findById(storeId).select("ownerUserId").lean();
+  const target = await Store.findOne({ _id: storeId, ...partnerStoreFilter() }).select("ownerUserId").lean();
   if (!target) return { ok: false, error: "notFound" };
   const ownerActive = target.ownerUserId ? await User.exists({ _id: target.ownerUserId, status: "active" }) : null;
   if (!ownerActive) return { ok: false, error: "ownerUnverified" };
@@ -246,7 +249,8 @@ export async function setStoreDiscount(actor: AdminActor, storeId: string, disco
   assertAdmin(actor);
   await connectDb();
   const before = await withTransaction(async (session) => {
-    const prev = await Store.findOneAndUpdate({ _id: storeId }, { $set: { discountBps } }, { session, runValidators: true })
+    // No discount on the house store: it is never paid a wholesale amount (Snap a Gift S1).
+    const prev = await Store.findOneAndUpdate({ _id: storeId, ...partnerStoreFilter() }, { $set: { discountBps } }, { session, runValidators: true })
       .select("discountBps")
       .lean<{ _id: { toString(): string }; discountBps?: number }>();
     if (prev) await audit(session, actor, "store.discount", prev._id, { from: prev.discountBps ?? null, to: discountBps });

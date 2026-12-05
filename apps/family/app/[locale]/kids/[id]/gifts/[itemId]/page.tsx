@@ -37,7 +37,9 @@ async function Content({ params }: Pick<Props, "params">) {
   await connection();
   const parent = await requireParent();
   const [{ id, itemId }, t] = await Promise.all([params, getTranslations("Gifts")]);
-  const [kid, gift, list] = await Promise.all([getKid(parent, id), giftDetail(itemId), kidWishList(parent, id)]);
+  // forKidId: this child's own private photo gift may open here, nobody else's (Snap a Gift S1). Safe to pass in
+  // parallel: if the child isn't this parent's (getKid null), the page 404s before showing anything.
+  const [kid, gift, list] = await Promise.all([getKid(parent, id), giftDetail(itemId, undefined, { forKidId: id }), kidWishList(parent, id)]);
   if (!kid || !list) notFound();
   if (!gift) notFound(); // inactive item / store not approved / other season: same as missing
 

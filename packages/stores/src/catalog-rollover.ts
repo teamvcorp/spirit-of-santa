@@ -26,6 +26,7 @@ import { connectDb, Item, Store, trusted, withTransaction } from "@repo/db";
 import { STORE_ITEM_LIMIT } from "@repo/lib/limits";
 import { isStoreItemWindowOpen } from "@repo/lib/season";
 import { getSeasonState } from "./season.ts";
+import { partnerStoreFilter } from "./house-store.ts";
 
 /** Mongoose's default name for itemSchema.index({ copiedFromItemId: 1 }). */
 const COPY_INDEX = "copiedFromItemId_1";
@@ -55,7 +56,9 @@ export async function copyLastSeasonCatalog(now = new Date(), opts: { timeBudget
   if (s.storeWindowMode === "closed") return { status: "windowClosed", year };
   if (!(await Item.collection.indexExists(COPY_INDEX))) throw new Error(`Item index ${COPY_INDEX} missing: run db:sync-indexes before the Jan 1 copy`);
 
-  const stores = await Store.find({ status: trusted({ $in: ["approved", "pending"] }), catalogCopiedYear: trusted({ $ne: year }) })
+  // Partner stores only (Snap a Gift S1): house-store items are one child's photo gift for ONE season (bought then),
+  // never a catalogue to carry into the next year.
+  const stores = await Store.find({ status: trusted({ $in: ["approved", "pending"] }), catalogCopiedYear: trusted({ $ne: year }), ...partnerStoreFilter() })
     .select("_id")
     .sort({ _id: 1 })
     .limit(STORE_PAGE)

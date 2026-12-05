@@ -9,6 +9,7 @@
 import { randomBytes } from "node:crypto";
 import { chromium } from "playwright-core";
 import { AuditLog, connectDb, DeedType, Store, User } from "@repo/db";
+import { partnerStoreFilter, partnerStoreIdFilter } from "@repo/stores/house-store";
 import { createMfaAdmin, makeChecks } from "./lib.ts";
 
 const [base] = process.argv.slice(2);
@@ -47,7 +48,7 @@ try {
 
   const [admins, approved, deeds] = await Promise.all([
     User.countDocuments({ role: "admin", status: "active" }),
-    Store.countDocuments({ status: "approved" }),
+    Store.countDocuments({ status: "approved", ...partnerStoreFilter() }), // the house store is not counted (Snap a Gift S1)
     DeedType.countDocuments({ active: true }),
   ]);
   check("admins tile matches the database (incl. this test's admin)", (await tile("Admins (active)")) === admins, `${await tile("Admins (active)")} vs ${admins}`);
@@ -56,9 +57,10 @@ try {
   const { getSeasonYear } = await import("@repo/lib/season");
   const { Item, WishListItem, trusted } = await import("@repo/db");
   const year = getSeasonYear();
+  const notHouse = await partnerStoreIdFilter(); // house-store items are not "items listed" (Snap a Gift S1)
   const [listed, drafts, pending, suspended, onLists] = await Promise.all([
-    Item.countDocuments({ seasonYear: year, status: "active" }),
-    Item.countDocuments({ seasonYear: year, status: "draft" }),
+    Item.countDocuments({ seasonYear: year, status: "active", ...notHouse }),
+    Item.countDocuments({ seasonYear: year, status: "draft", ...notHouse }),
     User.countDocuments({ status: "pending" }),
     User.countDocuments({ status: "suspended" }),
     WishListItem.countDocuments({ seasonYear: year, status: trusted({ $ne: "removed" }) }),

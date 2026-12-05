@@ -16,7 +16,8 @@
     "./urls": "./src/urls.ts",
     "./partners": "./src/partners.ts",
     "./partner-fee": "./src/partner-fee.ts",
-    "./store-gifts": "./src/store-gifts.ts"
+    "./store-gifts": "./src/store-gifts.ts",
+    "./house-store": "./src/house-store.ts"
   },
   "scripts": {
     "lint": "eslint . --max-warnings 0",

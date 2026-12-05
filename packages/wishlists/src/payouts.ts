@@ -19,6 +19,7 @@ import { AuditLog, connectDb, Payment, PAYOUT_METHODS, Store, StorePayout, Trans
 import { normalizeObjectId } from "@repo/lib/ids";
 import { centipointsToCents } from "@repo/lib/points";
 import { parseIsoDay } from "@repo/lib/season";
+import { partnerStoreFilter, partnerStoreIdFilter } from "@repo/stores/house-store";
 import { owedAt } from "./payout-amount.ts";
 
 /** Gifts received by Spirit of Santa and not yet paid for. */
@@ -34,7 +35,8 @@ async function fillMissingAmounts(storeId?: string): Promise<void> {
   const missing = { receivedAt: trusted({ $ne: null }), payoutId: null, payoutOwedCents: null, ...(storeId ? { storeId } : {}) };
   const storeIds = (await WishListItem.distinct("storeId", missing)) as unknown[];
   if (storeIds.length === 0) return;
-  const priced = await Store.find({ _id: trusted({ $in: storeIds.map(String) }), discountBps: trusted({ $ne: null }) })
+  // Partner stores only: the house store is never owed a wholesale amount (Snap a Gift S1), even if it had a discount.
+  const priced = await Store.find({ _id: trusted({ $in: storeIds.map(String) }), discountBps: trusted({ $ne: null }), ...partnerStoreFilter() })
     .select("discountBps")
     .lean<{ _id: unknown; discountBps: number }[]>();
   for (const s of priced) {
@@ -57,8 +59,10 @@ export type OwedRow = { storeId: string; storeName: string; storeEmail: string; 
 export async function owedByStore(): Promise<OwedRow[]> {
   await connectDb();
   await fillMissingAmounts();
+  // Never the house store's gifts (Snap a Gift S1): Spirit of Santa bought those itself; there is no store to pay.
+  const notHouse = await partnerStoreIdFilter();
   const groups = await WishListItem.aggregate<{ _id: unknown; giftCount: number; owedCents: number; missingAmount: number }>([
-    { $match: { receivedAt: { $ne: null }, payoutId: null } },
+    { $match: { receivedAt: { $ne: null }, payoutId: null, ...notHouse } },
     {
       $group: {
         _id: "$storeId",
@@ -107,7 +111,8 @@ export async function recordPayout(adminId: string, rawStoreId: string, raw: Rec
   const parsed = payoutInputSchema.safeParse(raw);
   if (!parsed.success) return { ok: false, error: "invalid", field: String(parsed.error.issues[0]?.path[0] ?? "") };
   await connectDb();
-  if (!(await Store.exists({ _id: storeId }))) return { ok: false, error: "notFound" };
+  // The house store can't be "paid" (Snap a Gift S1): notFound, like an unknown store.
+  if (!(await Store.exists({ _id: storeId, ...partnerStoreFilter() }))) return { ok: false, error: "notFound" };
   await fillMissingAmounts(storeId);
   const v = parsed.data;
   try {
@@ -200,6 +205,9 @@ export type SeasonMoney = {
 export async function seasonMoney(seasonYear: number): Promise<SeasonMoney> {
   await connectDb();
   await fillMissingAmounts();
+  // Store gifts = PARTNER stores' gifts: the house store's (bought online by Spirit of Santa, no wholesale) are left
+  // out of these figures, so they never show as "without amount". S3 adds their own online-purchase cost line.
+  const notHouse = await partnerStoreIdFilter();
   const [pay, gifts, ledger] = await Promise.all([
     Payment.aggregate<{ _id: string; cents: number; refunded: number; lost: number }>([
       { $match: { seasonYear, status: "succeeded" } },
@@ -213,7 +221,7 @@ export async function seasonMoney(seasonYear: number): Promise<SeasonMoney> {
       },
     ]),
     WishListItem.aggregate<{ count: number; retail: number; owed: number; paid: number; withoutAmount: number }>([
-      { $match: { seasonYear, receivedAt: { $ne: null } } },
+      { $match: { seasonYear, receivedAt: { $ne: null }, ...notHouse } },
       { $set: { priced: { $ne: [{ $ifNull: ["$payoutOwedCents", null] }, null] } } },
       {
         $group: {

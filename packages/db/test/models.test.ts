@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import mongoose from "mongoose";
-import { Deed, Item, Transaction, User, WishListItem } from "../src/index.ts";
+import { Deed, Item, Store, Transaction, User, WishListItem } from "../src/index.ts";
 
 const id = () => new mongoose.Types.ObjectId();
 /** Paths that fail validation, e.g. ["priceCents"]. */
@@ -71,4 +71,38 @@ test("Item photo: only our Blob URL for the same pathname is accepted (review ha
     assert.ok(photoErrors({ url, pathname }).includes("photo.url"), url);
   }
   assert.ok(photoErrors({ url: `${host}/../x.svg`, pathname: "../x.svg" }).includes("photo.pathname"));
+});
+
+// ── Snap a Gift S1: Store.kind + the house store, private items ──────────────────────────────────────────────
+test("Store: kind defaults to partner; a partner still needs an owner + contact email once not invited", () => {
+  const base = { name: "Kite Shop", slug: "kite-shop", category: "toys", status: "approved" };
+  const partner = new Store(base);
+  assert.equal(partner.kind, "partner");
+  assert.ok(errorPaths(partner).includes("ownerUserId"));
+  assert.ok(errorPaths(partner).includes("contact.email"));
+  assert.deepEqual(errorPaths(new Store({ ...base, ownerUserId: id(), contact: { email: "a@b.co" } })), []);
+  assert.ok(errorPaths(new Store({ ...base, kind: "warehouse", ownerUserId: id(), contact: { email: "a@b.co" } })).includes("kind"));
+});
+
+test("Store: the house store (kind platform) is valid with NO owner and NO contact email", () => {
+  const house = new Store({ kind: "platform", name: "Spirit of Santa Elf Shop", slug: "spirit-of-santa-elf-shop", category: "other", status: "approved" });
+  assert.deepEqual(errorPaths(house), []);
+});
+
+test("Store: kind is immutable and at most ONE platform store (unique partial index)", () => {
+  assert.equal(Store.schema.path("kind").options.immutable, true);
+  const idx = Store.schema.indexes().find(([fields]) => Object.keys(fields).join() === "kind");
+  assert.ok(idx, "kind index declared");
+  assert.equal(idx[1].unique, true);
+  assert.deepEqual(idx[1].partialFilterExpression, { kind: "platform" });
+});
+
+test("Item: optional private photo-gift fields (privateForKidId, photoRequestId, nameEs)", () => {
+  const base = { storeId: id(), seasonYear: 2027, name: "Robot", priceCents: 2999 };
+  const kid = id();
+  const item = new Item({ ...base, privateForKidId: kid, photoRequestId: id(), nameEs: "Robot de juguete" });
+  assert.deepEqual(errorPaths(item), []);
+  assert.equal(String(item.privateForKidId), String(kid));
+  assert.equal(new Item(base).privateForKidId, undefined); // ordinary items are public
+  assert.ok(errorPaths(new Item({ ...base, nameEs: "x".repeat(121) })).includes("nameEs"));
 });

@@ -11,6 +11,7 @@
     "admin:create": "node --conditions=react-server packages/auth/scripts/create-admin.ts",
     "db:sync-indexes": "node --conditions=react-server packages/db/scripts/sync-indexes.ts",
     "brand:logo": "node scripts/brand/build-logo.mjs",
+    "db:seed-house-store": "node --conditions=react-server scripts/seed-house-store.ts",
     "db:backfill-spend": "node --conditions=react-server packages/db/scripts/backfill-spend-at-lock.ts",
     "seed:dev": "node --conditions=react-server --env-file=apps/family/.env.local packages/auth/scripts/seed-dev.ts",
     "admin:check": "node --conditions=react-server packages/auth/scripts/check-admin.ts"

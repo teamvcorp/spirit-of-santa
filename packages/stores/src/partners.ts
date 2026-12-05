@@ -17,6 +17,7 @@ import "server-only";
 import { connectDb, Payment, PlatformSettings, Store, toObjectId, trusted, User } from "@repo/db";
 import { getSeasonYear } from "@repo/lib/season";
 import { LISTED_STORE_STATUSES, orderPartners, publicPartnerStatus, type PartnerStatus } from "@repo/lib/partners";
+import { partnerStoreFilter } from "./house-store.ts";
 
 export type { PartnerStatus };
 const MAX_PARTNERS = 500;
@@ -94,7 +95,8 @@ function toPartner(s: Raw, donors: Set<string>): Partner {
 export async function listPartners(): Promise<Partner[]> {
   await connectDb();
   const [rows, donors] = await Promise.all([
-    Store.find({ status: trusted({ $in: [...LISTED_STORE_STATUSES] }) })
+    // Never the house store (Snap a Gift S1): Spirit of Santa is not one of its own partners.
+    Store.find({ status: trusted({ $in: [...LISTED_STORE_STATUSES] }), ...partnerStoreFilter() })
       .select(FIELDS)
       .sort({ name: 1 })
       .limit(MAX_PARTNERS)
@@ -110,7 +112,7 @@ export async function partnerBySlug(rawSlug: string): Promise<Partner | null> {
   if (!/^[a-z0-9-]{3,60}$/.test(rawSlug)) return null;
   await connectDb();
   const [s, donors] = await Promise.all([
-    Store.findOne({ slug: rawSlug, status: trusted({ $in: [...LISTED_STORE_STATUSES] }) }).select(FIELDS).lean<Raw>(),
+    Store.findOne({ slug: rawSlug, status: trusted({ $in: [...LISTED_STORE_STATUSES] }), ...partnerStoreFilter() }).select(FIELDS).lean<Raw>(),
     christmasMagicDonorStoreIds(),
   ]);
   const [shown] = s ? await publicRows([s]) : [];

@@ -1550,18 +1550,20 @@ bottom of the spec. Charity on receipts = The Von Der Becke Academy Corp (EIN 46
     admin-only buying link is NOT exported) and wishList rows `snapAGift` + `boughtOnlineAt`. /parent/our-data shows a
     per-child "Snap a Gift" block (`snap-data`; only when ever used) with OurData.snap* copy EN/ES.
     Erase (`eraseKidInSession`): never-used private items (any status, not on a remaining wish row) are now DELETED (S5
-    archived them) and their picture refs collected; `eraseKidAndPictures` deletes those Blob files AFTER the commit via
-    `deletePicturesNoItemUses` (kept when another item, e.g. the public favorite, still shows the file). Audit kid.delete
-    `privateItemsDeleted`. eraseKid(..., now, deps) / eraseFamily(..., {mode, deleteImage}) take an injectable
-    `deleteImage` (tests only). Public favorites never carry a child/request id (verified by E2E).
+    archived them); review: a PendingFileDelete note per picture is written IN the same transaction (`eraseKidTx`), then
+    `deleteErasedFiles` deletes those Blob files AFTER the commit within a 5 s total budget (kept when another item, e.g.
+    the public favorite, still shows the file); the daily job retries what is left. Audit kid.delete
+    `privateItemsDeleted`. eraseKid(..., now, deps) / eraseFamily(..., {mode, deleteImage, fileTimeoutMs}) take
+    injectable deps (tests only). Public favorites never carry a child/request id (verified by E2E).
   - Clean-up `@repo/families/photo-gift-cleanup` (NEW): `purgePhotoGiftData(now, {limit = PHOTO_GIFT_PURGE_PER_RUN 200,
     kidIds?, deleteImage?})`: (a) ADDED requests whose wish row is delivered / removed / unfunded / gone ($lookup, so
     waiting ones are never rescanned) get purgeAt = deliveredAt (or now) + 30 d; (b) closed requests without purgeAt get
     one from closedAt; (c) rows past purgeAt deleted (backup for the TTL index `purgeAt_1`, which exists); (d) ARCHIVED
     private items with a picture and no wish row: Blob file deleted FIRST (unless another item uses it → only un-linked),
     then `$unset photo` with compare-and-set; a failed delete keeps the link for tomorrow. Every step audited
-    `photo_gift.purge` (system, ids + step only; admin label EN/ES). `deletePicturesNoItemUses(refs, deps)` (isOwnedImagePath
-    guard). Money cron step 5b after the address purge (`snapPurge` in the result; picture failures → photoFailed = loud).
+    `photo_gift.purge` (system, ids + step only; admin label EN/ES). (Review: + step 4 request-gone items deleted /
+    scrubbed, step 5 erased children's files via PendingFileDelete, time budget; see "S7 review fixes" below;
+    `deletePicturesNoItemUses` was replaced by `flushPendingFileDeletes`.) Money cron step 5b after the address purge (`snapPurge` in the result; picture failures → photoFailed = loud).
     Family app now needs BLOB_READ_WRITE_TOKEN (same Blob store as admin): .env.example + checklist.
   - Offline eval: `scripts/eval/snap-eval.ts` + docs/plans/snap-eval.md. Default = self-test with the fake client (no
     network; deliberate miss proves the table); `--live` only with ANTHROPIC_API_KEY and never in CI: photos from the
@@ -1590,6 +1592,39 @@ bottom of the spec. Charity on receipts = The Von Der Becke Academy Corp (EIN 46
     Regressions: browser-snap 61/61, browser-family-our-data 12/12, browser-family-erase 31 PASS + 1 env FAIL (needs the
     family dev server's console log for the email check; its private-item check now expects DELETED); turbo
     lint/check-types/test 47/47. Page audit + builds NOT run (the main session runs builds; dev caches).
+  - **S7 review fixes (6 findings, all confirmed, all fixed):**
+    - The request's COPY on the private item outlived the request (privacy policy promised retailer / link / price /
+      seller picture gone 30 days after close or delivery). Clean-up step 4 (`purgePhotoGiftData`): private items whose
+      `photoRequestId` request is GONE and with no unfinished wish row (`$elemMatch $nin` delivered/removed/unfunded):
+      on NO wish row → DELETED (file first); behind a finished gift → SCRUBBED ($unset photo, retailer, productUrl,
+      productKey, ageGrade, photoRequestId; status archived; name/nameEs/priceCents/privateForKidId kept = gift
+      history). Removing `photoRequestId` is the "done" marker (never re-scanned). No row can appear meanwhile: the
+      engine's photo gate needs the deleted request. Audits `item_deleted` / `item_scrubbed` (+ `picture` outcome).
+      Policy wording EN+ES now says the buying details go with the request and the gift's name + price stay in the
+      gift history → PRIVACY_VERSION + PARENT_CONSENT_VERSION "2026-12-05b" (snap opt-in notice unchanged:
+      `snap-2026-12-05b`). Lawyer packet §5c updated.
+    - Erase lost the file reference when the post-commit Blob delete failed. NEW model `PendingFileDelete` (@repo/db;
+      _id = the deleted item's id, pathname, folder "items", ownerId = store, kidId = erased child for scoped test runs,
+      attempts, lastTriedAt): written IN the erase transaction; `flushPendingFileDeletes(scope, deps, {limit, budgetMs,
+      clock})` (photo-gift-cleanup) removes a note only once the file is gone / another item shows it / the path is
+      foreign. Erase flushes its own notes after the commit (`deleteErasedFiles`, PHOTO_GIFT_ERASE_FILE_BUDGET_MS 5 s
+      TOTAL; eraseFamily: one budget for all children); the cron's step 5 retries the rest (`erasedFiles` in the result;
+      failures → photoFailed = loud). `deletePicturesNoItemUses` REMOVED (replaced).
+    - Unbounded Blob time (del() retries ~10x with exponential backoff): `deletePublicImage(path, owner, {signal})`
+      passes `abortSignal`; `deleteWithDeadline` RACES a timer (the SDK only checks the signal when a retry starts) =
+      min(PHOTO_GIFT_FILE_DELETE_TIMEOUT_MS 10 s, budget left); picture steps share PHOTO_GIFT_PURGE_BUDGET_MS 60 s
+      (`incomplete: true` = tomorrow continues, not a failure). A file that failed in step 4 is not retried by step 3
+      in the same run. DeleteImage now gets `{signal}`; CleanupDeps `fileTimeoutMs` (tests).
+    - Foreign path (outside the store folder) was counted + audited as "deleted": now `pictures.foreign` /
+      `erasedFiles.foreign`, audit `picture_unlinked_foreign_path` / `erased_item_picture_foreign_path` WITH the path
+      (for a human), loud once in the cron. Admin audit label EN/ES mentions gift items.
+    - E2E browser-snap-privacy 68/68 (+17: delete/scrub/untouched/request-alive, foreign, budget 0, hung Blob aborted at
+      its deadline, erase with failing + hung Blob keeps notes, job deletes them; r1's past purge date now set right
+      before the purge run: the real TTL monitor raced the old fixture). browser-family-erase 32/32 (email check passes
+      with the dev server's log file: the earlier FAIL was the environment), browser-family-deliver-then-delete 24/24,
+      browser-family-our-data 12/12, browser-snap 61/61, browser-snap-admin 86/86, browser-snap-favorites 81/81,
+      snap-money 45/45, turbo 47/47. E2E servers MUST run with SOS_FAKE_VISION=1 (without it the dev servers call the
+      real Anthropic API).
 
 ## Open items / TODO
 

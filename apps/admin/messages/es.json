@@ -529,7 +529,7 @@
     "photo_gift_reject": "Foto de un regalo cerrada (no se pudo conseguir)",
     "photo_gift_add": "Regalo de Foto de un regalo añadido a una lista de deseos",
     "photo_gift_expire": "Foto de un regalo vencida",
-    "photo_gift_purge": "Limpieza de Foto de un regalo (solicitud o foto antigua borrada)",
+    "photo_gift_purge": "Limpieza de Foto de un regalo (solicitud, artículo de regalo o foto antigua borrada)",
     "photo_gift_parent_confirm": "Foto de un regalo: parecido respondido (padre o madre)",
     "payout_record": "Pago a tienda registrado",
     "family_notify_prefs": "Ajustes de correo cambiados",

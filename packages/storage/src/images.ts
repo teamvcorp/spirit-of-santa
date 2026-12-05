@@ -153,9 +153,13 @@ export function isOwnedImagePath(
 export async function deletePublicImage(
   pathname: string,
   owner: { folder: ImageFolder; ownerId: string },
+  opts: { signal?: AbortSignal } = {},
 ): Promise<void> {
   if (!isOwnedImagePath(pathname, owner)) {
     throw new Error("deletePublicImage: pathname does not belong to this owner");
   }
-  await del(pathname);
+  // `signal` (S7 review): lets a caller with a time budget stop del()'s built-in retries (up to 10, exponential
+  // backoff). Note the SDK only checks it when the next attempt starts, so callers that must not wait ALSO race a timer
+  // (photo-gift-cleanup's deleteWithDeadline).
+  await del(pathname, opts.signal ? { abortSignal: opts.signal } : undefined);
 }

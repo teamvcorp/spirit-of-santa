@@ -15,14 +15,16 @@
  *  - Deeds (may hold free text), votes, the child: deleted. Live "pay later" text links for the deeds are
  *    switched off at Stripe first (the visitor's own consent record stays: it's theirs, 13-month rule).
  *  - Snap a Gift (S4-S7): the child's photo requests (AI product words, listing) and private gift items no remaining
- *    gift uses: deleted; then (after the commit) their seller-picture files that no other item shows.
+ *    gift uses: deleted. Their seller-picture files: a "delete this file" note (PendingFileDelete) is written in the SAME
+ *    transaction, then (after the commit) the files are deleted within a short time budget; whatever fails or is left
+ *    over is retried by the daily clean-up until it works (S7 review: never lose the reference to a file).
  *  - Ledger (append-only) and Payment rows: kept; their kidId/familyId now point at nothing (anonymised).
  *  - Family (name, alias, address, PIN, consent record) and the parent's User + their email tokens: deleted.
  *  - AuditLog: kept (ids only, never names); one "kid.delete" / "family.delete" row records the deletion.
  * Tips arriving later for a deleted child are never credited: the webhook flags them for admin review.
  */
 import "server-only";
-import { ActionToken, AuditLog, connectDb, Deed, ensureLock, Family, Item, Kid, KidVote, PayLaterRequest, PhotoGiftRequest, takeLock, Transaction, trusted, User, WishListItem, withTransaction, type DbSession } from "@repo/db";
+import { ActionToken, AuditLog, connectDb, Deed, ensureLock, Family, Item, Kid, KidVote, PayLaterRequest, PendingFileDelete, PhotoGiftRequest, takeLock, Transaction, trusted, User, WishListItem, withTransaction, type DbSession } from "@repo/db";
 import { normalizeObjectId } from "@repo/lib/ids";
 import { getSeasonYear, startOfDayInZone } from "@repo/lib/season";
 import { sendEmail } from "@repo/email";
@@ -37,7 +39,8 @@ import { FAMILY_NOTICE_RETRY_DAYS } from "@repo/wishlists/fulfilment";
 import { familyAppOrigin } from "@repo/stores/urls";
 import { releaseGiftInSession, type ReleasableGift } from "@repo/wishlists/engine";
 import { ownFamilyId, type Parent } from "@repo/auth/family-owner";
-import { deletePicturesNoItemUses, type CleanupDeps, type PictureRef } from "./photo-gift-cleanup.ts";
+import { PHOTO_GIFT_ERASE_FILE_BUDGET_MS } from "@repo/lib/limits";
+import { flushPendingFileDeletes, type CleanupDeps } from "./photo-gift-cleanup.ts";
 
 export type EraseKidResult = { ok: true } | { ok: false; error: "notFound" };
 
@@ -58,7 +61,7 @@ async function closeKidPayLater(kidId: string): Promise<void> {
  * Erase ONE child inside the caller's transaction. Idempotent per child (the forfeit has a unique key), and
  * every step is compare-and-set, so a concurrent change (a tip landing) aborts and the transaction retries.
  */
-async function eraseKidInSession(kidId: string, familyId: string, actorUserId: string, session: DbSession, now: Date, pictures: PictureRef[]): Promise<boolean> {
+async function eraseKidInSession(kidId: string, familyId: string, actorUserId: string, session: DbSession, now: Date, pendingFiles: string[]): Promise<boolean> {
   await takeLock(deedLock(kidId), session);
   const kid = await Kid.findOne({ _id: kidId, familyId }).select("_id").session(session).lean();
   if (!kid) return false;
@@ -120,39 +123,53 @@ async function eraseKidInSession(kidId: string, familyId: string, actorUserId: s
   await PhotoGiftRequest.deleteMany({ kidId }, { session });
   // S5 review (plan §11) + S7: the child's PRIVATE house-store items that no remaining gift row uses (approved but
   // never added, re-priced, opted out, or released just above) are DELETED, so nothing points at an erased child any
-  // more (S5 only archived them). Their seller-picture files are deleted by the caller AFTER this transaction commits
-  // (a network call; files another item still shows, e.g. the public Kids' favorite, stay). Items of locked or later
-  // gifts STAY active: fulfilment still needs them to buy and ship the gift. Public favorites never carry a child id.
+  // more (S5 only archived them). Their seller-picture files can't be deleted here (a network call), so a
+  // PendingFileDelete note per file is written IN this transaction: the reference to the file can never be lost, even
+  // if the Blob call after the commit fails or times out (S7 review). Files another item still shows (e.g. the public
+  // Kids' favorite) stay. Items of locked or later gifts STAY active: fulfilment still needs them to buy and ship the
+  // gift (the daily clean-up scrubs them once the gift is finished). Public favorites never carry a child id.
   const keptItemIds = (await WishListItem.distinct("itemId", { kidId }).session(session)).map(String);
   const unused = await Item.find({ privateForKidId: kidId, _id: trusted({ $nin: keptItemIds }) })
     .select("storeId photo.pathname")
     .session(session)
     .lean<{ _id: unknown; storeId: unknown; photo?: { pathname?: string } | null }[]>();
   if (unused.length) await Item.deleteMany({ _id: trusted({ $in: unused.map((i) => String(i._id)) }), privateForKidId: kidId }, { session });
-  for (const i of unused) if (i.photo?.pathname) pictures.push({ pathname: i.photo.pathname, storeId: String(i.storeId) });
+  const notes = unused.flatMap((i) => (i.photo?.pathname ? [{ _id: String(i._id), pathname: i.photo.pathname, folder: "items" as const, ownerId: String(i.storeId), kidId }] : []));
+  if (notes.length) await PendingFileDelete.insertMany(notes, { session });
+  for (const n of notes) pendingFiles.push(n._id);
   await Kid.deleteOne({ _id: kidId, familyId }, { session });
   await AuditLog.create([{ actorUserId, action: "kid.delete", targetType: "kid", targetId: kidId, details: { forfeitedCentipoints: magic, giftsReleased: open.length, ...(unused.length ? { privateItemsDeleted: unused.length } : {}), ...(escrowLeftCentipoints > 0 ? { escrowLeftCentipoints } : {}), ...(shortfallCentipoints > 0 ? { shortfallCentipoints } : {}) } }], { session });
   return true;
 }
 
 /**
- * One child's erase transaction, then (only once it COMMITTED) the seller-picture files of the private items it
- * deleted. A retried transaction starts with an empty list, so only the committed attempt's files are deleted.
- * A failed file delete never fails the erase (the child's data is gone; the file is a retailer's product picture).
+ * One child's erase transaction. Returns whether the child was erased + the ids of the file notes it wrote (only the
+ * COMMITTED attempt's: a retried transaction starts with an empty list).
  */
-async function eraseKidAndPictures(kidId: string, familyId: string, actorUserId: string, now: Date, deps: CleanupDeps): Promise<boolean> {
-  let pictures: PictureRef[] = [];
+async function eraseKidTx(kidId: string, familyId: string, actorUserId: string, now: Date): Promise<{ done: boolean; pendingFiles: string[] }> {
+  let pendingFiles: string[] = [];
   const done = await withTransaction((session) => {
-    pictures = [];
-    return eraseKidInSession(kidId, familyId, actorUserId, session, now, pictures);
+    pendingFiles = [];
+    return eraseKidInSession(kidId, familyId, actorUserId, session, now, pendingFiles);
   });
-  if (done && pictures.length) await deletePicturesNoItemUses(pictures, deps).catch((e: unknown) => console.error("[families] erase: picture clean-up failed:", e instanceof Error ? e.name : "unknown"));
-  return done;
+  return { done, pendingFiles };
+}
+
+/**
+ * Right after an erase committed: delete the seller-picture files its notes name, within PHOTO_GIFT_ERASE_FILE_BUDGET_MS
+ * in TOTAL (the parent is waiting; a slow or broken Blob store must not hold up the COPPA deletion: S7 review). Never
+ * fails the erase: every note not finished here stays for the daily clean-up, which retries it (loudly) until done.
+ */
+async function deleteErasedFiles(ids: string[], deps: CleanupDeps): Promise<void> {
+  if (ids.length === 0) return;
+  await flushPendingFileDeletes({ ids }, deps, { budgetMs: PHOTO_GIFT_ERASE_FILE_BUDGET_MS }).catch((e: unknown) =>
+    console.error("[families] erase: picture clean-up left for the daily job:", e instanceof Error ? e.name : "unknown"),
+  );
 }
 
 /**
  * Parent deletes ONE child (PIN-gated by the caller). Replaces the old deleteKid (which lost store payouts).
- * `deps.deleteImage` (tests / E2E only): a stand-in for the Blob delete of unused seller pictures (S7).
+ * `deps` (tests / E2E only): a stand-in for the Blob delete of unused seller pictures + a shorter per-file deadline (S7).
  */
 export async function eraseKid(parent: Parent, rawKidId: string, now = new Date(), deps: CleanupDeps = {}): Promise<EraseKidResult> {
   const kidId = normalizeObjectId(rawKidId);
@@ -162,8 +179,9 @@ export async function eraseKid(parent: Parent, rawKidId: string, now = new Date(
   if (!(await Kid.exists({ _id: kidId, familyId: fid }))) return { ok: false, error: "notFound" };
   await closeKidPayLater(kidId);
   await ensureLock(deedLock(kidId));
-  const done = await eraseKidAndPictures(kidId, fid, parent.id, now, deps);
+  const { done, pendingFiles } = await eraseKidTx(kidId, fid, parent.id, now);
   await closeKidPayLater(kidId);
+  await deleteErasedFiles(pendingFiles, deps);
   return done ? { ok: true } : { ok: false, error: "notFound" };
 }
 
@@ -222,13 +240,16 @@ export async function eraseFamily(parent: Parent, opts: { mode?: EraseMode } & C
   const locale = user.locale ?? "en";
 
   const kids = await Kid.find({ familyId: fid }).select("_id").lean();
+  const pendingFiles: string[] = [];
   for (const k of kids) {
     const kidId = String(k._id);
     await closeKidPayLater(kidId);
     await ensureLock(deedLock(kidId));
-    await eraseKidAndPictures(kidId, fid, parent.id, now, opts.deleteImage ? { deleteImage: opts.deleteImage } : {});
+    pendingFiles.push(...(await eraseKidTx(kidId, fid, parent.id, now)).pendingFiles);
     await closeKidPayLater(kidId);
   }
+  // ONE time budget for every child's picture files (not one per child): bounded however many children there are.
+  await deleteErasedFiles(pendingFiles, { deleteImage: opts.deleteImage, fileTimeoutMs: opts.fileTimeoutMs });
 
   const giftSeason = await newestAwaitingSeason(fid);
   // Jan 31 is a hard cap (owner): a late gift of an older season whose deadline has PASSED can't be delivered

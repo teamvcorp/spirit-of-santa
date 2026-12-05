@@ -32,8 +32,9 @@ Tick in order. The kill switch is the LAST step.
 
 ## 3. Production database (in this order)
 - [ ] `npm run db:sync-indexes` (S1 `kind_1` unique partial, S4 PhotoGiftRequest incl. the `purgeAt` TTL index, S6
-      `favorite_product_1` unique + productKey indexes). The TTL index is what deletes closed requests on time; the
-      daily job (S7) is only a backup.
+      `favorite_product_1` unique + productKey indexes, S7 review `pendingfiledeletes` collection + its indexes: create
+      it BEFORE the first child is deleted so the erase transaction never has to create a collection). The TTL index
+      is what deletes closed requests on time; the daily job (S7) is only a backup.
 - [ ] `npm run db:seed-house-store` (creates "Spirit of Santa Elf Shop"; refuses without the index).
 
 ## 4. Lawyer (docs/legal/lawyer-packet.md §5c)

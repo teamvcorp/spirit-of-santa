@@ -20,7 +20,9 @@
  *  4. Email tax receipts still waiting (receipts switched on, gift on/after the start day).
  *  5. News subscribers (2026-11-12): retry contacts Resend didn't accept yet (25 a day, spaced; never fails the job).
  *  5b. Snap a Gift S7 (after the address purge): privacy clean-up (purgePhotoGiftData): requests past their purge date
- *     deleted (backup for the TTL index), sent gifts' requests dated (+30 days), unused seller pictures deleted.
+ *     deleted (backup for the TTL index), sent gifts' requests dated (+30 days), private gift items whose request is
+ *     gone deleted / scrubbed, unused seller pictures deleted (incl. erased children's, from PendingFileDelete notes).
+ *     Picture deletes have a 60 s budget and a 10 s deadline each (S7 review): a hung Blob store can't starve the rest.
  *  6. Snap a Gift S6: re-check the price/stock of shared Kids' favorites (at most FAVORITE_RECHECK_PER_RUN product pages,
  *     90 s budget; open season + switch on only). Hides (flags) an item whose price no longer covers the retailer's or
  *     that is gone; never changes a price; never touches wish-list rows. Runs after the catalog copy: never crowds out the rest.
@@ -136,8 +138,13 @@ export async function GET(request: Request): Promise<Response> {
   // waitingForSplit: pay-up is over by the calendar but the community share-out never landed (fee missing?). Loud daily.
   const closeFailed = wishLists.status === "fulfilled" && (wishLists.value.closed.failed > 0 || wishLists.value.closed.waitingForSplit);
   // S7: a seller picture that couldn't be deleted is retried tomorrow, but stays loud until it works (privacy promise).
+  // Review: an erased child's file (erasedFiles) counts the same, and a path outside its store folder ("foreign": never
+  // deleted by us, the audit row has the path) is loud once so a human deletes it by hand. `incomplete` (time budget
+  // used up) is NOT a failure: tomorrow continues.
+  const snapFiles = snapPurge.status === "fulfilled" ? snapPurge.value : null;
   const photoFailed =
-    (photoGifts.status === "fulfilled" && (photoGifts.value.expire.failed > 0 || photoGifts.value.retry.failed > 0)) || (snapPurge.status === "fulfilled" && snapPurge.value.pictures.failed > 0);
+    (photoGifts.status === "fulfilled" && (photoGifts.value.expire.failed > 0 || photoGifts.value.retry.failed > 0)) ||
+    (!!snapFiles && snapFiles.pictures.failed + snapFiles.pictures.foreign + snapFiles.erasedFiles.failed + snapFiles.erasedFiles.foreign > 0);
   const lockFailed = wishLists.status === "fulfilled" && wishLists.value.locked.failed > 0;
   const closingFailed = closing.status === "fulfilled" && closing.value.failed > 0;
   // The Jan 1 reset ran but didn't finish, or finished with kids flagged for an admin: the family site may be

@@ -529,7 +529,7 @@
     "photo_gift_reject": "Snap a Gift request closed (couldn't get it)",
     "photo_gift_add": "Snap a Gift present added to a wish list",
     "photo_gift_expire": "Snap a Gift request expired",
-    "photo_gift_purge": "Snap a Gift clean-up (old request or picture deleted)",
+    "photo_gift_purge": "Snap a Gift clean-up (old request, gift item or picture deleted)",
     "photo_gift_parent_confirm": "Snap a Gift close match answered (parent)",
     "payout_record": "Store payment recorded",
     "family_notify_prefs": "Email settings changed",

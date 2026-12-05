@@ -130,6 +130,19 @@ export const PHOTO_GIFT_RETENTION_DAYS = 30;
 /** S7 clean-up (daily money cron): at most this many requests / pictures handled per step per run (the rest tomorrow). */
 export const PHOTO_GIFT_PURGE_PER_RUN = 200;
 /**
+ * S7 review: one stored-picture delete may take at most this long. Why: @vercel/blob's del() retries 5xx/network errors
+ * up to 10 times with exponential backoff (minutes), which could outlast the money cron's 300 s and starve every later
+ * step. A delete that runs out of time counts as FAILED and is retried by tomorrow's run (the reference is kept).
+ */
+export const PHOTO_GIFT_FILE_DELETE_TIMEOUT_MS = 10_000;
+/** S7 review: total time the daily clean-up may spend on picture deletes per run (like recheckFavorites' budget). */
+export const PHOTO_GIFT_PURGE_BUDGET_MS = 60_000;
+/**
+ * S7 review: time a parent's "delete child / account" request may spend deleting seller pictures right after the commit.
+ * Short on purpose (the parent is waiting); whatever is left stays queued and the daily clean-up deletes it.
+ */
+export const PHOTO_GIFT_ERASE_FILE_BUDGET_MS = 5_000;
+/**
  * Last snap day = this many days BEFORE the season's freeze date (owner default "Nov 15" with the Dec 1 freeze), so
  * Spirit of Santa can buy the gift and have it at the warehouse before the December ship window. Relative to the
  * freeze date on purpose: if an admin moves the freeze, the last snap day (and the ship window) move with it.

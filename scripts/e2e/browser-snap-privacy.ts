@@ -11,7 +11,7 @@
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import { chromium, type Page } from "playwright-core";
-import { AuditLog, connectDb, Family, Item, Kid, PhotoGiftRequest, PlatformSettings, User, WishListItem } from "@repo/db";
+import { AuditLog, connectDb, Family, Item, Kid, PendingFileDelete, PhotoGiftRequest, PlatformSettings, User, WishListItem } from "@repo/db";
 import { hashSecret } from "@repo/auth/password";
 import { familyDataExport } from "@repo/families/data-export";
 import { eraseKid } from "@repo/families/erase";
@@ -60,6 +60,7 @@ const mkKid = async (name: string, extra: Record<string, unknown> = {}) =>
 const A = await mkKid("Ava");
 const B = await mkKid("Ben", { photoGifts: { enabledAt: ago(3), consentVersion: "snap-2026-12-05", byUserId: user._id }, photoGiftMaxCents: 4000 });
 const C = await mkKid("Cal"); // never used Snap a Gift: no Snap section in the data page
+const D = await mkKid("Dee"); // S7 review: erased while the Blob store hangs (the erase must not wait past its budget)
 
 const storeId = oid(); // a made-up store id: fixture items are never listed anywhere
 const S = String(storeId);
@@ -90,6 +91,25 @@ const mkReq = async (kid: string, status: string, name: string, extra: Record<st
 const reqDoc = (id: string) => PhotoGiftRequest.collection.findOne({ _id: new mongoose.Types.ObjectId(id) });
 const itemDoc = (id: string) => Item.collection.findOne({ _id: new mongoose.Types.ObjectId(id) });
 const purgeAudits = (id: string, step?: string) => AuditLog.collection.countDocuments({ action: "photo_gift.purge", targetId: new mongoose.Types.ObjectId(id), ...(step ? { "details.step": step } : {}) });
+
+/**
+ * S7 review: a Blob store that HANGS for `path` (never answers). It only gives up when our deadline aborts the signal,
+ * which proves the clean-up passes the signal and never waits on the call. Other paths are deleted normally.
+ */
+const hangingDeleter = (path: string) => {
+  const deleted: string[] = [];
+  const aborted: string[] = [];
+  const fn: DeleteImage = (pathname, owner, opts) => {
+    if (owner.folder !== "items" || owner.ownerId !== S) return Promise.reject(new Error("wrong owner folder"));
+    if (pathname !== path) {
+      deleted.push(pathname);
+      return Promise.resolve();
+    }
+    return new Promise<void>((_, reject) => opts.signal.addEventListener("abort", () => (aborted.push(pathname), reject(new Error("aborted")))));
+  };
+  return { fn, deleted, aborted };
+};
+const noteDoc = (itemId: string) => PendingFileDelete.collection.findOne({ _id: new mongoose.Types.ObjectId(itemId) });
 
 /** A stand-in for the Blob delete: records what would be deleted; `failOn` throws once for that path. */
 const fakeDeleter = (failOn?: string) => {
@@ -133,9 +153,11 @@ try {
     snapP.slice(0, 160),
   );
   check("privacy EN: how to turn it off + what is kept", snapP.includes("You can turn it off for that child at any time") && snapP.includes("only the checked product words"));
-  check("privacy EN: new page + children's notice versions shown", pEn.includes(`Version ${PRIVACY_VERSION}`) && pEn.includes(PARENT_CONSENT_VERSION) && PRIVACY_VERSION === "2026-12-05");
+  check("privacy EN: new page + children's notice versions shown", pEn.includes(`Version ${PRIVACY_VERSION}`) && pEn.includes(PARENT_CONSENT_VERSION) && PRIVACY_VERSION === "2026-12-05b" && PARENT_CONSENT_VERSION === "2026-12-05b");
+  check("privacy EN (S7 review): buying details go with the request; gift name + price stay in the gift history", snapP.includes("together with the retailer, product link and seller's picture we kept to buy it") && snapP.includes("the gift itself (its name and price) stays in your child's gift history"));
   const snapPEs = sectionText(pEs, "snap");
   check("privacy ES: section in Spanish (once to Anthropic, never stored, 30 days)", snapPEs.includes("Foto de un regalo") && snapPEs.includes("UNA sola vez a nuestro proveedor de servicios de IA, Anthropic") && snapPEs.includes("NUNCA guarda la foto") && snapPEs.includes(`se borra ${PHOTO_GIFT_RETENTION_DAYS} días después de cerrarse`));
+  check("privacy ES (S7 review): same retention sentence in Spanish", snapPEs.includes("junto con la tienda, el enlace del producto y la foto del vendedor") && snapPEs.includes("queda en el historial de regalos de tu hijo"));
   const snapT = sectionText(tEn, "snap");
   check(
     "terms EN: disclosure, banned list, substitute, no cash refunds, 7-day money",
@@ -156,7 +178,9 @@ try {
   const itemB = await mkItem({ privateForKidId: new mongoose.Types.ObjectId(B), photo: photoOf(pic()) }); // active, on B's list
   const wDelivered = await mkWish(B, itemB, "delivered", { deliveredAt: ago(40), photoRequestId: oid(), orderedOnline: { at: ago(50), vendor: "lego", vendorOrderRef: "ORDER1", actualCostCents: 2500 } });
   const wLocked = await mkWish(B, itemB, "locked", { lockedAt: ago(2) });
-  const r1 = await mkReq(B, "rejected", "Old Rejected", { rejectReason: "not_found", closedAt: ago(40), purgeAt: ago(10) });
+  // r1's purge date is moved into the PAST only right before the purge runs (section 3): a past date set here would let
+// the real TTL monitor (every ~60 s) delete it during the slow browser part, before the job under test runs.
+const r1 = await mkReq(B, "rejected", "Old Rejected", { rejectReason: "not_found", closedAt: ago(40), purgeAt: new Date(now.getTime() + PHOTO_GIFT_RETENTION_DAYS * DAY_MS) });
   const r2 = await mkReq(B, "expired", "Fresh Expired", { closedAt: now, purgeAt: new Date(now.getTime() + PHOTO_GIFT_RETENTION_DAYS * DAY_MS) });
   const r3 = await mkReq(B, "cancelled", "Undated Cancelled", { closedAt: ago(5) });
   const r4 = await mkReq(B, "added", "Sent Gift", { wishListItemId: new mongoose.Types.ObjectId(wDelivered), itemId: new mongoose.Types.ObjectId(itemB), listing: { retailer: "lego", priceCents: 2750, exactMatch: true, displayName: `Fire Station ${tag}`, displayNameEs: `Estación ${tag}` } });
@@ -233,6 +257,7 @@ try {
   const ttl = (await PhotoGiftRequest.collection.indexes()).find((i) => i.key?.purgeAt === 1);
   check("TTL index on purgeAt exists in the dev DB (expireAfterSeconds 0)", ttl?.expireAfterSeconds === 0, JSON.stringify(ttl ?? null));
 
+  await PhotoGiftRequest.collection.updateOne({ _id: new mongoose.Types.ObjectId(r1) }, { $set: { purgeAt: ago(10) } });
   const zero = await purgePhotoGiftData(now, { limit: 0, kidIds: [B], deleteImage: fakeDeleter().fn });
   check("limit 0: nothing done", zero.scheduled + zero.deleted + zero.dated + zero.pictures.deleted === 0 && !!(await reqDoc(r1)));
 
@@ -263,6 +288,57 @@ try {
   const audit = await AuditLog.collection.findOne({ action: "photo_gift.purge", targetId: new mongoose.Types.ObjectId(r4) });
   check("purge audit has no actor and no product words", !!audit && !audit.actorUserId && !JSON.stringify(audit.details).includes(tag));
 
+  // ── 3b. S7 review: the request's COPY on the private item never outlives the request; deadlines; foreign paths ──
+  const gone = () => oid(); // a request id that no longer exists (purged)
+  const PD = pic();
+  const PE = pic();
+  const PG = pic();
+  const PT = pic();
+  const PFOREIGN = `items/${String(oid())}/${randomUUID()}.webp`; // another store's folder: never ours to delete
+  const buying = { retailer: "lego", productUrl: "https://www.lego.com/en-us/product/e2e-60320", productKey: `lego:/product/e2e-${tag}-x`, ageGrade: "6_8" };
+  const iD = await mkItem({ privateForKidId: new mongoose.Types.ObjectId(B), status: "archived", photoRequestId: gone(), photo: photoOf(PD), ...buying }); // rejected, never added → DELETE
+  const iE = await mkItem({ privateForKidId: new mongoose.Types.ObjectId(B), photoRequestId: gone(), photo: photoOf(PE), nameEs: `Regalo ${tag}`, ...buying }); // sent gift → SCRUB
+  await mkWish(B, iE, "delivered", { deliveredAt: ago(40) });
+  const iF = await mkItem({ privateForKidId: new mongoose.Types.ObjectId(B), photoRequestId: gone(), photo: photoOf(pic()), ...buying }); // gift still coming → untouched
+  await mkWish(B, iF, "locked", { lockedAt: ago(1) });
+  const iG = await mkItem({ privateForKidId: new mongoose.Types.ObjectId(B), status: "archived", photoRequestId: new mongoose.Types.ObjectId(r7), photo: photoOf(PG), ...buying }); // request alive → picture only
+  const iH = await mkItem({ privateForKidId: new mongoose.Types.ObjectId(B), status: "archived", photoRequestId: gone(), photo: photoOf(PFOREIGN) }); // foreign path
+  const iT = await mkItem({ privateForKidId: new mongoose.Types.ObjectId(B), status: "archived", photoRequestId: gone(), photo: photoOf(PT) }); // Blob hangs on it
+
+  const h0 = hangingDeleter(PT);
+  const run0 = await purgePhotoGiftData(now, { kidIds: [B], deleteImage: h0.fn, budgetMs: 0 });
+  check("budget 0: no file touched, flagged incomplete (tomorrow continues)", run0.incomplete && h0.deleted.length === 0 && !!(await itemDoc(iD)) && (await itemDoc(iE))?.photo?.pathname === PE, JSON.stringify(run0));
+
+  const h1 = hangingDeleter(PT);
+  const t0 = Date.now();
+  const runH = await purgePhotoGiftData(now, { kidIds: [B], deleteImage: h1.fn, fileTimeoutMs: 300 });
+  const tookMs = Date.now() - t0;
+  check("hung Blob call: given up at its deadline (signal aborted), run finished quickly", h1.aborted.includes(PT) && tookMs < 5000, `${tookMs} ms`);
+  check("hung Blob call: counted failed, the item keeps the file for tomorrow", runH.pictures.failed === 1 && (await itemDoc(iT))?.photo?.pathname === PT, JSON.stringify(runH.pictures));
+  check("request gone + never on a list: item DELETED, its file first, audited", !(await itemDoc(iD)) && h1.deleted.includes(PD) && (await purgeAudits(iD, "item_deleted")) === 1);
+  const eDoc = await itemDoc(iE);
+  check(
+    "request gone + gift sent: item SCRUBBED (file, retailer, link, key, age band, request id gone; archived)",
+    !!eDoc && eDoc.status === "archived" && !eDoc.photo && !eDoc.retailer && !eDoc.productUrl && !eDoc.productKey && !eDoc.ageGrade && !eDoc.photoRequestId && h1.deleted.includes(PE) && (await purgeAudits(iE, "item_scrubbed")) === 1,
+    JSON.stringify(eDoc ?? null).slice(0, 200),
+  );
+  check("scrubbed item keeps only the gift history (name, Spanish name, price, child)", eDoc?.name === `Snap item ${tag}` && eDoc.nameEs === `Regalo ${tag}` && eDoc.priceCents === 2500 && String(eDoc.privateForKidId) === B);
+  const fDoc = await itemDoc(iF);
+  check("request gone but gift still on its way: item untouched (fulfilment needs the link)", fDoc?.status === "active" && !!fDoc.productUrl && !!fDoc.photo && !!fDoc.photoRequestId);
+  const gDoc = await itemDoc(iG);
+  check("request still kept: item stays (with its link), only its unused picture goes", !!gDoc && !gDoc.photo && !!gDoc.productUrl && h1.deleted.includes(PG) && (await purgeAudits(iG, "picture_deleted")) === 1);
+  const fAudit = await AuditLog.collection.findOne({ action: "photo_gift.purge", targetId: new mongoose.Types.ObjectId(iH) });
+  check(
+    "foreign path: NEVER deleted, counted apart (not as deleted), audited with the path for a human",
+    !h1.deleted.includes(PFOREIGN) && !(await itemDoc(iH)) && runH.pictures.foreign === 1 && (fAudit?.details as { picture?: string; pathname?: string } | undefined)?.picture === "foreign" && (fAudit?.details as { pathname?: string }).pathname === PFOREIGN,
+    JSON.stringify(fAudit?.details ?? null),
+  );
+  check("counts: 2 items deleted, 1 scrubbed, 3 files deleted", runH.items.deleted === 2 && runH.items.scrubbed === 1 && runH.pictures.deleted === 3, JSON.stringify(runH));
+  const runT = await purgePhotoGiftData(now, { kidIds: [B], deleteImage: fakeDeleter().fn });
+  check("next run: the hung file is deleted, then its item", runT.items.deleted === 1 && !(await itemDoc(iT)) && (await purgeAudits(iT, "item_deleted")) === 1, JSON.stringify(runT));
+  const runN = await purgePhotoGiftData(now, { kidIds: [B], deleteImage: fakeDeleter().fn });
+  check("then nothing left to do (scrubbed items are never re-scanned)", runN.items.deleted + runN.items.scrubbed + runN.pictures.deleted + runN.pictures.failed + runN.pictures.foreign === 0 && !runN.incomplete, JSON.stringify(runN));
+
   // ── 4. Erase a child (A): requests, private items and their files ────────────────────────────────────────────
   const PX = pic();
   const PY = pic();
@@ -274,26 +350,42 @@ try {
   const iPub2 = await mkItem({ name: `Public favorite 2 ${tag}`, photo: photoOf(PY), productKey: `lego:/product/e2e-${tag}-2`, favorite: { source: "request", checkedAt: now } });
   const iZ = await mkItem({ privateForKidId: new mongoose.Types.ObjectId(A), photo: photoOf(PZ) }); // secured gift: stays
   const wZ = await mkWish(A, iZ, "locked", { lockedAt: now, photoRequestId: oid() });
-  const dE = fakeDeleter();
+  const dE = fakeDeleter(PX); // S7 review: the Blob delete FAILS right after the commit
   const er = await eraseKid(parent, A, now, { deleteImage: dE.fn });
   check("erase: ok", er.ok, JSON.stringify(er));
   check("erase: every photo request of the child is gone", (await PhotoGiftRequest.collection.countDocuments({ kidId: new mongoose.Types.ObjectId(A) })) === 0);
   check("erase: never-used private items DELETED (active + archived)", !(await itemDoc(iX)) && !(await itemDoc(iY)));
-  check("erase: the unused picture file deleted, the shared one kept", dE.deleted.length === 1 && dE.deleted[0] === PX && (await itemDoc(iPub2))?.photo?.pathname === PY);
+  const noteX = await noteDoc(iX);
+  check("erase: failed file delete → its note stays (nothing lost), the shared file kept + its note done", dE.deleted.length === 0 && noteX?.pathname === PX && noteX.attempts === 1 && !(await noteDoc(iY)) && (await itemDoc(iPub2))?.photo?.pathname === PY && (await purgeAudits(iY, "erased_item_picture_kept_shared")) === 1);
+  const dJ = fakeDeleter();
+  const runE = await purgePhotoGiftData(now, { kidIds: [A], deleteImage: dJ.fn });
+  check("daily job: deletes the erased child's file, then its note, audited", dJ.deleted.length === 1 && dJ.deleted[0] === PX && !(await noteDoc(iX)) && runE.erasedFiles.deleted === 1 && (await purgeAudits(iX, "erased_item_picture_deleted")) === 1, JSON.stringify(runE.erasedFiles));
   check("erase: a secured gift's item + file stay for fulfilment", (await itemDoc(iZ))?.status === "active" && (await itemDoc(iZ))?.photo?.pathname === PZ && !!(await WishListItem.collection.findOne({ _id: new mongoose.Types.ObjectId(wZ) })) && !dE.deleted.includes(PZ));
   const pub2 = await itemDoc(iPub2);
   check("erase: the public favorite never linked to the child", !!pub2 && pub2.privateForKidId == null && pub2.photoRequestId == null && !JSON.stringify(pub2).includes(A));
   const delAudit = await AuditLog.collection.findOne({ action: "kid.delete", targetId: new mongoose.Types.ObjectId(A) });
   check("erase audit counts the deleted private items", (delAudit?.details as { privateItemsDeleted?: number } | undefined)?.privateItemsDeleted === 2);
+
+  // S7 review: a HUNG Blob store can't hold up the parent's erase (short total budget); the note waits for the job.
+  const PW2 = pic();
+  const iW = await mkItem({ privateForKidId: new mongoose.Types.ObjectId(D), photo: photoOf(PW2), photoRequestId: oid() });
+  const hE = hangingDeleter(PW2);
+  const tE = Date.now();
+  const erD = await eraseKid(parent, D, now, { deleteImage: hE.fn });
+  const eraseMs = Date.now() - tE;
+  check("erase with a hung Blob store: done within its short budget, note kept", erD.ok && eraseMs < 9000 && hE.aborted.includes(PW2) && !(await itemDoc(iW)) && (await noteDoc(iW))?.pathname === PW2, `${eraseMs} ms`);
+  const runW = await purgePhotoGiftData(now, { kidIds: [D], deleteImage: fakeDeleter().fn });
+  check("daily job then deletes it", runW.erasedFiles.deleted === 1 && !(await noteDoc(iW)), JSON.stringify(runW.erasedFiles));
   check("no page errors in the browser", errors.length === 0, errors.slice(0, 3).join(" | "));
 } catch (e) {
   check("script ran without throwing", false, e instanceof Error ? `${e.name}: ${e.message}` : String(e));
 } finally {
   await browser.close().catch(() => {});
-  const kidOids = [A, B, C].map((k) => new mongoose.Types.ObjectId(k));
+  const kidOids = [A, B, C, D].map((k) => new mongoose.Types.ObjectId(k));
   const auditTargets = [...requestIds, ...itemIds, ...kidOids, fam._id];
   await Promise.all([
     PhotoGiftRequest.collection.deleteMany({ kidId: { $in: kidOids } }),
+    PendingFileDelete.collection.deleteMany({ kidId: { $in: kidOids } }),
     Item.collection.deleteMany({ $or: [{ _id: { $in: itemIds } }, { storeId }] }),
     WishListItem.collection.deleteMany({ $or: [{ _id: { $in: wishIds } }, { familyId: fam._id }] }),
     AuditLog.collection.deleteMany({ $or: [{ targetId: { $in: auditTargets } }, { actorUserId: user._id }] }),
@@ -302,7 +394,7 @@ try {
     User.collection.deleteOne({ _id: user._id }),
   ]);
   await restore();
-  const left = (await PhotoGiftRequest.collection.countDocuments({ kidId: { $in: kidOids } })) + (await Item.collection.countDocuments({ storeId })) + (await Kid.collection.countDocuments({ familyId: fam._id }));
+  const left = (await PhotoGiftRequest.collection.countDocuments({ kidId: { $in: kidOids } })) + (await Item.collection.countDocuments({ storeId })) + (await Kid.collection.countDocuments({ familyId: fam._id })) + (await PendingFileDelete.collection.countDocuments({ kidId: { $in: kidOids } }));
   check("cleanup: nothing left behind", left === 0);
   await mongoose.disconnect();
 }

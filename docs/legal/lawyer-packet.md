@@ -8,8 +8,8 @@ Dates below are the defaults; an admin can move the freeze date (Nov 1 – Dec 3
 (Dec 26 – 31), and the site always shows the current dates.
 
 Current text versions (shown at the top of each page; bump after any change you request):
-- Privacy policy: `2026-12-05` (spiritofsanta.com/privacy; + "Snap a Gift" section, PENDING your review, see 5c)
-- Parental consent + children's privacy notice: `2026-12-05` (accepted at sign-up; the notice now includes "Snap a Gift")
+- Privacy policy: `2026-12-05b` (spiritofsanta.com/privacy; + "Snap a Gift" section, PENDING your review, see 5c)
+- Parental consent + children's privacy notice: `2026-12-05b` (accepted at sign-up; the notice now includes "Snap a Gift")
 - Terms of service: `2026-12-05` (spiritofsanta.com/terms; + "Snap a Gift" section, PENDING your review)
 - Snap a Gift per-child opt-in notice (parent area, behind the PIN): `snap-2026-12-05b` (PENDING your review)
 - Store discount and guarantee agreement: `2026-11-07` (accepted by stores at sign-up)
@@ -120,6 +120,15 @@ Questions:
   deletion date) and the opt-in record; deleting a child deletes the requests, the child's unused private gift items and
   their stored seller pictures. Public "Kids' favorites" never carry any child's id, so nothing links back.
 - Retention is enforced by a database TTL index plus a daily clean-up job (audited, no product words in the audit).
+- Added 2026-12-05 after our internal review (versions `2026-12-05b`): what our team found for a request is also copied
+  onto the child's private gift record (retailer, product link, product picture), because the buyer needs it. The
+  daily job now removes that copy when the request is deleted: an item never put on the list is deleted; an item behind
+  a finished gift keeps only the gift's name and price, as every gift in the child's gift history does, until the child
+  or the account is deleted. The policy says so in one new sentence. Deleting a child writes a "delete this picture"
+  note in the same database step, so a failed picture delete is retried daily (nothing can be forgotten).
+  *Is keeping the gift's name and price in the gift history (like all gifts) acceptable, and is the parent's opt-in
+  notice ("we keep only the product words ... deleted {days} days after the request closes or the gift is sent")
+  clear enough, or should it mention the gift history too (that would need a new opt-in version)?*
 
 ## 6. Store agreement
 

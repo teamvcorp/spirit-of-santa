@@ -133,14 +133,17 @@ export async function kidSnapTiles(parent: Parent, rawKidId: string, now = new D
  */
 export type ParentSnapKid = { id: string; firstName: string; optedIn: boolean; needsReconsent: boolean; since: Date | null; maxCents: number | null };
 export type ParentSnapNote = { id: string; kidName: string; brand: string; productName: string; at: Date };
+/** S5: a CLOSE match the elves found, waiting for the parent's Yes or No (title + price typed/computed by an admin). */
+export type ParentSnapConfirm = { id: string; kidName: string; brand: string; productName: string; title: string; titleEs: string; priceCents: number };
 
 /**
- * The parent area: is the feature on, each child's opt-in + max, and "We couldn't get this one" notes (rejected
- * requests; the TTL removes them PHOTO_GIFT_RETENTION_DAYS after closing). AI text is shown to the PARENT only.
+ * The parent area: is the feature on, each child's opt-in + max, "We couldn't get this one" notes (rejected or expired
+ * requests, except the ones the parent declined; the TTL removes them PHOTO_GIFT_RETENTION_DAYS after closing) and
+ * (S5) the close matches waiting for the parent's Yes/No. AI text is shown to the PARENT only.
  */
-export async function parentSnapView(parent: Parent): Promise<{ switchOn: boolean; kids: ParentSnapKid[]; notes: ParentSnapNote[] }> {
+export async function parentSnapView(parent: Parent): Promise<{ switchOn: boolean; kids: ParentSnapKid[]; notes: ParentSnapNote[]; confirm: ParentSnapConfirm[] }> {
   const fid = await ownFamilyId(parent);
-  if (!fid) return { switchOn: false, kids: [], notes: [] };
+  if (!fid) return { switchOn: false, kids: [], notes: [], confirm: [] };
   await connectDb();
   const switchOn = await photoGiftsSwitchOn();
   const kids = await Kid.find({ familyId: fid, archivedAt: null, "registration.status": "registered" })
@@ -148,11 +151,16 @@ export async function parentSnapView(parent: Parent): Promise<{ switchOn: boolea
     .select("firstName photoGifts photoGiftMaxCents")
     .lean<KidLite[]>();
   const names = new Map(kids.map((k) => [String(k._id), k.firstName]));
-  const rejected = await PhotoGiftRequest.find({ familyId: fid, status: "rejected" })
+  const rejected = await PhotoGiftRequest.find({ familyId: fid, status: trusted({ $in: ["rejected", "expired"] }), rejectReason: trusted({ $ne: "parent_declined" }) })
     .sort({ closedAt: -1 })
     .limit(20)
     .select("kidId ai.brand ai.productName closedAt updatedAt")
     .lean<{ _id: unknown; kidId: unknown; ai?: { brand?: string; productName?: string }; closedAt?: Date; updatedAt?: Date }[]>();
+  const waiting = await PhotoGiftRequest.find({ familyId: fid, status: "pending_parent" })
+    .sort({ createdAt: 1 })
+    .limit(10)
+    .select("kidId ai.brand ai.productName listing.displayName listing.displayNameEs listing.priceCents")
+    .lean<{ _id: unknown; kidId: unknown; ai?: { brand?: string; productName?: string }; listing?: { displayName?: string; displayNameEs?: string; priceCents?: number } }[]>();
   return {
     switchOn,
     kids: kids.map((k) => ({
@@ -166,6 +174,17 @@ export async function parentSnapView(parent: Parent): Promise<{ switchOn: boolea
     notes: rejected
       .filter((r) => names.has(String(r.kidId)))
       .map((r) => ({ id: String(r._id), kidName: names.get(String(r.kidId))!, brand: r.ai?.brand ?? "", productName: r.ai?.productName ?? "", at: r.closedAt ?? r.updatedAt ?? new Date(0) })),
+    confirm: waiting
+      .filter((r) => names.has(String(r.kidId)) && (r.listing?.priceCents ?? 0) > 0)
+      .map((r) => ({
+        id: String(r._id),
+        kidName: names.get(String(r.kidId))!,
+        brand: r.ai?.brand ?? "",
+        productName: r.ai?.productName ?? "",
+        title: r.listing?.displayName ?? "",
+        titleEs: r.listing?.displayNameEs ?? "",
+        priceCents: r.listing!.priceCents!,
+      })),
   };
 }
 

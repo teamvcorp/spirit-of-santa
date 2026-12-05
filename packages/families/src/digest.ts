@@ -9,6 +9,8 @@
  *    where boundary = now − SETTLE_MS (a ledger/deed write still inside its transaction at read time
  *    is older than that by the next run, so it can't slip behind the marker), read in time order;
  *    if a read hits its cap, the boundary moves back to the last row read and the rest waits a day.
+ *    Snap a Gift S5: the same summary also counts photo gifts the elves couldn't get (rejected / expired, not the
+ *    ones the parent declined), by closedAt, so the parent hears about it even without opening the parent area.
  *  - Season REMINDERS ("reminders"): 3 days before the freeze date (lists freeze) and 3 days before
  *    the last pay-up day (only families with an unfinished gift of a registered child: exactly what
  *    /parent/payup shows). Once per season each (notify.cutoffSentYear / payUpSentYear).
@@ -16,7 +18,7 @@
  * Respects each family's settings; skips parents whose account isn't active.
  */
 import "server-only";
-import { Deed, Family, Kid, Transaction, trusted, User, WishListItem } from "@repo/db";
+import { Deed, Family, Kid, PhotoGiftRequest, Transaction, trusted, User, WishListItem } from "@repo/db";
 import { digestLines, sendEmailBatch, type EmailTemplateName, type SendEmailInput } from "@repo/email";
 import { localizePath } from "@repo/i18n/paths";
 import { formatLongDate } from "@repo/lib/format";
@@ -70,7 +72,7 @@ export type DigestResult = { families: number; sent: number; failed: number };
 export async function sendFamilyDigests(now = new Date()): Promise<DigestResult> {
   const since = new Date(now.getTime() - LOOK_BACK_DAYS * DAY_MS);
   let boundary = new Date(now.getTime() - SETTLE_MS);
-  const [money, deeds] = await Promise.all([
+  const [money, deeds, snaps] = await Promise.all([
     Transaction.find({ type: trusted({ $in: [...NEWS_TYPES] }), createdAt: trusted({ $gte: since, $lte: boundary }) })
       .select("familyId kidId amountCentipoints createdAt")
       .sort({ createdAt: 1, _id: 1 })
@@ -81,10 +83,16 @@ export async function sendFamilyDigests(now = new Date()): Promise<DigestResult>
       .sort({ confirmedAt: 1, _id: 1 })
       .limit(READ_CAP)
       .lean<{ familyId: unknown; kidId: unknown; confirmedAt: Date }[]>(),
+    PhotoGiftRequest.find({ status: trusted({ $in: ["rejected", "expired"] }), rejectReason: trusted({ $ne: "parent_declined" }), closedAt: trusted({ $gte: since, $lte: boundary }) })
+      .select("familyId kidId closedAt")
+      .sort({ closedAt: 1, _id: 1 })
+      .limit(READ_CAP)
+      .lean<{ familyId: unknown; kidId: unknown; closedAt: Date }[]>(),
   ]);
   // Hit a cap → only report up to the last row read (oldest first); the rest is tomorrow's news.
   if (money.length === READ_CAP) boundary = new Date(Math.min(boundary.getTime(), new Date(money[money.length - 1]!.createdAt).getTime()));
   if (deeds.length === READ_CAP) boundary = new Date(Math.min(boundary.getTime(), new Date(deeds[deeds.length - 1]!.confirmedAt).getTime()));
+  if (snaps.length === READ_CAP) boundary = new Date(Math.min(boundary.getTime(), new Date(snaps[snaps.length - 1]!.closedAt).getTime()));
   const end = boundary.getTime();
 
   // Group ONCE by family (then by kid below).
@@ -92,7 +100,9 @@ export async function sendFamilyDigests(now = new Date()): Promise<DigestResult>
   for (const r of money) if (new Date(r.createdAt).getTime() <= end) group(moneyBy, String(r.familyId), r);
   const deedsBy = new Map<string, typeof deeds>();
   for (const r of deeds) if (new Date(r.confirmedAt).getTime() <= end) group(deedsBy, String(r.familyId), r);
-  const fids = [...new Set([...moneyBy.keys(), ...deedsBy.keys()])];
+  const snapsBy = new Map<string, typeof snaps>();
+  for (const r of snaps) if (new Date(r.closedAt).getTime() <= end) group(snapsBy, String(r.familyId), r);
+  const fids = [...new Set([...moneyBy.keys(), ...deedsBy.keys(), ...snapsBy.keys()])];
   if (fids.length === 0) return { families: 0, sent: 0, failed: 0 };
 
   const families = await Family.find({ _id: trusted({ $in: fids }) }).select("ownerUserId notify").lean<FamilyRow[]>();
@@ -115,13 +125,17 @@ export async function sendFamilyDigests(now = new Date()): Promise<DigestResult>
     if (prefs.magic) for (const r of moneyBy.get(fid) ?? []) if (new Date(r.createdAt).getTime() > after) pts.set(String(r.kidId), (pts.get(String(r.kidId)) ?? 0) + r.amountCentipoints);
     const nDeeds = new Map<string, number>();
     if (prefs.deeds) for (const r of deedsBy.get(fid) ?? []) if (new Date(r.confirmedAt).getTime() > after) nDeeds.set(String(r.kidId), (nDeeds.get(String(r.kidId)) ?? 0) + 1);
+    // Snap a Gift notes ride along whenever the summary is on (either switch): it is about the child's own wish.
+    const nSnaps = new Map<string, number>();
+    for (const r of snapsBy.get(fid) ?? []) if (new Date(r.closedAt).getTime() > after) nSnaps.set(String(r.kidId), (nSnaps.get(String(r.kidId)) ?? 0) + 1);
     const rows = (kidsBy.get(fid) ?? [])
       .map((k) => {
         const cp = pts.get(String(k._id)) ?? 0;
         const n = nDeeds.get(String(k._id)) ?? 0;
-        return { kid: k.firstName, centipoints: cp || undefined, deeds: n || undefined };
+        const sm = nSnaps.get(String(k._id)) ?? 0;
+        return { kid: k.firstName, centipoints: cp || undefined, deeds: n || undefined, snapMissed: sm || undefined };
       })
-      .filter((r) => r.centipoints || r.deeds);
+      .filter((r) => r.centipoints || r.deeds || r.snapMissed);
     if (rows.length === 0) continue;
     inputs.push({
       to: parent.email,

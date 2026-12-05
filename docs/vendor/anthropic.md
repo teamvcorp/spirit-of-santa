@@ -91,3 +91,23 @@ well under 1 cent per photo. Daily cap PHOTO_GIFT_AI_CALLS_PER_DAY bounds it.
 - Fake client for dev/E2E: `fakeVisionClient()` (src/fake.ts), answer chosen by the JPEG's WIDTH (`FAKE_VISION_WIDTHS`).
   Used ONLY when `fakeVisionAllowed(env)`: `NODE_ENV !== "production"` AND `VERCEL` unset AND `SOS_FAKE_VISION === "1"`.
   It logs a warning each time it is used. Production builds can never pick it (NODE_ENV is "production" there).
+
+## What S5 built: "Find it" (admin product lookup, SDK 1.17.0, 2026-12-05)
+- `findProduct(query, { client? })` in packages/vision/src/find.ts (`runFind`). Sends ONLY product words (strict Zod
+  `findQuerySchema`: brand, productName, visibleIdentifiers, ageGrade), never a name/age/id/price/URL.
+- Tools: `web_search_20260318` + `web_fetch_20260318` (dynamic filtering versions for Opus 5.5), both with
+  `allowed_domains = retailerSearchDomains()` (bare domains; a bare domain also allows its subdomains) and `max_uses: 5`;
+  web fetch `max_content_tokens: 20000`. Plus a client tool `report_candidates` with `strict: true`.
+- WHY a strict tool instead of `output_config.format` json_schema: structured outputs cannot be combined with citations
+  (API 400), and web search results always carry citations. Strict tool input is still schema-guaranteed. Strict
+  schemas: no length/min/max/pattern keywords (same limits as structured outputs); nullables as `["integer","null"]`.
+  Our Zod `checkCandidates` re-checks every row anyway (allowlist, https, whole cents, ≤5, control chars stripped).
+- `pause_turn` (server-side loop limit): append `msg.content` UNCHANGED as the assistant turn (no extra "continue" text)
+  and re-send; send the last `container.id` as `container` on every later request (dynamic filtering runs code in a
+  container). Capped at 3 resumes; then the admin types it in.
+- Server-tool errors (e.g. `max_uses_exceeded`, `url_not_allowed`) arrive as HTTP 200 result blocks, not exceptions:
+  they just mean fewer/no candidates.
+- Per-request timeout 90 s (request option `{ timeout }`), whole lookup 240 s; page `maxDuration` 300.
+- Web search must be enabled for the organization (Console privacy settings). Cost: $10 per 1,000 searches + tokens;
+  capped per admin (20/h) and site-wide (100/day). ZDR note: dynamic filtering's code execution may not be covered by
+  Zero Data Retention arrangements; only product words are sent, never child data.

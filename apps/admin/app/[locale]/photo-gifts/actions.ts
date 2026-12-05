@@ -1,0 +1,105 @@
+"use server";
+/**
+ * Snap a Gift S5 admin queue actions. Each: requireRole admin (a Server Action is a public POST endpoint, so the page's
+ * own check is NOT enough) → Zod on every field → @repo/families/photo-gift-admin (which re-checks everything again:
+ * kill switch, season, compare-and-set, audit) → refresh().
+ *
+ * Money: the admin types DOLLARS; parseDollarsToCents turns them into whole cents without float maths. The SERVER
+ * computes the price from those cents (the AI's page price is never used).
+ */
+import { randomUUID } from "node:crypto";
+import { refresh } from "next/cache";
+import { z } from "zod";
+import { requireRole } from "@repo/auth";
+import { approvePhotoGift, findForRequest, rejectPhotoGift, retryPhotoGift, type AddOutcome, type ApproveOutcome } from "@repo/families/photo-gift-admin";
+import { parseDollarsToCents } from "@repo/lib/format";
+import { formString } from "@repo/lib/form";
+import { OBJECT_ID_RE } from "@repo/lib/ids";
+import { ADMIN_REJECT_REASONS, type FindCandidate } from "@repo/lib/photo-gifts";
+import { authOptions } from "@/auth";
+
+const idSchema = z.string().regex(OBJECT_ID_RE);
+
+export type FindState = { status: "idle" | "done" | "error"; candidates?: FindCandidate[]; error?: "notFound" | "limit" | "busy" | "refused" | "off"; nonce?: string };
+
+export async function findAction(_prev: FindState, fd: FormData): Promise<FindState> {
+  const admin = await requireRole(authOptions, "admin");
+  const id = idSchema.safeParse(formString(fd, "id"));
+  if (!id.success) return { status: "error", error: "notFound", nonce: randomUUID() };
+  const r = await findForRequest(admin.id, id.data);
+  return r.ok ? { status: "done", candidates: r.candidates, nonce: randomUUID() } : { status: "error", error: r.error, nonce: randomUUID() };
+}
+
+/** What the admin typed, echoed back on an error (React 19 resets a form after its action). */
+export type ApproveValues = { retailer: string; productUrl: string; title: string; titleEs: string; listPrice: string; taxShip: string; imageUrl: string; exactMatch: boolean; shareFavorite: boolean };
+export type ApproveState = {
+  status: "idle" | "done" | "error";
+  outcome?: ApproveOutcome;
+  error?: "invalid" | "notFound" | "off" | "seasonClosed" | "noHouseStore" | "image" | "changed";
+  /** image only: the short reason code (not_allowed, too_large, …), never a server message. */
+  detail?: string;
+  values?: ApproveValues;
+  nonce?: string;
+};
+
+const IMAGE_DETAIL = /^[a-z_]{1,30}$/;
+
+export async function approveAction(_prev: ApproveState, fd: FormData): Promise<ApproveState> {
+  const admin = await requireRole(authOptions, "admin");
+  const values: ApproveValues = {
+    retailer: formString(fd, "retailer").slice(0, 40),
+    productUrl: formString(fd, "productUrl").trim().slice(0, 600),
+    title: formString(fd, "title").trim().slice(0, 200),
+    titleEs: formString(fd, "titleEs").trim().slice(0, 200),
+    listPrice: formString(fd, "listPrice").trim().slice(0, 20),
+    taxShip: formString(fd, "taxShip").trim().slice(0, 20),
+    imageUrl: formString(fd, "imageUrl").trim().slice(0, 1200),
+    exactMatch: formString(fd, "exactMatch") === "yes",
+    shareFavorite: formString(fd, "shareFavorite") === "yes",
+  };
+  const err = (error: NonNullable<ApproveState["error"]>, detail?: string): ApproveState => ({ status: "error", error, values, nonce: randomUUID(), ...(detail ? { detail } : {}) });
+  const id = idSchema.safeParse(formString(fd, "id"));
+  if (!id.success) return err("notFound");
+  const list = parseDollarsToCents(values.listPrice);
+  const taxShip = values.taxShip === "" ? 0 : parseDollarsToCents(values.taxShip);
+  if (list === null || taxShip === null) return err("invalid");
+  // The service runs the SAME Zod schema again (approvePhotoGiftSchema): retailer enum, link on that retailer,
+  // picture link on that retailer's picture hosts, whole cents, typo guard on the total.
+  const r = await approvePhotoGift(admin.id, id.data, {
+    retailer: values.retailer,
+    productUrl: values.productUrl,
+    title: values.title,
+    titleEs: values.titleEs,
+    listPriceCents: list,
+    taxShipCents: taxShip,
+    imageUrl: values.imageUrl,
+    exactMatch: values.exactMatch,
+    shareFavorite: values.shareFavorite,
+  });
+  if (!r.ok) return err(r.error, r.detail && IMAGE_DETAIL.test(r.detail) ? r.detail : undefined);
+  refresh();
+  return { status: "done", outcome: r.outcome, nonce: randomUUID() };
+}
+
+export type RowState = { status: "idle" | "done" | "error"; outcome?: AddOutcome; error?: "invalid" | "notFound"; nonce?: string };
+
+const rejectSchema = z.object({ id: idSchema, reason: z.enum(ADMIN_REJECT_REASONS) });
+
+export async function rejectAction(_prev: RowState, fd: FormData): Promise<RowState> {
+  const admin = await requireRole(authOptions, "admin");
+  const parsed = rejectSchema.safeParse({ id: formString(fd, "id"), reason: formString(fd, "reason") });
+  if (!parsed.success) return { status: "error", error: "invalid", nonce: randomUUID() };
+  const r = await rejectPhotoGift(admin.id, parsed.data.id, parsed.data.reason);
+  if (!r.ok) return { status: "error", error: r.error, nonce: randomUUID() };
+  refresh();
+  return { status: "done", nonce: randomUUID() };
+}
+
+export async function retryAction(_prev: RowState, fd: FormData): Promise<RowState> {
+  const admin = await requireRole(authOptions, "admin");
+  const id = idSchema.safeParse(formString(fd, "id"));
+  if (!id.success) return { status: "error", error: "notFound", nonce: randomUUID() };
+  const outcome = await retryPhotoGift(admin.id, id.data);
+  refresh();
+  return { status: "done", outcome, nonce: randomUUID() };
+}

@@ -106,12 +106,25 @@
     },
     "optOut": "Stop emails like this",
     "manage": "Choose which emails you get",
+    "photoGiftAdded": {
+      "subject": "A Snap a Gift present is on the wish list",
+      "heading": "Santa's elves found it!",
+      "body": "Good news! {kidName} snapped a picture of a gift, and Santa's elves found it: {itemName}.\n\nIt is now on {kidName}'s wish list and fully covered with Christmas Magic. Spirit of Santa will buy it and send it in December.",
+      "button": "See the wish list"
+    },
+    "photoGiftCheck": {
+      "subject": "Please check a Snap a Gift present",
+      "heading": "Is this the right gift?",
+      "body": "Santa's elves found a close match for the gift {kidName} snapped: {itemName}.\n\nIt isn't exactly the same, so please open the parent area and say Yes or No. Nothing is added until you answer.",
+      "button": "Open the parent area"
+    },
     "familyDigest": {
       "subject": "Today's magic on Spirit of Santa",
       "heading": "Good news from today",
       "body": "Here's what happened for your children:\n\n{lines}\n\nChristmas Magic goes to the oldest gift on each wish list first.",
       "button": "Open the family area",
       "magic": "{points} Christmas Magic",
+      "snapMissed": "{count, plural, one {# Snap a Gift present Santa's elves couldn't get} other {# Snap a Gift presents Santa's elves couldn't get}}",
       "deeds": "{count, plural, one {# good deed thanked} other {# good deeds thanked}}"
     },
     "cutoffReminder": {

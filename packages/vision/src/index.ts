@@ -1,5 +1,6 @@
 /**
- * @repo/vision: Snap a Gift's ONE AI call (S4): "what product is in this photo?". SERVER-ONLY.
+ * @repo/vision: Snap a Gift's AI calls. SERVER-ONLY. S4: "what product is in this photo?" (identifyProduct).
+ * S5: the admin's "Find it" product lookup with Claude web search/fetch on the retailer allowlist (findProduct, find.ts).
  * The ONLY importer of `@anthropic-ai/sdk` in the repo (owner rule 2026-12-05: Anthropic's official SDK is the only new
  * outside dependency, pinned to an exact version in this package.json). Notes: docs/vendor/anthropic.md.
  *
@@ -17,10 +18,12 @@ import type { PhotoAiFields, SnapRejectReason } from "@repo/lib/photo-gifts";
 import { isJpeg } from "./jpeg.ts";
 import { IDENTIFY_INSTRUCTION, IDENTIFY_SCHEMA, IDENTIFY_SYSTEM, identifyAnswerSchema, type IdentifyAnswer } from "./schema.ts";
 import { fakeVisionClient } from "./fake.ts";
+import { runFind, type FindQuery, type FindResult } from "./find.ts";
 
 export { IDENTIFY_SCHEMA, IDENTIFY_SYSTEM, IDENTIFY_INSTRUCTION, identifyAnswerSchema } from "./schema.ts";
 export { isJpeg, jpegSize } from "./jpeg.ts";
-export { fakeVisionClient, FAKE_VISION_WIDTHS } from "./fake.ts";
+export { fakeVisionClient, FAKE_VISION_WIDTHS, FAKE_FIND } from "./fake.ts";
+export { buildFindRequest, checkCandidates, FIND_MAX_RESUMES, FIND_SYSTEM, REPORT_TOOL, REPORT_TOOL_NAME, type FindQuery, type FindResult } from "./find.ts";
 
 /** The default Claude model (docs/vendor/anthropic.md). Thinking is always on for it; effort is the depth control. */
 export const VISION_MODEL = "claude-opus-5-5";
@@ -62,7 +65,8 @@ type Message = Anthropic.Beta.Messages.BetaMessage;
  * A real `new Anthropic()` satisfies it as is.
  */
 export interface VisionMessagesClient {
-  beta: { messages: { create(body: CreateParams): Promise<Message> } };
+  /** `options.timeout` (ms): only "Find it" sets it (a web-search turn is slower than the 30 s photo call). */
+  beta: { messages: { create(body: CreateParams, options?: { timeout?: number }): Promise<Message> } };
 }
 
 export type IdentifyResult =
@@ -199,4 +203,21 @@ export async function identifyProduct(jpeg: Uint8Array, { client }: { client?: V
   const parsed = identifyAnswerSchema.safeParse(raw);
   if (!parsed.success) return { kind: "reject", reason: "unsure" };
   return decide(parsed.data, typeof msg.model === "string" ? msg.model : VISION_MODEL);
+}
+
+/**
+ * S5 "Find it" (admin product lookup with Claude web search/fetch on the retailer allowlist only): see find.ts.
+ * `client` = injected (tests) or, by default, the same pinned real client as the photo call (VISION_CLIENT_OPTIONS:
+ * fixed base URL, no debug logging, no tracing, no SDK retries), or the dev-only fake under SOS_FAKE_VISION=1.
+ * Sends ONLY product words (never child or family data). Never throws for API trouble (busy / refused instead).
+ */
+export function findProduct(query: FindQuery, { client }: { client?: VisionMessagesClient } = {}): Promise<FindResult> {
+  let c: VisionMessagesClient | null;
+  try {
+    c = client ?? visionClient();
+  } catch (e) {
+    logFailure("client setup failed", e);
+    c = null;
+  }
+  return runFind(query, { client: c, log: (line) => console.error(line) });
 }

@@ -1316,7 +1316,83 @@ bottom of the spec. Charity on receipts = The Von Der Becke Academy Corp (EIN 46
     confirm replaces + waiting request kept + snapping works again). snap-money 34/34, browser-snap-buying 42/42,
     browser-house-store 38 PASS + 2 SKIP (season frozen today: expected), turbo lint/check-types/test 47/47, family +
     admin builds green.
-  - NOT built (S5/S6): admin queue, Find it (web search), approval, pending_parent Yes, auto-add, Kids' favorites.
+  - NOT built in S4 (done in S5 below, except Kids' favorites = S6).
+- **S5 admin queue + Find it + approve/add + expiry (DONE, branch snap-a-gift):**
+  - `@repo/vision` `findProduct(query, {client?})` (src/find.ts `runFind`): PRODUCT WORDS ONLY (`findQuerySchema`
+    strictObject brand/productName/visibleIdentifiers/ageGrade; anything else → throws, nothing sent). Tools:
+    `web_search_20260318` + `web_fetch_20260318`, BOTH `allowed_domains = retailerSearchDomains()` (bare domains, from
+    the SAME retailer allowlist; never blocked_domains too), max_uses 5 each, fetch max_content_tokens 20000, plus the
+    strict client tool `report_candidates` (REPORT_TOOL, strict:true). WHY a tool and not output_config json_schema:
+    structured outputs + citations = 400, and web search always cites. pause_turn: the paused content goes back as the
+    assistant turn UNCHANGED (no "continue" text) with the last `container.id`; at most FIND_MAX_RESUMES 3; per request
+    timeout 90 s, total 240 s. `checkCandidates` (pure) keeps ≤5: retailer enum + isRetailerProductUrl for THAT
+    retailer, picture kept only if isRetailerImageUrl (else null), price only a whole-cents hint, titles stripped of
+    control/format chars, de-duplicated; returns `dropped`. Refusal → refused; any error → busy; free text never becomes
+    a candidate. Fake: `FAKE_FIND` (2 good + 3 bad) via fakeVisionClient (product name "busy"/"refuse"/"nothing"
+    scenarios, else one pause_turn first). Tests test/find.test.ts (7).
+  - `@repo/lib/photo-gifts` S5: `imageHosts` per retailer, `retailerSearchDomains()`, `isRetailerImageUrl(url,
+    retailer)` (https, no creds/port, ≤IMAGE_URL_MAX, EXACT host of that retailer's hosts + imageHosts),
+    `photoGiftPriceCents(list, taxShip, bps = PHOTO_GIFT_BUFFER_BPS)` = integer ceil((list+taxShip)×(1+10%)),
+    ADMIN_REJECT_REASONS (cant_buy, not_allowed, not_found, duplicate, other) + system ones (over_parent_max,
+    season_closed, parent_declined), `approvePhotoGiftSchema` (Zod; superRefine link-on-retailer, picture-on-retailer,
+    total ≤ MAX_ONLINE_COST_CENTS typo guard), `FindCandidate`. limits: PHOTO_GIFT_PENDING_DAYS 14, _READY_DAYS 30,
+    _FIND_PER_ADMIN_HOUR 20, _FIND_PER_DAY 100, _IMAGE_TIMEOUT_MS 10 s. Tests test/photo-gifts-admin.test.ts (5).
+  - `@repo/storage/remote-image` `fetchRemoteImage(url, {isAllowedUrl, maxBytes, timeoutMs, maxRedirects=2,
+    fetchImpl?})` → Blob; RemoteImageError codes. SSRF fence: caller's exact-host allowlist + https/no creds/no port
+    re-checked here, `redirect:"manual"` with EVERY hop re-checked, one AbortSignal timeout, Content-Length + streamed
+    byte cap; bytes then go through processImage (sniff + re-encode). Tests test/remote-image.test.ts (6).
+  - Models: PhotoGiftRequest `listing.shareFavorite` (stored only, S6 uses it) + index {status, closedAt};
+    WishListItem `photoRequestId`; AuditLog photo_gift.find/approve/reject/add/expire/parent_confirm (labels EN/ES).
+  - Engine: `addPhotoGift(..., gate, now, { onAdded })` (PhotoGiftAdded hook runs INSIDE the add's transaction after the
+    gift is fully funded; throwing rolls the add back) + WishListItem.photoRequestId set for photo gifts.
+  - `@repo/families/photo-gift-admin` (NEW; callers do requireRole admin / the PIN): `adminPhotoGiftQueue(now)`
+    {switchOn, seasonOpen, rows (open: pending_admin oldest first, then pending_parent, then ready; kid first name +
+    family name, ageDays, AI fields, BACKED Magic via read-only transaction, parent max, listing + `stale`), recent
+    (closed last 7 days)}; `findForRequest(adminId, id, {client?})` (switch on, pending_admin, hitRateLimit
+    `snapfind:admin:<id>` 20/h + `snapfind:all` 100/day, audit photo_gift.find {kidId, outcome, count, dropped,
+    resumes, searches}); `approvePhotoGift(adminId, id, raw, {now, fetchImpl, upload})`: Zod → switch → season open +
+    same seasonYear → house store → picture (optional) fetchRemoteImage(isRetailerImageUrl) + upload items/<house> →
+    ONE transaction: kid registered + family not closing → NEW private Item (house store, privateForKidId,
+    photoRequestId, inventory 1, server price, retailer, productUrl, nameEs) → compare-and-set request (pending_admin, or
+    a RE-PRICE of ready_needs_magic + same itemId: old item archived) → exact ? ready_needs_magic : pending_parent, listing
+    {retailer, url, list, taxShip, bufferBps, price, exactMatch, shareFavorite, names, imagePathname, capturedAt,
+    reviewedBy} → audit approve; CAS lost → uploaded picture deleted; exact → `tryAddReady`, close → photoGiftCheck email.
+    WHY approval moves first and adds after: the item + listing must COMMIT before the engine's own transaction can add
+    it; the gate then re-reads the request there. `tryAddReady(id, {now, actorId})`: listing older than
+    PHOTO_GIFT_LISTING_DAYS → "stale" (admin re-prices; plan §8); gate (READ-ONLY) = request ready_needs_magic for this
+    kid+item + hasCurrentSnapConsent + switch; onAdded = CAS → added (+wishListItemId, closedAt) + audit photo_gift.add;
+    ok → photoGiftAdded email; notEnoughMagic → stays; overParentMax / seasonNotOpen → rejected
+    (over_parent_max / season_closed); other refusals → waiting. `rejectPhotoGift` (admin enum), `retryPhotoGift`,
+    `expirePhotoGifts(now, {kidIds?})` (open season: pending_admin by createdAt > 14 d, pending_parent by capturedAt
+    > 14 d, ready by capturedAt > 30 d, other seasons; NOT open (freeze) → every open request), `retryReadyPhotoGifts(now,
+    {kidIds?, limit})` (open season only), `parentConfirmPhotoGift(parent, id, yes)` (own family; No → rejected
+    parent_declined; Yes → CAS ready_needs_magic + audit parent_confirm → tryAddReady). Every close = closeRequest: CAS
+    from the expected statuses, closedAt + purgeAt (+30 d), archive the private item, audit. Parent emails never fail
+    the caller; idempotency key `<template>/<request>/<item>`.
+  - Parent side: `parentSnapView` now also returns `confirm` (pending_parent: AI words + admin title EN/ES + price) and
+    notes include EXPIRED (not parent_declined). Family /parent "Is this the right gift?" card (`SnapConfirmRow`, Yes/No
+    → `snapConfirmAction`: PIN re-checked + Zod). Emails `photoGiftAdded` / `photoGiftCheck` (EN/ES; subject never names
+    the child or gift; no "ignore" line). Daily digest counts snap misses (rejected/expired by closedAt, not
+    parent_declined) as `familyDigest.snapMissed` whenever the summary is on.
+  - Cron (family /api/cron/money, step 2b BEFORE the lock): `expirePhotoGifts` then `retryReadyPhotoGifts`; `photoGifts`
+    in the result; a failed row fails the job (alert).
+  - Admin app: `/photo-gifts` (nav section "photo-gifts", Common.nav EN "Snap a Gift" / ES "Foto de un regalo";
+    `maxDuration` 300 for Find it) page + actions.ts (findAction, approveAction: dollars → parseDollarsToCents, rejectAction,
+    retryAction; each requireRole admin + Zod) + forms.tsx (`RequestTools` = FindPanel candidates with "Use this"
+    prefill via key + ApproveForm; RejectForm; RetryButton). Copy `PhotoGifts` EN/ES. apps/admin depends on
+    @repo/families (lockfile hand-edited). .env.example: ANTHROPIC_API_KEY, SOS_FAKE_VISION note, BLOB_READ_WRITE_TOKEN,
+    FAMILY_APP_URL.
+  - E2E `scripts/e2e/browser-snap-admin.ts <adminUrl>` (admin :3002 started with SOS_FAKE_VISION=1; opens the season in
+    the dev DB, switch on, saves/restores Season + settings + snapfind:* counters): 64/64 (sign-in gate, nav, row facts,
+    Find it 2 of 5 + audit, Use this prefill, UI approve exact → added + price 11879 + private item + funded + audits,
+    lock → To buy online, UI reject → note + no tile, needsMagic tile + retry after a tip, close match → Yes, SSRF
+    refusals (off-host / http / redirect / not-an-image) then fake download+upload, No → parent_declined, over max,
+    stale → re-price → added, expiry rules + freeze, switch off, season shut, rate limit, Zod, Spanish page). Regressions:
+    snap-money 34/34, family-digest 16/16, browser-snap 59/59, browser-snap-buying 42/42; turbo lint/check-types/test;
+    admin + family builds green.
+  - Follow-ups (not built): the child's own "Put it on my list!" tap on a covered ready tile (the daily retry and
+    "Try adding now" add it instead); manual add WITHOUT a child's request (needs a kid picker: S6+); retailer search
+    links on the row; dashboard count; deleting a closed request's stored seller picture (S7 clean-up).
 
 ## Open items / TODO
 

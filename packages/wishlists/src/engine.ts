@@ -201,7 +201,7 @@ export type AddResult =
  * Every photo-gift add goes through addPhotoGift, whose caller MUST supply the request check (PhotoGiftGate).
  */
 export function addToList(parent: Parent, rawKidId: string, rawItemId: string, now = new Date()): Promise<AddResult> {
-  return addItem(parent, rawKidId, rawItemId, now, { surprise: false, photoGate: null });
+  return addItem(parent, rawKidId, rawItemId, now, { surprise: false, photoGate: null, onAdded: null });
 }
 
 /**
@@ -227,9 +227,17 @@ export type PhotoGiftGate = (ctx: {
 }) => Promise<boolean>;
 
 /**
- * Add a child's own private photo gift (S5: kid tap / parent's OK / admin auto-add). Refuses anything that is NOT
+ * S5 (CODEMAP S2 gotcha 3): runs INSIDE the add's transaction, ONLY after the gift was created and is fully funded,
+ * so the caller can move its PhotoGiftRequest to "added" (compare-and-set) and write the `photo_gift.add` audit row
+ * atomically with the gift. Throwing here rolls the WHOLE add back (the error is re-thrown to the caller).
+ */
+export type PhotoGiftAdded = (ctx: { session: DbSession; wishListItemId: string; photoRequestId: string | null }) => Promise<void>;
+
+/**
+ * Add a child's own private photo gift (S5: admin auto-add / daily retry / parent's OK). Refuses anything that is NOT
  * this child's private item, so a caller meaning "the photo gift" can never add an ordinary item, and refuses
  * unless `gate` (the request status + opt-in + kill-switch check, see PhotoGiftGate) passes inside the transaction.
+ * `onAdded` (optional) = the success hook above.
  */
 export function addPhotoGift(
   parent: Parent,
@@ -237,8 +245,9 @@ export function addPhotoGift(
   rawItemId: string,
   gate: PhotoGiftGate,
   now = new Date(),
+  { onAdded }: { onAdded?: PhotoGiftAdded } = {},
 ): Promise<AddResult> {
-  return addItem(parent, rawKidId, rawItemId, now, { surprise: false, photoGate: gate });
+  return addItem(parent, rawKidId, rawItemId, now, { surprise: false, photoGate: gate, onAdded: onAdded ?? null });
 }
 
 /**
@@ -249,7 +258,7 @@ export function addPhotoGift(
  * It still counts toward the child's gift cap and fills with Magic in the normal oldest-first order.
  */
 export function addSurprise(parent: Parent, rawKidId: string, rawItemId: string, now = new Date()): Promise<AddResult> {
-  return addItem(parent, rawKidId, rawItemId, now, { surprise: true, photoGate: null });
+  return addItem(parent, rawKidId, rawItemId, now, { surprise: true, photoGate: null, onAdded: null });
 }
 
 /**
@@ -262,7 +271,7 @@ async function addItem(
   rawKidId: string,
   rawItemId: string,
   now: Date,
-  { surprise, photoGate }: { surprise: boolean; photoGate: PhotoGiftGate | null },
+  { surprise, photoGate, onAdded }: { surprise: boolean; photoGate: PhotoGiftGate | null; onAdded: PhotoGiftAdded | null },
 ): Promise<AddResult> {
   const kidId = normalizeObjectId(rawKidId);
   const itemId = normalizeObjectId(rawItemId);
@@ -374,6 +383,8 @@ async function addItem(
             seasonYear: season.year,
             costCentipoints: cost,
             surprise,
+            // S5: remember which Snap a Gift request this photo gift came from (clean-up after it is sent, S7).
+            ...(photo && item.photoRequestId != null ? { photoRequestId: String(item.photoRequestId) } : {}),
           },
         ],
         { session },
@@ -389,6 +400,8 @@ async function addItem(
         .lean();
       // A photo gift must never sit half-funded (Spirit of Santa can't half-buy it): otherwise undo everything.
       if (photo && (after?.status !== "fully_funded" || after.fundedCentipoints !== cost)) throw new PhotoNotFunded();
+      // S5 success hook (request → "added" + audit), in THIS transaction: if it throws, the gift is rolled back too.
+      if (photo && onAdded) await onAdded({ session, wishListItemId: String(w!._id), photoRequestId: item.photoRequestId != null ? String(item.photoRequestId).toLowerCase() : null });
       return {
         ok: true,
         wishListItemId: String(w!._id),

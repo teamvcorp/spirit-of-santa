@@ -13,17 +13,22 @@
  * `javascript:` URL.
  */
 import { z } from "zod";
-import { PHOTO_GIFT_ABSORB_CENTS, PHOTO_GIFT_SNAP_CLOSE_DAYS_BEFORE_FREEZE } from "./limits.ts";
+import { PHOTO_GIFT_ABSORB_CENTS, PHOTO_GIFT_BUFFER_BPS, PHOTO_GIFT_SNAP_CLOSE_DAYS_BEFORE_FREEZE } from "./limits.ts";
 import { isoDay, parseIsoDay, startOfDayInZone, type SeasonState } from "./season.ts";
 
-/** Owner list (2026-12-05): first-party sellers only. `hosts` = the exact web hosts a product link may use. */
+/**
+ * Owner list (2026-12-05): first-party sellers only. `hosts` = the exact web hosts a product link may use.
+ * `imageHosts` (S5) = the retailer's OWN picture servers (CDNs) a seller picture may be downloaded from, in addition to
+ * `hosts`. Our server fetches those pictures, so this list is also the SSRF fence: no other host is ever contacted
+ * (see isRetailerImageUrl + @repo/storage/remote-image). Add a host here only after checking it belongs to the retailer.
+ */
 export const PHOTO_GIFT_RETAILERS = [
-  { id: "amazon", name: "Amazon", hosts: ["www.amazon.com", "amazon.com"] },
-  { id: "target", name: "Target", hosts: ["www.target.com", "target.com"] },
-  { id: "walmart", name: "Walmart", hosts: ["www.walmart.com", "walmart.com"] },
-  { id: "bestbuy", name: "Best Buy", hosts: ["www.bestbuy.com", "bestbuy.com"] },
-  { id: "lego", name: "LEGO", hosts: ["www.lego.com", "lego.com"] },
-  { id: "barnesnoble", name: "Barnes & Noble", hosts: ["www.barnesandnoble.com", "barnesandnoble.com"] },
+  { id: "amazon", name: "Amazon", hosts: ["www.amazon.com", "amazon.com"], imageHosts: ["m.media-amazon.com", "images-na.ssl-images-amazon.com"] },
+  { id: "target", name: "Target", hosts: ["www.target.com", "target.com"], imageHosts: ["target.scene7.com"] },
+  { id: "walmart", name: "Walmart", hosts: ["www.walmart.com", "walmart.com"], imageHosts: ["i5.walmartimages.com"] },
+  { id: "bestbuy", name: "Best Buy", hosts: ["www.bestbuy.com", "bestbuy.com"], imageHosts: ["pisces.bbystatic.com"] },
+  { id: "lego", name: "LEGO", hosts: ["www.lego.com", "lego.com"], imageHosts: [] },
+  { id: "barnesnoble", name: "Barnes & Noble", hosts: ["www.barnesandnoble.com", "barnesandnoble.com"], imageHosts: ["prodimage.images-bn.com"] },
 ] as const;
 
 export const RETAILER_IDS = PHOTO_GIFT_RETAILERS.map((r) => r.id) as [RetailerId, ...RetailerId[]];
@@ -200,3 +205,96 @@ export function snapWindow(state: Pick<SeasonState, "phase" | "dates">, now: Dat
   const closesAt = startOfDayInZone(isoDayMinus(state.dates.freeze, PHOTO_GIFT_SNAP_CLOSE_DAYS_BEFORE_FREEZE - 1));
   return { open: state.phase === "open" && now.getTime() < closesAt.getTime(), lastDay, closesAt };
 }
+
+// ── S5: the admin queue ("Find it", approve, reject, expiry) ─────────────────────────────────────────────────────────
+
+/**
+ * Bare domains the "Find it" web search / web fetch may use (Claude's `allowed_domains`; a bare domain also covers its
+ * subdomains such as www.). Built from the SAME allowlist as product links, so the AI can only look at our retailers.
+ */
+export function retailerSearchDomains(): string[] {
+  return [...new Set(PHOTO_GIFT_RETAILERS.flatMap((r) => r.hosts.map((h) => h.replace(/^www\./, ""))))];
+}
+
+/** Longest seller-picture link we accept (CDN links carry long size/format parameters). */
+export const IMAGE_URL_MAX = 1000;
+
+/**
+ * May our SERVER download a seller picture from this link? (S5 SSRF fence.) https only, no user/password, no custom
+ * port, at most IMAGE_URL_MAX characters, and the host EXACTLY one of THIS retailer's product hosts or picture hosts.
+ * IP addresses, localhost, internal names and look-alike hosts all fail the exact-host check. The downloader
+ * (@repo/storage/remote-image) re-checks every redirect hop with this same rule.
+ */
+export function isRetailerImageUrl(raw: unknown, retailer: RetailerId): boolean {
+  if (typeof raw !== "string" || raw.length === 0 || raw.length > IMAGE_URL_MAX) return false;
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    return false;
+  }
+  if (u.protocol !== "https:" || u.username || u.password || u.port) return false;
+  const r = PHOTO_GIFT_RETAILERS.find((x) => x.id === retailer);
+  if (!r) return false;
+  const host = u.hostname.toLowerCase();
+  return ([...r.hosts, ...r.imageHosts] as readonly string[]).includes(host);
+}
+
+/**
+ * THE price formula (owner: the AI never sets a price; the server computes it from admin-confirmed figures):
+ *   price = ceil( (retail + tax/shipping) × (1 + buffer) ), in whole cents.
+ * Integer arithmetic only (no float rounding): the buffer is in basis points (PHOTO_GIFT_BUFFER_BPS 1000 = 10%).
+ * e.g. $99.99 + $8.00 = 10799 → 10799 × 11000 / 10000 = 11878.9 → 11879 ($118.79).
+ */
+export function photoGiftPriceCents(listPriceCents: number, taxShipCents: number, bufferBps: number = PHOTO_GIFT_BUFFER_BPS): number {
+  for (const n of [listPriceCents, taxShipCents, bufferBps]) if (!Number.isSafeInteger(n) || n < 0) throw new RangeError("whole, non-negative numbers only");
+  const base = listPriceCents + taxShipCents;
+  return Math.floor((base * (10_000 + bufferBps) + 9_999) / 10_000);
+}
+
+/** Why the elves closed a request. The first five are the admin's Reject choices; the rest are set by the system. */
+export const ADMIN_REJECT_REASONS = ["cant_buy", "not_allowed", "not_found", "duplicate", "other"] as const;
+export type AdminRejectReason = (typeof ADMIN_REJECT_REASONS)[number];
+export const PHOTO_GIFT_REJECT_REASONS = [...ADMIN_REJECT_REASONS, "over_parent_max", "season_closed", "parent_declined"] as const;
+export type PhotoGiftRejectReason = (typeof PHOTO_GIFT_REJECT_REASONS)[number];
+
+/** Longest admin-typed gift name (same as Item.name / nameEs). */
+export const PHOTO_GIFT_TITLE_MAX = 120;
+
+/**
+ * The admin's Approve form, checked on the SERVER (Server Action AND the service). Money arrives in whole cents (the
+ * action turns typed dollars into cents without float maths). The product link must belong to the chosen retailer;
+ * a seller picture link (optional) must be on that retailer's own hosts (isRetailerImageUrl).
+ */
+export const approvePhotoGiftSchema = z
+  .object({
+    retailer: z.enum(RETAILER_IDS),
+    productUrl: z.string().trim().max(PRODUCT_URL_MAX),
+    title: z.string().trim().min(2).max(PHOTO_GIFT_TITLE_MAX),
+    titleEs: z.string().trim().max(PHOTO_GIFT_TITLE_MAX).optional().transform((v) => (v ? v : undefined)),
+    listPriceCents: z.number().int().min(1).max(MAX_ONLINE_COST_CENTS),
+    taxShipCents: z.number().int().min(0).max(MAX_ONLINE_COST_CENTS),
+    imageUrl: z.string().trim().max(IMAGE_URL_MAX).optional().transform((v) => (v ? v : undefined)),
+    exactMatch: z.boolean(),
+    shareFavorite: z.boolean(),
+  })
+  .superRefine((v, ctx) => {
+    if (!isRetailerProductUrl(v.productUrl, v.retailer)) ctx.addIssue({ code: "custom", path: ["productUrl"], message: "not this retailer's product link" });
+    if (v.imageUrl !== undefined && !isRetailerImageUrl(v.imageUrl, v.retailer)) ctx.addIssue({ code: "custom", path: ["imageUrl"], message: "not this retailer's picture link" });
+    // Zod v4 still runs this refinement when a field above already failed: only price whole, non-negative numbers.
+    const whole = [v.listPriceCents, v.taxShipCents].every((n) => Number.isSafeInteger(n) && n >= 0);
+    if (whole && photoGiftPriceCents(v.listPriceCents, v.taxShipCents) > MAX_ONLINE_COST_CENTS) ctx.addIssue({ code: "custom", path: ["listPriceCents"], message: "too expensive (typo guard)" });
+  });
+export type ApprovePhotoGiftInput = z.infer<typeof approvePhotoGiftSchema>;
+
+/** One "Find it" suggestion (S5). A SUGGESTION only: the admin confirms every field and the server prices it. */
+export type FindCandidate = {
+  retailer: RetailerId;
+  url: string;
+  title: string;
+  /** What the page seemed to say. Never used as a price (owner: the AI never sets a price). */
+  priceCents: number | null;
+  /** Only kept when it passes isRetailerImageUrl for this retailer. */
+  imageUrl: string | null;
+  inStock: boolean | null;
+};

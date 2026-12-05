@@ -106,12 +106,25 @@
     },
     "optOut": "Dejar de recibir correos como este",
     "manage": "Elegir qué correos recibes",
+    "photoGiftAdded": {
+      "subject": "Un regalo de Foto de un regalo está en la lista de deseos",
+      "heading": "¡Los duendes de Santa lo encontraron!",
+      "body": "¡Buenas noticias! {kidName} tomó una foto de un regalo y los duendes de Santa lo encontraron: {itemName}.\n\nYa está en la lista de deseos de {kidName} y está cubierto por completo con Magia Navideña. Spirit of Santa lo comprará y lo enviará en diciembre.",
+      "button": "Ver la lista de deseos"
+    },
+    "photoGiftCheck": {
+      "subject": "Revisa un regalo de Foto de un regalo",
+      "heading": "¿Es este el regalo correcto?",
+      "body": "Los duendes de Santa encontraron un regalo parecido al que fotografió {kidName}: {itemName}.\n\nNo es exactamente el mismo, así que abre el área de padres y responde Sí o No. No se añade nada hasta que respondas.",
+      "button": "Abrir el área de padres"
+    },
     "familyDigest": {
       "subject": "La magia de hoy en Spirit of Santa",
       "heading": "Buenas noticias de hoy",
       "body": "Esto pasó hoy para tus hijos:\n\n{lines}\n\nLa Magia Navideña va primero al regalo más antiguo de cada lista de deseos.",
       "button": "Abrir el área familiar",
       "magic": "{points} de Magia Navideña",
+      "snapMissed": "{count, plural, one {# regalo de Foto de un regalo que los duendes no pudieron conseguir} other {# regalos de Foto de un regalo que los duendes no pudieron conseguir}}",
       "deeds": "{count, plural, one {# buena acción agradecida} other {# buenas acciones agradecidas}}"
     },
     "cutoffReminder": {

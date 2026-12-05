@@ -1,12 +1,13 @@
 "use server";
 /**
- * Snap a Gift, parent side (S4): per-child opt-in and optional highest price. Each: requireParent → PIN unlock
+ * Snap a Gift, parent side (S4): per-child opt-in and optional highest price; (S5) Yes/No on a close match. Each: requireParent → PIN unlock
  * re-checked HERE (a Server Action is a public POST) → Zod → @repo/families/photo-gifts (family scoping, kill switch,
  * compare-and-set, audit) → refresh.
  */
 import { randomUUID } from "node:crypto";
 import { refresh } from "next/cache";
 import { z } from "zod";
+import { parentConfirmPhotoGift } from "@repo/families/photo-gift-admin";
 import { setPhotoGiftMax, setSnapOptIn } from "@repo/families/photo-gifts";
 import { parseDollarsToCents } from "@repo/lib/format";
 import { formString } from "@repo/lib/form";
@@ -44,4 +45,22 @@ export async function snapMaxAction(_prev: SnapParentState, fd: FormData): Promi
   if (!r.ok) return fail(r.error === "invalid" ? "invalidMax" : r.error, values);
   refresh();
   return { status: "done", nonce: randomUUID() };
+}
+
+const confirmSchema = z.object({ id: z.string().regex(OBJECT_ID_RE), answer: z.enum(["yes", "no"]) });
+
+/**
+ * S5: the parent's Yes / No on a CLOSE match the elves found. PIN re-checked here; @repo/families/photo-gift-admin
+ * scopes it to this family, moves the request with a compare-and-set, audits it, and (Yes) runs the covered add.
+ * `outcome` tells the card what to say: added now, or waiting for Christmas Magic.
+ */
+export async function snapConfirmAction(_prev: SnapParentState, fd: FormData): Promise<SnapParentState> {
+  const parent = await unlockedParentOrNull();
+  if (!parent) return fail("locked");
+  const parsed = confirmSchema.safeParse({ id: formString(fd, "id"), answer: formString(fd, "answer") });
+  if (!parsed.success) return fail("notFound");
+  const r = await parentConfirmPhotoGift(parent, parsed.data.id, parsed.data.answer === "yes");
+  if (!r.ok) return fail(r.error === "invalid" ? "notFound" : r.error);
+  refresh();
+  return { status: "done", values: { outcome: r.outcome }, nonce: randomUUID() };
 }

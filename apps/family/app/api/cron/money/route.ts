@@ -12,6 +12,9 @@
  *     then retry failed "gift on its way" parent emails (needs FAMILY_APP_URL); finish "deliver, then delete"
  *     account deletions whose gifts arrived (Phase 8); delete addresses no gift needs;
  *     Phase 7: each parent's daily summary (magic + deeds) and the season reminders (email only).
+ *  2b. Snap a Gift (S5), before the wish-list lock: close photo requests that waited too long (or everything once the
+ *     season froze), then retry priced ones waiting for Christmas Magic (only while open). A gift added here is
+ *     fully funded at once, so the lock step right after secures it the same day.
  *  3. Season end (Jan 1, while the new season waits in "resetting"; run EARLY, right after the split):
  *     unshared donation money retained, every kid's unspent points reset to 0 with a ledger row.
  *  4. Email tax receipts still waiting (receipts switched on, gift on/after the start day).
@@ -30,6 +33,7 @@ import { lockFundedItems, sweepAllocations } from "@repo/wishlists/engine";
 import { closeUnfunded } from "@repo/wishlists/payup";
 import { sendFamilyDigests, sendSeasonReminders } from "@repo/families/digest";
 import { syncPendingNews } from "@repo/auth/news";
+import { expirePhotoGifts, retryReadyPhotoGifts } from "@repo/families/photo-gift-admin";
 import { purgeUnneededAddresses, sendFamilyNotices, sendStoreDigests } from "@repo/wishlists/fulfilment";
 
 /**
@@ -67,6 +71,8 @@ export async function GET(request: Request): Promise<Response> {
   // EARLY (right after the split it depends on). It only zeroes unspent (available) magic; the wish-list steps
   // below work on escrow, so the order is safe.
   const seasonEnd = await settle(() => runSeasonReset());
+  // Snap a Gift S5: expire first (a request past its time must not be added by the retry), then retry.
+  const photoGifts = await settle(async () => ({ expire: await expirePhotoGifts(), retry: await retryReadyPhotoGifts() }));
   // Wish lists: every fully funded gift → locked + magic spent (year-round, owner 2026-11-07); then a safety sweep of unallocated points.
   // Then the drop-off once pay-up is over (Dec 4; waits for the split): unfinished gifts drop off, their points go to Spirit of Santa.
   const wishLists = await settle(async () => ({ locked: await lockFundedItems(), sweep: await sweepAllocations(), closed: await closeUnfunded() }));
@@ -96,6 +102,7 @@ export async function GET(request: Request): Promise<Response> {
     seasonEnd: seasonEnd.status === "fulfilled" ? seasonEnd.value : "failed",
     payLater: payLater.status === "fulfilled" ? payLater.value : "failed",
     wishLists: wishLists.status === "fulfilled" ? wishLists.value : "failed",
+    photoGifts: photoGifts.status === "fulfilled" ? photoGifts.value : "failed",
     storeOrders: storeOrders.status === "fulfilled" ? storeOrders.value : "failed",
     catalog: catalog.status === "fulfilled" ? catalog.value : "failed",
     familyNotices: familyNotices.status === "fulfilled" ? familyNotices.value : "failed",
@@ -113,6 +120,7 @@ export async function GET(request: Request): Promise<Response> {
   const noticesFailed = familyNotices.status === "fulfilled" && familyNotices.value.failed > 0;
   // waitingForSplit: pay-up is over by the calendar but the community share-out never landed (fee missing?). Loud daily.
   const closeFailed = wishLists.status === "fulfilled" && (wishLists.value.closed.failed > 0 || wishLists.value.closed.waitingForSplit);
+  const photoFailed = photoGifts.status === "fulfilled" && (photoGifts.value.expire.failed > 0 || photoGifts.value.retry.failed > 0);
   const lockFailed = wishLists.status === "fulfilled" && wishLists.value.locked.failed > 0;
   const closingFailed = closing.status === "fulfilled" && closing.value.failed > 0;
   // The Jan 1 reset ran but didn't finish, or finished with kids flagged for an admin: the family site may be
@@ -127,9 +135,9 @@ export async function GET(request: Request): Promise<Response> {
   const parked = wishLists.status === "fulfilled" && (wishLists.value.locked.needsAttention > 0 || wishLists.value.closed.needsAttention > 0);
   const parentEmailsFailed = (digests.status === "fulfilled" && digests.value.failed > 0) ||
     (reminders.status === "fulfilled" && [reminders.value.cutoff, reminders.value.payUp].some((r) => r !== "notTime" && r.failed > 0));
-  const failed = newsStuck || digestFailed || noticesFailed || closeFailed || lockFailed || parked || closingFailed || resetStuck || parentEmailsFailed || [split, seasonEnd, catalog, payLater, wishLists, storeOrders, familyNotices, closing, addresses, digests, reminders, receipts, news].some((r) => r.status === "rejected");
+  const failed = newsStuck || digestFailed || noticesFailed || closeFailed || lockFailed || photoFailed || parked || closingFailed || resetStuck || parentEmailsFailed || [split, seasonEnd, catalog, payLater, photoGifts, wishLists, storeOrders, familyNotices, closing, addresses, digests, reminders, receipts, news].some((r) => r.status === "rejected");
   if (failed) {
-    console.error("[cron] money job partly failed", JSON.stringify({ split: split.status, seasonEnd: seasonEnd.status, catalog: catalog.status, payLater: payLater.status, wishLists: wishLists.status, storeOrders: storeOrders.status, familyNotices: familyNotices.status, closing: closing.status, addresses: addresses.status, digests: digests.status, reminders: reminders.status, receipts: receipts.status, news: news.status, newsStuck, digestFailed, noticesFailed, closeFailed, lockFailed, parked, closingFailed, resetStuck, parentEmailsFailed }));
+    console.error("[cron] money job partly failed", JSON.stringify({ split: split.status, seasonEnd: seasonEnd.status, catalog: catalog.status, payLater: payLater.status, photoGifts: photoGifts.status, wishLists: wishLists.status, storeOrders: storeOrders.status, familyNotices: familyNotices.status, closing: closing.status, addresses: addresses.status, digests: digests.status, reminders: reminders.status, receipts: receipts.status, news: news.status, newsStuck, digestFailed, noticesFailed, closeFailed, lockFailed, photoFailed, parked, closingFailed, resetStuck, parentEmailsFailed }));
     return Response.json(result, { status: 500, headers: { "Cache-Control": "no-store" } });
   }
   console.info("[cron] donations", JSON.stringify(result)); // totals/counts only, no personal data

@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     "./images": "./src/images.ts",
-    "./image-rules": "./src/image-rules.ts"
+    "./image-rules": "./src/image-rules.ts",
+    "./remote-image": "./src/remote-image.ts"
   },
   "scripts": {
     "lint": "eslint . --max-warnings 0",

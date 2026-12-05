@@ -75,6 +75,13 @@ export type EmailTemplates = {
   /** Same moment, for a SURPRISE gift a parent picked (2026-11-08): the subject never names the gift. */
   surpriseOnItsWay: { link: string; kidName: string; itemName: string };
   /**
+   * Snap a Gift S5, to the PARENT: an admin approved the child's photo and the exact gift is now on the wish list
+   * (fully covered). itemName = the title an ADMIN typed (never the AI's raw words); kidName typed by the parent.
+   */
+  photoGiftAdded: { link: string; kidName: string; itemName: string };
+  /** Snap a Gift S5: a CLOSE match (not exact) waits for the parent's Yes/No in the parent area. */
+  photoGiftCheck: { link: string; kidName: string; itemName: string };
+  /**
    * Phase 7 daily summary to a PARENT: one line per child, built by digestLines() (child names typed
    * by the parent; escaped like every value).
    */
@@ -98,7 +105,7 @@ export type EmailTemplates = {
 };
 
 /** Security alerts and "you already have an account": "ignore this email" would be wrong advice. */
-const NO_IGNORE_LINE: ReadonlySet<EmailTemplateName> = new Set(["accountExists", "mfaEnabled", "passwordChanged", "accountDeleted", "accountDeletionStarted", "giftOnItsWayClosing", "donationReceipt", "storeOrders", "giftOnItsWay", "surpriseOnItsWay", "familyDigest", "cutoffReminder", "payUpReminder", "partnerFeeInvoice", "partnerFeePaid"]);
+const NO_IGNORE_LINE: ReadonlySet<EmailTemplateName> = new Set(["accountExists", "mfaEnabled", "passwordChanged", "accountDeleted", "accountDeletionStarted", "giftOnItsWayClosing", "donationReceipt", "storeOrders", "giftOnItsWay", "surpriseOnItsWay", "photoGiftAdded", "photoGiftCheck", "familyDigest", "cutoffReminder", "payUpReminder", "partnerFeeInvoice", "partnerFeePaid"]);
 
 /**
  * Winter Night look for emails (Phase 8.5.4). Same values as the site palette in
@@ -229,12 +236,14 @@ ${showIgnore ? `<p style="margin:0;color:${c.muted};font-size:13px">${e(tt("igno
  * "Maya: 12.5 Christmas Magic · 1 good deed thanked" (points are called "Christmas Magic" in all copy;
  * user 2026-11-06). The amount is formatted HERE in the reader's number format.
  */
-export function digestLines(locale: unknown, rows: { kid: string; centipoints?: number; deeds?: number }[]): string {
+export function digestLines(locale: unknown, rows: { kid: string; centipoints?: number; deeds?: number; snapMissed?: number }[]): string {
   const safeLocale = isLocale(locale) ? locale : DEFAULT_LOCALE;
   const t = createTranslator({ locale: safeLocale, messages: MESSAGES[safeLocale], namespace: "Email" }) as unknown as (key: string, v?: Record<string, string | number>) => string;
   return rows
     .map((r) => {
-      const parts = [(r.centipoints ?? 0) > 0 ? t("familyDigest.magic", { points: formatPoints(r.centipoints!, intlLocale(safeLocale)) }) : "", r.deeds ? t("familyDigest.deeds", { count: r.deeds }) : ""].filter(Boolean);
+      const parts = [(r.centipoints ?? 0) > 0 ? t("familyDigest.magic", { points: formatPoints(r.centipoints!, intlLocale(safeLocale)) }) : "", r.deeds ? t("familyDigest.deeds", { count: r.deeds }) : "",
+        // Snap a Gift S5: photo gifts the elves couldn't get (rejected / expired) since the last summary.
+        r.snapMissed ? t("familyDigest.snapMissed", { count: r.snapMissed }) : ""].filter(Boolean);
       return `${r.kid}: ${parts.join(" · ")}`;
     })
     .join("\n");

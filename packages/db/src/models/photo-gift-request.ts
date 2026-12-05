@@ -12,6 +12,10 @@
  *  - The child NEVER sees `ai.*` text: child tiles use fixed copy. Only the parent and the admin see it.
  *
  * `listing` is filled by the admin in S5 (retailer, link, admin-confirmed prices). The AI never sets a price.
+ * S5 life cycle (@repo/families/photo-gift-admin; every change a compare-and-set on the old status + an audit row):
+ * Approve, exact match → ready_needs_magic → auto-add → added. Approve, close match → pending_parent → parent's Yes →
+ * ready_needs_magic → add. Reject / parent's No / over the parent's max → rejected. Waited too long, or the season
+ * froze → expired. ready_needs_magic is retried by the daily job until backed Christmas Magic covers it.
  */
 // Default import: mongoose is CommonJS, so named runtime imports fail under plain Node ESM.
 import mongoose, { type InferSchemaType, type Model } from "mongoose";
@@ -64,6 +68,8 @@ const listingSchema = new Schema(
     bufferBps: { type: Number, min: 0, max: 10_000 },
     priceCents: { ...centsField(false), min: 1 },
     exactMatch: Boolean,
+    /** S5: the admin's "Share as a Kids' favorite" tick (default on). Only STORED here; S6 builds the listing. */
+    shareFavorite: Boolean,
     displayName: { type: String, trim: true, maxlength: 120 },
     displayNameEs: { type: String, trim: true, maxlength: 120 },
     imagePathname: { type: String, maxlength: 200 },
@@ -97,6 +103,7 @@ photoGiftRequestSchema.index({ purgeAt: 1 }, { expireAfterSeconds: 0 }); // priv
 photoGiftRequestSchema.index({ kidId: 1, seasonYear: 1, status: 1 }); // open-request slots per child
 photoGiftRequestSchema.index({ familyId: 1, status: 1, createdAt: -1 }); // parent notes
 photoGiftRequestSchema.index({ status: 1, createdAt: 1 }); // admin queue (S5), oldest first
+photoGiftRequestSchema.index({ status: 1, closedAt: 1 }); // S5: the parents' daily email ("we couldn't get this one")
 
 export type PhotoGiftRequestDoc = InferSchemaType<typeof photoGiftRequestSchema>;
 export const PhotoGiftRequest = (models.PhotoGiftRequest ?? model("PhotoGiftRequest", photoGiftRequestSchema)) as Model<PhotoGiftRequestDoc>;

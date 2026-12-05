@@ -130,3 +130,18 @@ export const PHOTO_GIFT_RETENTION_DAYS = 30;
  * freeze date on purpose: if an admin moves the freeze, the last snap day (and the ship window) move with it.
  */
 export const PHOTO_GIFT_SNAP_CLOSE_DAYS_BEFORE_FREEZE = 16;
+/**
+ * S5 expiry (daily job): a request still waiting for the ELVES (pending_admin) or for the PARENT's Yes (pending_parent)
+ * this many days closes as "expired" and frees the child's wish-list slot. The parent gets the usual short note.
+ */
+export const PHOTO_GIFT_PENDING_DAYS = 14;
+/**
+ * S5 expiry: an approved gift still waiting for enough BACKED Christmas Magic (ready_needs_magic) this many days after
+ * the admin priced it closes as "expired" (the retailer price is stale by then and the slot is freed).
+ */
+export const PHOTO_GIFT_READY_DAYS = 30;
+/** S5 "Find it" (Claude web search, real cost): per admin per hour, and for the whole site per day. */
+export const PHOTO_GIFT_FIND_PER_ADMIN_HOUR = 20;
+export const PHOTO_GIFT_FIND_PER_DAY = 100;
+/** S5 seller picture download: total time allowed (milliseconds) before we give up (admin can retry or skip it). */
+export const PHOTO_GIFT_IMAGE_TIMEOUT_MS = 10_000;

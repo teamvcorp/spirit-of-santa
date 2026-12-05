@@ -107,6 +107,11 @@ const wishListItemSchema = new Schema(
       ),
       default: undefined,
     },
+    /**
+     * Snap a Gift S5: the PhotoGiftRequest this gift came from (copied from Item.photoRequestId by the engine's photo
+     * add). Lets the request be cleaned up once its gift is sent (S7). Unset on every other gift.
+     */
+    photoRequestId: objectId("PhotoGiftRequest", false),
     /** Carrier + tracking number as typed by the store (optional). */
     trackingNote: { type: String, trim: true, maxlength: 100 },
     receivedAt: Date, // Spirit of Santa has it

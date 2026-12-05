@@ -971,6 +971,11 @@
       "notesTitle": "Foto de un regalo",
       "notesIntro": "Regalos que los duendes no pudieron conseguir. Su hijo o hija no ve esto.",
       "note": "No pudimos conseguir este para {name}: {product}",
+      "confirmTitle": "¿Es este el regalo correcto?",
+      "confirmIntro": "Los duendes de Santa encontraron un regalo parecido a la foto que tomó tu hijo o hija. No es exactamente el mismo, así que no se añade nada hasta que respondas. Tu hijo o hija no ve esto.",
+      "confirmItem": "Para {name}: {title} (la foto mostraba: {product}). Cuesta {magic} de Magia Navideña.",
+      "confirmYes": "Sí, añadirlo",
+      "confirmNo": "No, gracias",
       "errors": {
         "off": "Foto de un regalo está apagada en este momento.",
         "changed": "Algo cambió mientras tanto. Inténtelo otra vez.",

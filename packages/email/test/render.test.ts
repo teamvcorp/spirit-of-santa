@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { assertSafeLink, renderEmail } from "../src/render.ts";
+import { assertSafeLink, digestLines, renderEmail } from "../src/render.ts";
 
 const LINK = "https://store.spiritofsanta.com/verify?token=abc123";
 
@@ -56,5 +56,17 @@ test("email colours are the site's Winter Night palette (kept in step with packa
   for (const [name, hex] of Object.entries(EMAIL_COLORS)) {
     if (name === "rule") continue;
     assert.ok(css.includes(hex.toLowerCase()), `${name} ${hex} is not in theme.css`);
+  }
+});
+
+test("Snap a Gift S5: digest line for presents the elves couldn't get, and the two parent emails (EN + ES)", () => {
+  assert.equal(digestLines("en", [{ kid: "Mia", snapMissed: 1 }]), "Mia: 1 Snap a Gift present Santa's elves couldn't get");
+  assert.equal(digestLines("es", [{ kid: "Mia", deeds: 2, snapMissed: 2 }]), "Mia: 2 buenas acciones agradecidas · 2 regalos de Foto de un regalo que los duendes no pudieron conseguir");
+  for (const locale of ["en", "es"]) {
+    for (const template of ["photoGiftAdded", "photoGiftCheck"] as const) {
+      const e = renderEmail(template, { link: "https://www.spiritofsanta.com/parent", kidName: "<Mia>", itemName: "Fire & Station" }, locale);
+      assert.ok(e.html.includes("&lt;Mia&gt;") && e.html.includes("Fire &amp; Station"), `${template}/${locale} escapes values`);
+      assert.ok(!e.subject.includes("Mia") && !e.subject.includes("Fire"), "the subject never names the child or the gift");
+    }
   }
 });

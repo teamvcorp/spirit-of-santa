@@ -19,6 +19,10 @@ import { ThankNotes } from "./thank-notes";
 import { getLocale } from "next-intl/server";
 import { buttonClass } from "@repo/ui/button";
 import { parentSnapView } from "@repo/families/photo-gifts";
+import { formatPoints } from "@repo/lib/format";
+import { intlLocale } from "@repo/lib/locales";
+import { itemPriceCentsToCentipoints } from "@repo/lib/points";
+import { SnapConfirmRow } from "./snap-confirm";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("Parent");
@@ -38,6 +42,7 @@ async function Content() {
   const snapOn = new Set(snap.kids.filter((k) => k.optedIn).map((k) => k.id));
   // Opted in to OLDER wording (S4 review): snapping is paused until the parent confirms the new notice.
   const snapStale = new Set(snap.kids.filter((k) => k.needsReconsent).map((k) => k.id));
+  const locale = (await getLocale()) as "en" | "es";
   return (
     <>
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
@@ -73,6 +78,25 @@ async function Content() {
           <h2 className="mb-1 text-lg font-semibold">{t("notesTitle")}</h2>
           <p className="mb-3 text-sm text-muted">{t("notesIntro")}</p>
           <ThankNotes notes={pendingNotes} />
+        </Card>
+      )}
+      {snap.confirm.length > 0 && (
+        <Card className="mb-6" data-testid="snap-confirms">
+          <h2 className="mb-1 text-lg font-semibold">{snapT("confirmTitle")}</h2>
+          <p className="mb-3 text-sm text-muted">{snapT("confirmIntro")}</p>
+          <ul className="flex flex-col gap-4">
+            {/* S5 close matches: Yes puts it on the list (when Christmas Magic covers it), No closes it. */}
+            {snap.confirm.map((c) => (
+              <SnapConfirmRow
+                key={c.id}
+                id={c.id}
+                kidName={c.kidName}
+                title={locale === "es" && c.titleEs ? c.titleEs : c.title}
+                product={[c.brand, c.productName].filter(Boolean).join(" ")}
+                magic={formatPoints(itemPriceCentsToCentipoints(c.priceCents), intlLocale(locale))}
+              />
+            ))}
+          </ul>
         </Card>
       )}
       {snap.notes.length > 0 && (

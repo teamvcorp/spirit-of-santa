@@ -971,6 +971,11 @@
       "notesTitle": "Snap a Gift",
       "notesIntro": "Presents the elves couldn't get. Your child doesn't see these.",
       "note": "We couldn't get this one for {name}: {product}",
+      "confirmTitle": "Is this the right gift?",
+      "confirmIntro": "Santa's elves found a close match for a picture your child took. It isn't exactly the same, so nothing is added until you answer. Your child doesn't see this.",
+      "confirmItem": "For {name}: {title} (the picture showed: {product}). Costs {magic} Christmas Magic.",
+      "confirmYes": "Yes, add it",
+      "confirmNo": "No, thanks",
       "errors": {
         "off": "Snap a Gift is switched off right now.",
         "changed": "Something changed meanwhile. Please try again.",

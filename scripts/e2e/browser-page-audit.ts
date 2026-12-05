@@ -85,7 +85,7 @@ const PAGES: { app: string; base: string; login?: () => Promise<string | undefin
   { app: "admin", base: admin, paths: ["/signin"] },
   {
     app: "admin (signed in)", base: admin, login: async () => (await signIn(admin, adminUser.email, adminUser.password, await adminUser.nextCode()))?.cookie,
-    paths: ["/", "/deeds", "/donations", "/fulfilment", "/moderation", "/payouts", "/season", "/settings", "/stores", "/users"],
+    paths: ["/", "/deeds", "/donations", "/fulfilment", "/fulfilment/labels", "/moderation", "/payouts", "/season", "/settings", "/stores", "/users"],
   },
 ];
 

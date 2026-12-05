@@ -21,6 +21,7 @@ export const AUDIT_ACTIONS = [
   "wish.receive",
   "wish.deliver",
   "wish.substitute",
+  "wish.order_online",
   "payout.record",
   "family.notify_prefs",
   "family.address_update",

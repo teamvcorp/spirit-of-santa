@@ -85,12 +85,15 @@ async function Content({ searchParams }: Pick<Props, "searchParams">) {
           {row(t("collectedTotal"), money.collectedTotal, "collected-total", true)}
           {row(t("givenBack"), -money.givenBack, "given-back")}
           {row(t("wholesale", { count: money.gifts.count }), -(money.gifts.wholesalePaidCents + money.gifts.wholesaleOwedCents), "wholesale")}
+          {/* Snap a Gift S3: gifts Spirit of Santa bought online itself (house store). A cost of their own, never a store payout. */}
+          {row(t("boughtOnline", { count: money.boughtOnline.count }), -money.boughtOnline.costCents, "bought-online")}
           {row(t("net"), money.netCents, "net", true)}
         </dl>
         <h3 className="mb-1 mt-4 font-semibold">{t("marginTitle")}</h3>
         <dl className="text-sm">
           {row(t("retailOut", { count: money.gifts.count }), money.gifts.retailCents, "retail")}
           {row(t("wholesaleMargin"), money.wholesaleMarginCents, "wholesale-margin")}
+          {row(t("onlineMargin", { retail: formatCents(money.boughtOnline.retailCents) }), money.boughtOnline.retailCents - money.boughtOnline.costCents, "online-margin")}
           {row(t("paidVsOwed", { paid: formatCents(money.gifts.wholesalePaidCents) }), money.gifts.wholesaleOwedCents, "still-owed")}
           {row(t("breakage", { reset: formatPoints(money.breakage.resetCentipoints), forfeit: formatPoints(money.breakage.forfeitCentipoints) }), money.breakage.valueCents, "breakage")}
         </dl>

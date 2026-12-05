@@ -115,3 +115,26 @@ test("Kid: optional parent max for photo gifts (Snap a Gift S2): unset = no cap,
   assert.deepEqual(errorPaths(new Kid({ ...base, photoGiftMaxCents: 5000 })), []);
   for (const bad of [0, -1, 12.5]) assert.ok(errorPaths(new Kid({ ...base, photoGiftMaxCents: bad })).includes("photoGiftMaxCents"), String(bad));
 });
+
+test("Item: retailer enum + product link only https on that retailer's own host (Snap a Gift S3)", () => {
+  const base = { storeId: id(), seasonYear: 2027, name: "Castle", priceCents: 4999 };
+  assert.deepEqual(errorPaths(new Item({ ...base, retailer: "lego", productUrl: "https://www.lego.com/en-us/product/castle-1" })), []);
+  assert.deepEqual(errorPaths(new Item(base)), []); // both optional (partner items never have them)
+  assert.ok(errorPaths(new Item({ ...base, retailer: "ebay" })).includes("retailer"));
+  for (const bad of ["http://www.lego.com/x", "javascript:alert(1)", "https://www.lego.com.evil.io/x", "https://www.target.com/p/1"]) {
+    assert.ok(errorPaths(new Item({ ...base, retailer: "lego", productUrl: bad })).includes("productUrl"), bad);
+  }
+});
+
+test("WishListItem: orderedOnline is unset by default; when set, every field is checked", () => {
+  const base = { kidId: id(), familyId: id(), itemId: id(), storeId: id(), seasonYear: 2027, costCentipoints: 1000 };
+  assert.equal(new WishListItem(base).orderedOnline, undefined);
+  const good = { at: new Date(), byUserId: id(), vendor: "target", vendorOrderRef: "TGT-123", actualCostCents: 1099 };
+  assert.deepEqual(errorPaths(new WishListItem({ ...base, orderedOnline: good })), []);
+  const bad = (o: Record<string, unknown>) => errorPaths(new WishListItem({ ...base, orderedOnline: { ...good, ...o } }));
+  assert.ok(bad({ vendor: "ebay" }).includes("orderedOnline.vendor"));
+  assert.ok(bad({ vendorOrderRef: "has space" }).includes("orderedOnline.vendorOrderRef"));
+  assert.ok(bad({ vendorOrderRef: "x".repeat(41) }).includes("orderedOnline.vendorOrderRef"));
+  assert.ok(bad({ actualCostCents: 0 }).includes("orderedOnline.actualCostCents"));
+  assert.ok(bad({ actualCostCents: 10.5 }).includes("orderedOnline.actualCostCents"));
+});

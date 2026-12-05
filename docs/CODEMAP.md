@@ -1096,7 +1096,7 @@ bottom of the spec. Charity on receipts = The Von Der Becke Academy Corp (EIN 46
     store-gifts.ts sendStoreGiftLink + peekStoreGift; catalog-rollover Store.find; engagement countView (no views);
     queries.ts storeStatusCounts + listStores + getStoreDetail (house → 404); admin.ts transition (approve/reject/
     suspend/reinstate), approveStore lookup, setStoreDiscount, explain (→ notFound); payouts.ts fillMissingAmounts,
-    owedByStore, recordPayout (→ notFound), seasonMoney gifts (S3 adds an online-purchase cost line); fulfilment.ts
+    owedByStore, recordPayout (→ notFound), seasonMoney gifts (S3: separate boughtOnline line); fulfilment.ts
     sendStoreDigests filter (else a "failed" digest every run); apps/admin/lib/dashboard.ts item counts + views.
   - **Store queries LEFT on purpose:** christmasMagicDonorStoreIds/storeSeasonGiftCents (Payment.storeId comes only
     from store gift links, which refuse the house store); partner-fee.ts (fee settable only on invited/pending stores;
@@ -1172,6 +1172,44 @@ bottom of the spec. Charity on receipts = The Von Der Becke Academy Corp (EIN 46
     private items; addPhotoGift requires a gate). Verified: turbo 44/44; snap-money 34/34; browser-house-store frozen
     38 + 2 SKIP, open 42/42; browser-family-wishlist (open) 23/23; browser-family-surprise (open) 29/29. Season
     opened only in spiritofsanta_dev (Season doc inserted, deleted after; phase back to frozen, 0 leftover users).
+- **S3 buying online (DONE, branch snap-a-gift):**
+  - `@repo/lib/photo-gifts` (NEW, client-safe, pure): PHOTO_GIFT_RETAILERS {id, name, hosts} (amazon, target, walmart,
+    bestbuy, lego, barnesnoble; RETAILER_IDS, isRetailerId, retailerName), `productUrlRetailer`/`isRetailerProductUrl`
+    (https, no user/port, host EXACTLY on the list, max 500 chars, optional "must be this retailer"), `retailerOrderNote(ref)`
+    = "SoS-<ref>" (the ONLY text a retailer order carries), VENDOR_ORDER_REF_RE (letters/digits/dashes, 1-40),
+    MAX_ONLINE_COST_CENTS ($10k typo guard), `orderOnlineInputSchema` (Zod: vendor enum, order no., whole cents >= 1),
+    `maxOnlineCostCents`/`withinAbsorbLimit` (price + PHOTO_GIFT_ABSORB_CENTS, inclusive). Tests
+    packages/lib/test/photo-gifts.test.ts. Later slices add the AI enums here.
+  - Models: Item `retailer` (enum) + `productUrl` (validator = isRetailerProductUrl, for that retailer on save);
+    WishListItem `orderedOnline{at, byUserId, vendor, vendorOrderRef, actualCostCents >= 1}` (sub-schema, unset by default;
+    `shipped` = bought, on its way to the warehouse); AuditLog `wish.order_online` (labels EN/ES). Tests models.test.ts.
+  - `@repo/wishlists/fulfilment`: `adminFulfilment` gets `toBuyOnline` (house store, status locked, not needsSubstitute,
+    any season, oldest lockedAt first; rows carry `toBuy{retailer, productUrl (RE-CHECKED: null if it fails the
+    allowlist), priceCents (= costCentipoints), maxCostCents, lockedAt}` + kid/family via `recipients()`, NO address
+    decrypt). Bought rows carry `boughtOnline{vendor, vendorOrderRef, actualCostCents}` (in transit / to send).
+    `markBoughtOnline(adminId, wishId, raw, now?)`: Zod again -> house-store gift only (partner -> notFound) -> not locked
+    -> changed -> over absorb -> `overLimit` + maxCents (nothing written) -> adminStep compare-and-set (house, locked, not
+    substitute, same cost) -> shipped + shippedAt/By + orderedOnline; audit details = vendor + cents only (never the
+    order number). `markReceived` SKIPS owedForGift for house-store gifts explicitly (platformStoreIds in the tx), so a
+    house gift never gets payoutOwedCents. `houseSortLabels()` = house gifts with status shipped (bought or received).
+  - `@repo/wishlists/payouts` seasonMoney: `boughtOnline{count, costCents, retailCents}` from orderedOnline (counted
+    once BOUGHT, by the gift's seasonYear), subtracted from `netCents`. Never in owedByStore/recordPayout.
+  - Admin UI: /fulfilment "To buy online" card FIRST (instructions: business account, ship to OUR address from
+    Settings, the order carries ONLY the SoS-<ref> order note; product link target=_blank rel="noopener noreferrer";
+    `BoughtForm` in step-forms.tsx: vendor SelectField defaulting to the item's retailer, order no., cost typed in
+    dollars -> parseDollarsToCents; values echoed back on error, `key={nonce}`). `boughtOnlineAction` (actions.ts:
+    requireRole admin -> Zod -> service). /fulfilment/labels (NEW): plain HTML + print CSS (inline <style> hides the
+    site header in print; two labels across; black on white on paper), PrintButton client component; added to
+    browser-page-audit PAGES. /payouts: "Bought online" cost line + "Online purchases" margin line. EN+ES copy.
+  - E2E `scripts/e2e/browser-snap-buying.ts <adminUrl>` (admin :3002; hand-seeds the house store if missing, family/kid,
+    2 private house items (good LEGO link; a BAD stored link that must never render as a link) + their locked gifts +
+    a partner locked gift; no open season needed): 33/33 (list + names + SoS note + link + price/max, ES copy,
+    over-limit refused + values kept, bought -> in transit + DB + audit, server refusals, labels, received without
+    payout, owedByStore, seasonMoney delta, sent to family, payouts line). Regressions: browser-admin-fulfilment 16/16,
+    browser-admin-payouts 19/19, browser-house-store 38 + 2 SKIP (frozen). turbo lint/check-types/test 44/44, admin build;
+    page audit 265/265 (labels page audited EMPTY: no seeded labels, so the label boxes themselves were not contrast-checked).
+  - NOT built here: the substitute flow for over-limit buys (refused only), vision call, snap page, admin approval
+    queue (S5's approve form writes Item.retailer/productUrl; until then only hand-seeded data has them).
 
 ## Open items / TODO
 

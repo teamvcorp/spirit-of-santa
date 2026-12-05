@@ -518,6 +518,7 @@
     "wish_receive": "Gift received by Spirit of Santa",
     "wish_deliver": "Gift sent to the family",
     "wish_substitute": "Substitute gift arranged",
+    "wish_order_online": "Gift bought online by Spirit of Santa",
     "payout_record": "Store payment recorded",
     "family_notify_prefs": "Email settings changed",
     "family_address_update": "Delivery address saved",
@@ -661,7 +662,7 @@
     "noteFor": "Substitute note for {ref}",
     "substituteDone": "Substitute arranged",
     "transitTitle": "In transit from stores ({count})",
-    "transitIntro": "The store marked these shipped. Mark each one received when its package arrives.",
+    "transitIntro": "The store marked these shipped, or we bought them online. Mark each one received when its package arrives.",
     "shippedOn": "Shipped {date}",
     "markReceived": "Received",
     "sendTitle": "To send to families ({count})",
@@ -674,7 +675,11 @@
     "errors": {
       "notFound": "That gift wasn't found. Reload the page.",
       "changed": "That gift already moved on (someone else may have done this). Reload the page.",
-      "note": "Write what was agreed (3 to 300 characters)."
+      "note": "Write what was agreed (3 to 300 characters).",
+      "vendor": "Choose the retailer you bought it from.",
+      "vendorOrderRef": "Type the retailer's order number (letters, numbers and dashes, up to 40).",
+      "actualCost": "Type what we paid in dollars, e.g. 24.99.",
+      "overLimit": "That's more than Spirit of Santa covers for this gift (at most {max}). Don't buy it: it needs a substitute, so ask the owner."
     },
     "capped": "Showing the oldest {shown} of {total}: work through these first.",
     "notice": {
@@ -689,7 +694,29 @@
     "familyDeleted": "This family deleted its account. There's no one to send it to: Spirit of Santa keeps the gift.",
     "markKept": "Keep for Spirit of Santa",
     "closingBy": "Account closing: send it by {date}, or Spirit of Santa keeps it.",
-    "surprise": "Surprise: keep it wrapped"
+    "surprise": "Surprise: keep it wrapped",
+    "buyTitle": "To buy online ({count})",
+    "buyIntro": "Gifts from the Spirit of Santa Elf Shop. Their Christmas Magic is spent, so buy each one now on Spirit of Santa's business account, shipped to our address, then mark it bought: it moves to \"In transit\".",
+    "buyRule": "Privacy rule: the retailer order carries ONLY the order note shown below (put it in the gift message or the second name line). Never the child's or the family's name.",
+    "shipTo": "Ship to: {address}",
+    "shipToMissing": "No shipping address saved yet: add Spirit of Santa's address in Settings before buying.",
+    "forKid": "For {kid} ({family} family)",
+    "orderNote": "Order note for the retailer:",
+    "priceLine": "Gift price {price} · pay at most {max}",
+    "lockedOn": "secured {date}",
+    "productLink": "Open the product on {retailer}",
+    "theRetailer": "the retailer",
+    "noProductLink": "No product link saved: find it on the retailer's own site.",
+    "boughtFor": "Mark {ref} bought",
+    "vendor": "Bought from",
+    "vendorChoose": "Choose a retailer",
+    "vendorOrderRef": "Retailer order number",
+    "vendorOrderRefHint": "Letters, numbers and dashes, up to 40.",
+    "actualCost": "What we paid (USD)",
+    "actualCostHint": "Total for this gift, with tax and shipping, e.g. 24.99.",
+    "markBought": "Mark bought",
+    "boughtFrom": "Bought online from {vendor} · order {orderRef} · paid {cost}",
+    "labelsLink": "Print sort labels"
   },
   "Payouts": {
     "title": "Store payouts",
@@ -730,7 +757,7 @@
     "wholesaleMargin": "Wholesale margin (retail − store payouts)",
     "paidVsOwed": "Still owed to stores (paid so far: {paid})",
     "breakage": "Breakage: Christmas Magic never spent ({reset} reset Jan 1, {forfeit} from unfinished gifts)",
-    "moneyNote": "Card processing fees aren't included (see the Stripe dashboard). Gifts count once Spirit of Santa received them.",
+    "moneyNote": "Card processing fees aren't included (see the Stripe dashboard). Store gifts count once Spirit of Santa received them; gifts we buy online count once bought.",
     "historyTitle": "Payments made",
     "noHistory": "No payments recorded yet.",
     "gifts": "{count, plural, one {# gift} other {# gifts}}",
@@ -750,6 +777,23 @@
     },
     "withoutAmount": "{count, plural, one {# received gift is} other {# received gifts are}} left out of the wholesale and margin figures: the store has no discount on record yet.",
     "partnerFeesTitle": "Founding partner fees (business income, not donations)",
-    "partnerFees": "Received this season by check, ACH or wire ({count, plural, one {# store} other {# stores}}); not in the net above"
+    "partnerFees": "Received this season by check, ACH or wire ({count, plural, one {# store} other {# stores}}); not in the net above",
+    "boughtOnline": "Bought online by Spirit of Santa ({count, plural, one {# gift} other {# gifts}})",
+    "onlineMargin": "Online purchases: gift prices ({retail}) − what we paid"
+  },
+  "SortLabels": {
+    "title": "Sort labels",
+    "intro": "Internal labels for gifts we bought online. Print them, then stick each one on its package when it arrives. They are for our warehouse only: never send them to a retailer.",
+    "back": "Back to fulfilment",
+    "print": "Print labels",
+    "none": "No bought gifts are waiting for a label.",
+    "capped": "Showing the oldest {shown} of {total}.",
+    "ref": "Ref",
+    "family": "{family} family",
+    "kid": "For {kid}",
+    "bought": "On its way to us",
+    "received": "At the warehouse",
+    "surprise": "Surprise: keep it wrapped",
+    "familyDeleted": "Account deleted: Spirit of Santa keeps it"
   }
 }

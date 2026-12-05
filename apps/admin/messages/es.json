@@ -518,6 +518,7 @@
     "wish_receive": "Regalo recibido por Spirit of Santa",
     "wish_deliver": "Regalo enviado a la familia",
     "wish_substitute": "Regalo sustituto acordado",
+    "wish_order_online": "Regalo comprado en línea por Spirit of Santa",
     "payout_record": "Pago a tienda registrado",
     "family_notify_prefs": "Ajustes de correo cambiados",
     "family_address_update": "Dirección de entrega guardada",
@@ -661,7 +662,7 @@
     "noteFor": "Nota del sustituto de {ref}",
     "substituteDone": "Sustituto acordado",
     "transitTitle": "En camino desde las tiendas ({count})",
-    "transitIntro": "La tienda los marcó como enviados. Marca cada uno como recibido cuando llegue su paquete.",
+    "transitIntro": "La tienda los marcó como enviados, o los compramos en línea. Marca cada uno como recibido cuando llegue su paquete.",
     "shippedOn": "Enviado el {date}",
     "markReceived": "Recibido",
     "sendTitle": "Para enviar a las familias ({count})",
@@ -674,7 +675,11 @@
     "errors": {
       "notFound": "No se encontró ese regalo. Vuelve a cargar la página.",
       "changed": "Ese regalo ya avanzó (quizás alguien más lo hizo). Vuelve a cargar la página.",
-      "note": "Escribe lo acordado (de 3 a 300 caracteres)."
+      "note": "Escribe lo acordado (de 3 a 300 caracteres).",
+      "vendor": "Elige el comercio donde lo compraste.",
+      "vendorOrderRef": "Escribe el número de pedido del comercio (letras, números y guiones, hasta 40).",
+      "actualCost": "Escribe lo que pagamos en dólares, p. ej. 24.99.",
+      "overLimit": "Es más de lo que Spirit of Santa cubre para este regalo (como máximo {max}). No lo compres: necesita un sustituto, así que consulta con el responsable."
     },
     "capped": "Se muestran los {shown} más antiguos de {total}: atiéndelos primero.",
     "notice": {
@@ -689,7 +694,29 @@
     "familyDeleted": "Esta familia eliminó su cuenta. No hay a quién enviarlo: Spirit of Santa se queda con el regalo.",
     "markKept": "Guardar para Spirit of Santa",
     "closingBy": "Cuenta en cierre: envíalo a más tardar el {date} o Spirit of Santa se lo queda.",
-    "surprise": "Sorpresa: mantenerlo envuelto"
+    "surprise": "Sorpresa: mantenerlo envuelto",
+    "buyTitle": "Para comprar en línea ({count})",
+    "buyIntro": "Regalos de la Spirit of Santa Elf Shop. Su Magia Navideña ya se gastó, así que compra cada uno ahora con la cuenta de empresa de Spirit of Santa, con envío a nuestra dirección, y márcalo como comprado: pasa a \"En camino\".",
+    "buyRule": "Regla de privacidad: el pedido al comercio lleva SOLO la nota de pedido de abajo (ponla en el mensaje de regalo o en la segunda línea del nombre). Nunca el nombre del niño ni de la familia.",
+    "shipTo": "Enviar a: {address}",
+    "shipToMissing": "Todavía no hay dirección de envío: agrega la dirección de Spirit of Santa en Ajustes antes de comprar.",
+    "forKid": "Para {kid} (familia {family})",
+    "orderNote": "Nota de pedido para el comercio:",
+    "priceLine": "Precio del regalo {price} · paga como máximo {max}",
+    "lockedOn": "asegurado el {date}",
+    "productLink": "Abrir el producto en {retailer}",
+    "theRetailer": "el comercio",
+    "noProductLink": "No hay enlace del producto guardado: búscalo en el sitio del propio comercio.",
+    "boughtFor": "Marcar {ref} como comprado",
+    "vendor": "Comprado en",
+    "vendorChoose": "Elige un comercio",
+    "vendorOrderRef": "Número de pedido del comercio",
+    "vendorOrderRefHint": "Letras, números y guiones, hasta 40.",
+    "actualCost": "Lo que pagamos (USD)",
+    "actualCostHint": "Total de este regalo, con impuestos y envío, p. ej. 24.99.",
+    "markBought": "Marcar como comprado",
+    "boughtFrom": "Comprado en línea en {vendor} · pedido {orderRef} · pagado {cost}",
+    "labelsLink": "Imprimir etiquetas de clasificación"
   },
   "Payouts": {
     "title": "Pagos a tiendas",
@@ -730,7 +757,7 @@
     "wholesaleMargin": "Margen mayorista (venta − pagos a tiendas)",
     "paidVsOwed": "Todavía adeudado a tiendas (pagado hasta ahora: {paid})",
     "breakage": "Magia no usada: Magia Navideña nunca usada ({reset} reiniciada el 1 de enero, {forfeit} de regalos incompletos)",
-    "moneyNote": "No incluye las comisiones de tarjeta (ver el panel de Stripe). Los regalos cuentan cuando Spirit of Santa los recibe.",
+    "moneyNote": "No incluye las comisiones de tarjeta (ver el panel de Stripe). Los regalos de las tiendas cuentan cuando Spirit of Santa los recibe; los que compramos en línea cuentan al comprarlos.",
     "historyTitle": "Pagos realizados",
     "noHistory": "Todavía no hay pagos registrados.",
     "gifts": "{count, plural, one {# regalo} other {# regalos}}",
@@ -750,6 +777,23 @@
     },
     "withoutAmount": "{count, plural, one {# regalo recibido queda} other {# regalos recibidos quedan}} fuera de las cifras mayoristas y del margen: la tienda todavía no tiene descuento registrado.",
     "partnerFeesTitle": "Cuotas de socios fundadores (ingreso comercial, no donaciones)",
-    "partnerFees": "Recibidas esta temporada por cheque, ACH o transferencia ({count, plural, one {# tienda} other {# tiendas}}); no incluidas en el neto de arriba"
+    "partnerFees": "Recibidas esta temporada por cheque, ACH o transferencia ({count, plural, one {# tienda} other {# tiendas}}); no incluidas en el neto de arriba",
+    "boughtOnline": "Comprados en línea por Spirit of Santa ({count, plural, one {# regalo} other {# regalos}})",
+    "onlineMargin": "Compras en línea: precios de los regalos ({retail}) − lo que pagamos"
+  },
+  "SortLabels": {
+    "title": "Etiquetas de clasificación",
+    "intro": "Etiquetas internas para los regalos que compramos en línea. Imprímelas y pega cada una en su paquete cuando llegue. Son solo para nuestro almacén: nunca las envíes a un comercio.",
+    "back": "Volver a entrega de regalos",
+    "print": "Imprimir etiquetas",
+    "none": "No hay regalos comprados esperando etiqueta.",
+    "capped": "Se muestran los {shown} más antiguos de {total}.",
+    "ref": "Ref.",
+    "family": "Familia {family}",
+    "kid": "Para {kid}",
+    "bought": "En camino hacia nosotros",
+    "received": "En el almacén",
+    "surprise": "Sorpresa: mantenerlo envuelto",
+    "familyDeleted": "Cuenta eliminada: Spirit of Santa se lo queda"
   }
 }

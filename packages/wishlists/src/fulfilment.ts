@@ -6,6 +6,10 @@
  *   ──(admin: sent to family + parent emailed)──▶ delivered                         [admin part: slice 3b]
  *   needsSubstitute ──(admin: substitute arranged with the store)──▶ back in the store's queue
  *
+ * HOUSE-store gifts (Snap a Gift S3; Spirit of Santa buys them online itself, no partner store, no payout):
+ *   locked ──(admin "Mark bought": markBoughtOnline, order carries only SoS-<ref>)──▶ shipped + orderedOnline
+ *   ──(admin: received, NO payoutOwedCents)──▶ shipped+receivedAt ──(sent to family)──▶ delivered
+ *
  * Year-round season (owner 2026-11-07): fully funded = SECURED. The store keeps one aside ("held for
  * December") and ships it only when its ship window is open: canShipGift() in @repo/lib/season, decided
  * PER GIFT (this season's gifts from the freeze date; an older season's gift always, so a gift locked on
@@ -31,7 +35,8 @@ import { getSeasonState } from "@repo/stores/season";
 import { canShipGift, newestShippableYear, shipLate, startOfDayInZone } from "@repo/lib/season";
 import { formatLongDate } from "@repo/lib/format";
 import { memberStore, type StoreActor } from "@repo/stores/owner";
-import { partnerStoreIdFilter } from "@repo/stores/house-store";
+import { partnerStoreIdFilter, platformStoreIds } from "@repo/stores/house-store";
+import { isRetailerProductUrl, maxOnlineCostCents, orderOnlineInputSchema, withinAbsorbLimit } from "@repo/lib/photo-gifts";
 import { familyAppOrigin, storeAppOrigin } from "@repo/stores/urls";
 import { unsealJson } from "@repo/auth/sealed";
 import { addressLines, type DeliveryAddress } from "@repo/lib/address";
@@ -391,10 +396,20 @@ export type AdminFulfilmentRow = {
    * audited), "missing" (the parent hasn't entered one yet) or "unreadable" (key changed/corrupted).
    */
   address?: string[] | "missing" | "unreadable";
+  /**
+   * Snap a Gift S3, "To buy online" rows only (house-store gift, locked = Christmas Magic spent): what to buy and
+   * the most Spirit of Santa pays for it. productUrl is null when the stored link fails the allowlist check
+   * (re-checked here so hand-made data can never become a clickable bad link).
+   */
+  toBuy?: { retailer: string; productUrl: string | null; priceCents: number; maxCostCents: number; lockedAt: Date | null };
+  /** A house-store gift already bought online (in transit / to send): vendor + order number to match the package. */
+  boughtOnline?: { vendor: string; vendorOrderRef: string; actualCostCents: number };
 };
 /** Each list is the OLDEST `ADMIN_LIMIT` rows (work in order); `total` is the real count. */
 export type AdminList = { rows: AdminFulfilmentRow[]; total: number };
 export type AdminFulfilment = {
+  /** Snap a Gift S3: house-store gifts whose Christmas Magic is spent (locked): Spirit of Santa buys them online. */
+  toBuyOnline: AdminList;
   /** Funded, store had none left: arrange a substitute with the store. */
   substitutes: AdminList;
   /** Store shipped, not received yet. */
@@ -416,6 +431,8 @@ type AdminRaw = RawWish & {
   familyNoticeSkippedAt?: Date | null;
   familyDeletedAt?: Date | null;
   surprise?: boolean;
+  orderedOnline?: { vendor: string; vendorOrderRef: string; actualCostCents: number } | null;
+  costCentipoints?: number;
 };
 export const ADMIN_LIMIT = 300;
 
@@ -449,8 +466,14 @@ async function recipients(rows: { kidId: unknown; familyId: unknown }[]) {
  */
 export async function adminFulfilment(adminId: string, now = new Date()): Promise<AdminFulfilment> {
   await connectDb();
-  const fields = "itemId storeId kidId familyId status needsSubstitute fullyFundedAt shippedAt trackingNote receivedAt deliveredAt familyNotifiedAt familyNoticeSkippedAt familyDeletedAt surprise";
+  const fields = "itemId storeId kidId familyId status needsSubstitute fullyFundedAt lockedAt shippedAt trackingNote receivedAt deliveredAt familyNotifiedAt familyNoticeSkippedAt familyDeletedAt surprise costCentipoints orderedOnline";
+  // Snap a Gift S3: the house store's ids (none before the seed script ran → `$in: []` matches nothing).
+  const house = await platformStoreIds();
   const filters = {
+    // Locked = the daily job spent the Christmas Magic (final), so buying now can never lose money. Any season: a gift
+    // locked in March is bought and kept at the warehouse until the December send-out. A gift waiting for a
+    // substitute is in "substitutes" instead.
+    toBuyOnline: { storeId: trusted({ $in: house }), status: "locked", needsSubstitute: trusted({ $ne: true }) },
     substitutes: { needsSubstitute: true, status: trusted({ $in: ["fully_funded", "locked"] }) },
     inTransit: { status: "shipped", receivedAt: null },
     toSend: { status: "shipped", receivedAt: trusted({ $ne: null }) },
@@ -458,20 +481,36 @@ export async function adminFulfilment(adminId: string, now = new Date()): Promis
   };
   const q = (filter: Record<string, unknown>, sort: Record<string, 1 | -1>) =>
     Promise.all([WishListItem.find(filter).select(fields).sort(sort).limit(ADMIN_LIMIT).lean<AdminRaw[]>(), WishListItem.countDocuments(filter)]);
-  const [substitutes, inTransit, toSend, delivered] = await Promise.all([
+  const [toBuyOnline, substitutes, inTransit, toSend, delivered] = await Promise.all([
+    q(filters.toBuyOnline, { lockedAt: 1, _id: 1 }),
     q(filters.substitutes, { fullyFundedAt: 1, _id: 1 }),
     q(filters.inTransit, { shippedAt: 1, _id: 1 }),
     q(filters.toSend, { receivedAt: 1, _id: 1 }),
     q(filters.delivered, { deliveredAt: -1, _id: 1 }),
   ]);
-  const all = [...substitutes[0], ...inTransit[0], ...toSend[0], ...delivered[0]];
-  const [names, stores, whoFor, addresses] = await Promise.all([
+  const all = [...toBuyOnline[0], ...substitutes[0], ...inTransit[0], ...toSend[0], ...delivered[0]];
+  const [names, stores, whoFor, addresses, listings] = await Promise.all([
     itemNames(all.map((r) => r.itemId)),
     Store.find({ _id: trusted({ $in: [...new Set(all.map((r) => String(r.storeId)))] }) }).select("name contact.email").lean<{ _id: unknown; name: string; contact?: { email?: string } }[]>(),
-    recipients([...toSend[0], ...delivered[0]]),
+    // To buy online: the family name + child's first name go on the internal sort label (owner default). NO address is
+    // decrypted for buying: the retailer ships to Spirit of Santa's own address.
+    recipients([...toBuyOnline[0], ...toSend[0], ...delivered[0]]),
     deliveryAddresses(adminId, toSend[0].map((r) => String(r.familyId))),
+    onlineListings(toBuyOnline[0].map((r) => r.itemId)),
   ]);
   const storeBy = new Map(stores.map((x) => [String(x._id), x]));
+  /** One "To buy online" row's buying facts. Gift price = the cost snapshot (1 centipoint = 1 retail cent). */
+  const toBuy = (r: AdminRaw): NonNullable<AdminFulfilmentRow["toBuy"]> => {
+    const l = listings.get(String(r.itemId));
+    const priceCents = r.costCentipoints ?? 0;
+    return {
+      retailer: l?.retailer ?? "",
+      productUrl: l?.productUrl && isRetailerProductUrl(l.productUrl) ? l.productUrl : null,
+      priceCents,
+      maxCostCents: maxOnlineCostCents(priceCents),
+      lockedAt: r.lockedAt ?? null,
+    };
+  };
   const retryUntil = (d: Date | null | undefined) => (d ? new Date(d).getTime() + FAMILY_NOTICE_RETRY_DAYS * DAY_MS : 0);
   const notice = (r: AdminRaw): FamilyNotice =>
     r.familyNotifiedAt ? "emailed" : r.familyNoticeSkippedAt ? "none" : retryUntil(r.deliveredAt) > now.getTime() ? "pending" : "failed";
@@ -494,10 +533,20 @@ export async function adminFulfilment(adminId: string, now = new Date()): Promis
       familyDeletedAt: r.familyDeletedAt ?? null,
       ...(w ? { kidName: w.kidName ?? "", familyName: w.familyName ?? "", parentEmail: w.parent?.email ?? "", familyNotice: notice(r), ...(w.closing ? { closingBy: w.closing.by } : {}) } : {}),
       ...(r.status === "shipped" && r.receivedAt && !r.familyDeletedAt ? { address: addresses.get(String(r.familyId)) ?? "missing" } : {}),
+      ...(r.orderedOnline ? { boughtOnline: { vendor: r.orderedOnline.vendor, vendorOrderRef: r.orderedOnline.vendorOrderRef, actualCostCents: r.orderedOnline.actualCostCents } } : {}),
     };
   };
   const list = ([rows, total]: [AdminRaw[], number], who: boolean): AdminList => ({ rows: rows.map((r) => toRow(r, who)), total });
-  return { substitutes: list(substitutes, false), inTransit: list(inTransit, false), toSend: list(toSend, true), delivered: list(delivered, true), limit: ADMIN_LIMIT };
+  const buyList: AdminList = { rows: toBuyOnline[0].map((r) => ({ ...toRow(r, true), toBuy: toBuy(r) })), total: toBuyOnline[1] };
+  return { toBuyOnline: buyList, substitutes: list(substitutes, false), inTransit: list(inTransit, false), toSend: list(toSend, true), delivered: list(delivered, true), limit: ADMIN_LIMIT };
+}
+
+/** Admin-only buying facts of house-store items (one query). Never sent to a family page. */
+async function onlineListings(ids: unknown[]): Promise<Map<string, { retailer?: string; productUrl?: string }>> {
+  const unique = [...new Set(ids.map(String))];
+  if (unique.length === 0) return new Map();
+  const items = await Item.find({ _id: trusted({ $in: unique }) }).select("retailer productUrl").lean<{ _id: unknown; retailer?: string; productUrl?: string }[]>();
+  return new Map(items.map((i) => [String(i._id), { retailer: i.retailer, productUrl: i.productUrl }]));
 }
 
 export type AdminStepResult = { ok: true } | { ok: false; error: "notFound" | "changed" };
@@ -509,7 +558,7 @@ async function adminStep(
   from: Record<string, unknown>,
   set: Record<string, unknown> | ((session: DbSession) => Promise<Record<string, unknown>>),
   unset: Record<string, 1>,
-  action: "wish.substitute" | "wish.receive" | "wish.deliver",
+  action: "wish.substitute" | "wish.receive" | "wish.deliver" | "wish.order_online",
   details: Record<string, unknown>,
 ): Promise<AdminStepResult> {
   await connectDb();
@@ -545,6 +594,8 @@ export function arrangeSubstitute(adminId: string, rawId: string, note: string, 
 /**
  * Spirit of Santa received the store's package. From now on the store is OWED for it (slice 5): the
  * amount is fixed here (payoutOwedCents) so a later discount change never rewrites the debt.
+ * Snap a Gift S3: a HOUSE-store gift (bought online by Spirit of Santa itself) owes nobody anything: no
+ * payoutOwedCents is ever set, so it can never reach a store payout. Its cost is the "Bought online" line instead.
  */
 export async function markReceived(adminId: string, rawId: string, now = new Date()): Promise<AdminStepResult> {
   const id = normalizeObjectId(rawId);
@@ -555,7 +606,10 @@ export async function markReceived(adminId: string, rawId: string, now = new Dat
     { status: "shipped", receivedAt: null },
     async (session) => {
       const w = await WishListItem.findById(id).select("storeId costCentipoints").session(session).lean<{ storeId: unknown; costCentipoints: number }>();
-      const owed = w ? await owedForGift(w.storeId, w.costCentipoints, session) : null;
+      // Explicit skip (owedForGift would also answer null today because the house store has no discount, but that
+      // is an accident of data: an admin setting one by mistake must still never create a debt to ourselves).
+      const house = w ? (await platformStoreIds(session)).some((h) => String(h) === String(w.storeId)) : false;
+      const owed = w && !house ? await owedForGift(w.storeId, w.costCentipoints, session) : null;
       return { receivedAt: now, receivedByUserId: adminId, ...(owed !== null ? { payoutOwedCents: owed } : {}) };
     },
     {},
@@ -577,6 +631,106 @@ export async function markSentToFamily(adminId: string, rawId: string, now = new
     await deleteAddressIfDone(adminId, id);
   }
   return r;
+}
+
+// ── Buying online (Snap a Gift S3, docs/plans/photo-gifts.md "Buying") ─────────────────────────────────────────────
+
+export type OrderOnlineResult =
+  | AdminStepResult
+  | { ok: false; error: "invalid"; field?: string }
+  /** Actual cost above price + PHOTO_GIFT_ABSORB_CENTS: not bought here (substitute flow, a later slice). */
+  | { ok: false; error: "overLimit"; maxCents: number };
+
+/**
+ * An admin bought a house-store gift online (Spirit of Santa's business account, shipped to our own address, the
+ * order carrying only `SoS-<ref>`): locked → "shipped" (= bought, on its way to the warehouse), with the vendor, its
+ * order number and what we really paid. Then it follows the normal path: markReceived (no payout) → markSentToFamily.
+ *
+ *  - `raw` is re-checked with Zod HERE too (callers are Server Actions, but the rule lives with the data).
+ *  - Only a HOUSE-store gift: a partner store ships its own gifts (markShipped); anything else → notFound.
+ *  - Price rise rule (owner default): we absorb up to PHOTO_GIFT_ABSORB_CENTS above the gift price (the Christmas
+ *    Magic already spent). Above that → "overLimit" and NOTHING changes.
+ *  - Compare-and-set inside adminStep: still locked, still the house store's, not waiting for a substitute, same cost
+ *    as when the limit was checked; else "changed" (two admins, double click). Audited ("wish.order_online": ids, enum
+ *    and cents only, never the vendor's order number).
+ */
+export async function markBoughtOnline(adminId: string, rawId: string, raw: unknown, now = new Date()): Promise<OrderOnlineResult> {
+  const id = normalizeObjectId(rawId);
+  if (!id) return notFound;
+  const parsed = orderOnlineInputSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: "invalid", field: String(parsed.error.issues[0]?.path[0] ?? "") };
+  const v = parsed.data;
+  await connectDb();
+  const house = await platformStoreIds();
+  const w = await WishListItem.findOne({ _id: id, storeId: trusted({ $in: house }) })
+    .select("status needsSubstitute costCentipoints")
+    .lean<{ status: string; needsSubstitute?: boolean; costCentipoints: number }>();
+  if (!w) return notFound;
+  // Already bought / not locked yet: say so before judging the price (the admin should reload, not re-type a cost).
+  if (w.status !== "locked" || w.needsSubstitute) return { ok: false, error: "changed" };
+  const priceCents = w.costCentipoints; // 1 centipoint = 1 retail cent (itemPriceCentsToCentipoints)
+  if (!withinAbsorbLimit(priceCents, v.actualCostCents)) return { ok: false, error: "overLimit", maxCents: maxOnlineCostCents(priceCents) };
+  return adminStep(
+    adminId,
+    id,
+    { storeId: trusted({ $in: house }), status: "locked", needsSubstitute: trusted({ $ne: true }), costCentipoints: priceCents },
+    {
+      status: "shipped",
+      shippedAt: now,
+      shippedByUserId: adminId,
+      orderedOnline: { at: now, byUserId: adminId, vendor: v.vendor, vendorOrderRef: v.vendorOrderRef, actualCostCents: v.actualCostCents },
+    },
+    {},
+    "wish.order_online",
+    { vendor: v.vendor, actualCostCents: v.actualCostCents, priceCents, absorbedCents: Math.max(0, v.actualCostCents - priceCents) },
+  );
+}
+
+export type SortLabel = {
+  id: string;
+  ref: string;
+  itemName: string;
+  kidName: string;
+  familyName: string;
+  /** A parent's surprise: the team keeps it wrapped for the child. */
+  surprise: boolean;
+  /** "bought" = on its way from the retailer; "received" = at the warehouse, waiting for the December send-out. */
+  stage: "bought" | "received";
+  /** The family deleted its account: Spirit of Santa keeps the gift. */
+  familyDeleted: boolean;
+};
+
+/**
+ * Internal warehouse sort labels (owner default: ref + family name + child's first name, plus the item) for
+ * house-store gifts that are bought or received but not yet sent ("shipped"). Oldest first, ADMIN_LIMIT at most.
+ * Admin-only: CALLERS MUST requireRole("admin"). The retailer never sees any of this (its order says only SoS-<ref>).
+ */
+export async function houseSortLabels(): Promise<{ labels: SortLabel[]; total: number; limit: number }> {
+  await connectDb();
+  const filter = { storeId: trusted({ $in: await platformStoreIds() }), status: "shipped" as const };
+  const [rows, total] = await Promise.all([
+    WishListItem.find(filter)
+      .select("itemId kidId familyId receivedAt familyDeletedAt surprise")
+      .sort({ shippedAt: 1, _id: 1 })
+      .limit(ADMIN_LIMIT)
+      .lean<{ _id: unknown; itemId: unknown; kidId: unknown; familyId: unknown; receivedAt?: Date | null; familyDeletedAt?: Date | null; surprise?: boolean }[]>(),
+    WishListItem.countDocuments(filter),
+  ]);
+  const [names, whoFor] = await Promise.all([itemNames(rows.map((r) => r.itemId)), recipients(rows)]);
+  const labels = rows.map((r): SortLabel => {
+    const w = whoFor(r);
+    return {
+      id: String(r._id),
+      ref: orderRef(String(r._id)),
+      itemName: names.get(String(r.itemId)) ?? "",
+      kidName: w.kidName ?? "",
+      familyName: w.familyName ?? "",
+      surprise: Boolean(r.surprise),
+      stage: r.receivedAt ? "received" : "bought",
+      familyDeleted: Boolean(r.familyDeletedAt),
+    };
+  });
+  return { labels, total, limit: ADMIN_LIMIT };
 }
 
 // ── Delivery addresses (slice 4b) ─────────────────────────────────────────────────────

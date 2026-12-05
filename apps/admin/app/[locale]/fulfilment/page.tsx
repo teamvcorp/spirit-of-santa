@@ -5,16 +5,22 @@
  *  3. To send: received → "Sent to family" (the parent is emailed "on its way").
  *  4. Sent to families (last 30 days), with whether the parent email went out.
  * Admins see who each received gift is for (they deliver it); stores never do.
+ * Snap a Gift S3: 0. To buy online: house-store gifts whose Christmas Magic is spent (locked). The admin buys each one
+ * on Spirit of Santa's business account, shipped to OUR address, the order carrying only SoS-<ref>, then "Mark bought"
+ * moves it to "In transit". Sort labels for those packages: /fulfilment/labels.
  */
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import { getFormatter, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { requireRole } from "@repo/auth";
-import { adminFulfilment, type AdminFulfilmentRow } from "@repo/wishlists/fulfilment";
+import { formatCents } from "@repo/lib/format";
+import { retailerName, retailerOrderNote } from "@repo/lib/photo-gifts";
+import { adminFulfilment, shippingAddress, type AdminFulfilmentRow } from "@repo/wishlists/fulfilment";
 import { Card } from "@repo/ui/card";
 import { authOptions } from "@/auth";
-import { StepButton, SubstituteForm } from "./step-forms";
+import { Link } from "@/i18n/navigation";
+import { BoughtForm, StepButton, SubstituteForm } from "./step-forms";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("Fulfilment");
@@ -24,7 +30,7 @@ export async function generateMetadata(): Promise<Metadata> {
 async function Content() {
   await connection();
   const admin = await requireRole(authOptions, "admin");
-  const [f, t, format] = await Promise.all([adminFulfilment(admin.id), getTranslations("Fulfilment"), getFormatter()]);
+  const [f, t, format, shipTo] = await Promise.all([adminFulfilment(admin.id), getTranslations("Fulfilment"), getFormatter(), shippingAddress()]);
   const day = (d: Date | null) => (d ? format.dateTime(new Date(d), { month: "short", day: "numeric" }) : "");
   const head = (r: AdminFulfilmentRow) => (
     <p>
@@ -39,9 +45,77 @@ async function Content() {
   );
   const who = (r: AdminFulfilmentRow) => <p className="text-sm">{t("forWhom", { kid: r.kidName ?? "", family: r.familyName ?? "", email: r.parentEmail ?? "" })}</p>;
   const empty = <p className="text-muted">{t("none")}</p>;
+  /** Bought online (house store): vendor + its order number + what we paid, to match the retailer's package. */
+  const bought = (r: AdminFulfilmentRow) =>
+    r.boughtOnline ? (
+      <p className="text-sm" data-testid="bought-online">
+        {t("boughtFrom", { vendor: retailerName(r.boughtOnline.vendor) || r.boughtOnline.vendor, orderRef: r.boughtOnline.vendorOrderRef, cost: formatCents(r.boughtOnline.actualCostCents) })}
+      </p>
+    ) : null;
   const capped = (total: number) => (total > f.limit ? <p className="mb-3 text-sm font-semibold">{t("capped", { shown: f.limit, total })}</p> : null);
   return (
     <div className="flex flex-col gap-6">
+      <Card data-testid="to-buy-online">
+        <div className="mb-1 flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-lg font-semibold">{t("buyTitle", { count: f.toBuyOnline.total })}</h2>
+          <Link href="/fulfilment/labels" className="text-sm underline underline-offset-4">
+            {t("labelsLink")}
+          </Link>
+        </div>
+        <p className="mb-2 text-sm text-muted">{t("buyIntro")}</p>
+        {/* Owner rule: the retailer sees only SoS-<ref> (and our address), never who the gift is for. */}
+        <p className="mb-2 text-sm font-semibold" data-testid="buy-rule">{t("buyRule")}</p>
+        {shipTo ? (
+          <p className="mb-3 whitespace-pre-line text-sm">{t("shipTo", { address: shipTo })}</p>
+        ) : (
+          <p className="mb-3 text-sm font-semibold">{t("shipToMissing")}</p>
+        )}
+        {capped(f.toBuyOnline.total)}
+        {f.toBuyOnline.rows.length === 0
+          ? empty
+          : (
+            <ul className="flex flex-col divide-y divide-foreground/10">
+              {f.toBuyOnline.rows.map((r) => (
+                <li key={r.id} className="flex flex-col gap-2 py-3" data-ref={r.ref}>
+                  <p>
+                    <span className="font-semibold">{r.itemName}</span> · <span className="font-mono">{r.ref}</span>
+                    {r.surprise && (
+                      <span className="ml-2 rounded bg-accent px-2 py-0.5 text-xs font-semibold text-on-accent" data-testid="surprise-badge">
+                        {t("surprise")}
+                      </span>
+                    )}
+                  </p>
+                  {r.familyDeletedAt ? (
+                    <p className="text-sm font-semibold" data-testid="family-deleted">{t("familyDeleted")}</p>
+                  ) : (
+                    <p className="text-sm" data-testid="for-whom">{t("forKid", { kid: r.kidName ?? "", family: r.familyName ?? "" })}</p>
+                  )}
+                  <p className="text-sm">
+                    {t("orderNote")} <span className="font-mono font-semibold" data-testid="order-note">{retailerOrderNote(r.ref)}</span>
+                  </p>
+                  {r.toBuy && (
+                    <>
+                      <p className="text-sm" data-testid="price">
+                        {t("priceLine", { price: formatCents(r.toBuy.priceCents), max: formatCents(r.toBuy.maxCostCents) })} · {t("lockedOn", { date: day(r.toBuy.lockedAt) })}
+                      </p>
+                      {r.toBuy.productUrl ? (
+                        // Admin-only link, re-checked on the server (https + allowlisted retailer host). noreferrer: the
+                        // retailer never learns which admin page sent the visit.
+                        <a href={r.toBuy.productUrl} target="_blank" rel="noopener noreferrer" className="self-start text-sm underline underline-offset-4" data-testid="product-link">
+                          {t("productLink", { retailer: retailerName(r.toBuy.retailer) || t("theRetailer") })}
+                        </a>
+                      ) : (
+                        <p className="text-sm font-semibold" data-testid="no-product-link">{t("noProductLink")}</p>
+                      )}
+                      <BoughtForm wishId={r.id} refCode={r.ref} retailer={r.toBuy.retailer} />
+                    </>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+      </Card>
+
       <Card data-testid="substitutes">
         <h2 className="mb-1 text-lg font-semibold">{t("subTitle", { count: f.substitutes.total })}</h2>
         <p className="mb-3 text-sm text-muted">{t("subIntro")}</p>
@@ -77,6 +151,7 @@ async function Content() {
                     {t("shippedOn", { date: day(r.shippedAt) })}
                     {r.trackingNote ? ` · ${r.trackingNote}` : ""}
                   </p>
+                  {bought(r)}
                   <StepButton wishId={r.id} kind="received" />
                 </li>
               ))}
@@ -116,6 +191,7 @@ async function Content() {
                     <p className="text-sm font-semibold" data-testid="address-missing">{t(r.address === "unreadable" ? "addressUnreadable" : "addressMissing")}</p>
                   )}
                   <p className="text-sm text-muted">{t("receivedOn", { date: day(r.receivedAt) })}</p>
+                  {bought(r)}
                   <StepButton wishId={r.id} kind="sent" />
                   </>
                   )}

@@ -189,12 +189,18 @@ export type SeasonMoney = {
   givenBack: number;
   /** Gifts Spirit of Santa received from stores this season. */
   gifts: { count: number; retailCents: number; wholesaleOwedCents: number; wholesalePaidCents: number; withoutAmount: number };
+  /**
+   * Snap a Gift S3: house-store gifts Spirit of Santa BOUGHT ONLINE itself (WishListItem.orderedOnline), counted once
+   * bought (not when received: the money left the business card on order day). costCents = what we really paid;
+   * retailCents = the gifts' prices (the Christmas Magic spent on them). Never part of any store payout.
+   */
+  boughtOnline: { count: number; costCents: number; retailCents: number };
   /** Wholesale margin on received gifts = retail − wholesale. */
   wholesaleMarginCents: number;
   /** Breakage: points that were never spent, and their money value at $1.50/point. */
   breakage: { resetCentipoints: number; forfeitCentipoints: number; valueCents: number };
   /**
-   * Net so far = collected − given back − all wholesale for received gifts (paid or still owed).
+   * Net so far = collected − given back − all wholesale for received gifts (paid or still owed) − bought online.
    * Gifts whose store has no discount yet (withoutAmount) are left OUT of the wholesale figures and
    * of the margin (retail counted only for priced gifts), never counted as $0: the page warns.
    */
@@ -206,9 +212,9 @@ export async function seasonMoney(seasonYear: number): Promise<SeasonMoney> {
   await connectDb();
   await fillMissingAmounts();
   // Store gifts = PARTNER stores' gifts: the house store's (bought online by Spirit of Santa, no wholesale) are left
-  // out of these figures, so they never show as "without amount". S3 adds their own online-purchase cost line.
+  // out of these figures, so they never show as "without amount". S3: their real cost is the separate boughtOnline line.
   const notHouse = await partnerStoreIdFilter();
-  const [pay, gifts, ledger] = await Promise.all([
+  const [pay, gifts, ledger, online] = await Promise.all([
     Payment.aggregate<{ _id: string; cents: number; refunded: number; lost: number }>([
       { $match: { seasonYear, status: "succeeded" } },
       {
@@ -238,6 +244,11 @@ export async function seasonMoney(seasonYear: number): Promise<SeasonMoney> {
       { $match: { seasonYear, type: { $in: ["season_reset", "forfeit"] } } },
       { $group: { _id: "$type", centipoints: { $sum: "$amountCentipoints" } } },
     ]),
+    // Only markBoughtOnline sets orderedOnline, and only on house-store gifts (aggregate: no sanitizeFilter, raw operators).
+    WishListItem.aggregate<{ count: number; cost: number; retail: number }>([
+      { $match: { seasonYear, "orderedOnline.at": { $ne: null } } },
+      { $group: { _id: null, count: { $sum: 1 }, cost: { $sum: "$orderedOnline.actualCostCents" }, retail: { $sum: "$costCentipoints" } } },
+    ]),
   ]);
   const collected = Object.fromEntries(pay.map((p) => [p._id, p.cents]));
   const collectedTotal = pay.reduce((s, p) => s + p.cents, 0);
@@ -245,14 +256,16 @@ export async function seasonMoney(seasonYear: number): Promise<SeasonMoney> {
   const g = gifts[0] ?? { count: 0, retail: 0, owed: 0, paid: 0, withoutAmount: 0 };
   const reset = ledger.find((l) => l._id === "season_reset")?.centipoints ?? 0;
   const forfeit = ledger.find((l) => l._id === "forfeit")?.centipoints ?? 0;
+  const o = online[0] ?? { count: 0, cost: 0, retail: 0 };
   return {
     seasonYear,
     collected,
     collectedTotal,
     givenBack,
     gifts: { count: g.count, retailCents: g.retail, wholesaleOwedCents: g.owed - g.paid, wholesalePaidCents: g.paid, withoutAmount: g.withoutAmount },
+    boughtOnline: { count: o.count, costCents: o.cost, retailCents: o.retail },
     wholesaleMarginCents: g.retail - g.owed,
     breakage: { resetCentipoints: reset, forfeitCentipoints: forfeit, valueCents: centipointsToCents(reset + forfeit) },
-    netCents: collectedTotal - givenBack - g.owed,
+    netCents: collectedTotal - givenBack - g.owed - o.cost,
   };
 }

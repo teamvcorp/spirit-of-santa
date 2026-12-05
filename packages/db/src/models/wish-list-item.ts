@@ -16,7 +16,8 @@
 // Default import: mongoose is CommonJS, so named runtime imports fail under plain Node ESM.
 import mongoose, { type InferSchemaType, type Model } from "mongoose";
 const { Schema, model, models } = mongoose;
-import { centipointsField, objectId, seasonYearField } from "./_shared.ts";
+import { centipointsField, centsField, objectId, seasonYearField } from "./_shared.ts";
+import { RETAILER_IDS, VENDOR_ORDER_REF_RE } from "@repo/lib/photo-gifts";
 
 export const WISH_LIST_STATUSES = [
   "active",
@@ -85,8 +86,27 @@ const wishListItemSchema = new Schema(
     substituteArrangedAt: Date,
     substituteNote: { type: String, trim: true, maxlength: 300 },
 
-    shippedAt: Date, // store → Spirit of Santa
+    shippedAt: Date, // store → Spirit of Santa (house-store gift: the day an admin bought it online)
     shippedByUserId: objectId("User", false),
+    /**
+     * Snap a Gift S3: a HOUSE-store gift Spirit of Santa bought itself from an allowlisted retailer ("Mark bought" on
+     * /fulfilment → status "shipped" = bought, on its way to our warehouse). Admin-only. The retailer saw only
+     * `SoS-<ref>`. actualCostCents feeds the season money "Bought online" line, NEVER a store payout.
+     * Unset on every partner-store gift.
+     */
+    orderedOnline: {
+      type: new Schema(
+        {
+          at: { type: Date, required: true },
+          byUserId: objectId("User"),
+          vendor: { type: String, enum: RETAILER_IDS, required: true },
+          vendorOrderRef: { type: String, required: true, trim: true, maxlength: 40, match: VENDOR_ORDER_REF_RE },
+          actualCostCents: { ...centsField(), min: 1 },
+        },
+        { _id: false },
+      ),
+      default: undefined,
+    },
     /** Carrier + tracking number as typed by the store (optional). */
     trackingNote: { type: String, trim: true, maxlength: 100 },
     receivedAt: Date, // Spirit of Santa has it

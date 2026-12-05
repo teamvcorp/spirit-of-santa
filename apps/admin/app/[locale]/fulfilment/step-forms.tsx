@@ -1,10 +1,14 @@
 "use client";
 import { useActionState } from "react";
 import { useTranslations } from "next-intl";
+import { formatCents } from "@repo/lib/format";
+import { PHOTO_GIFT_RETAILERS } from "@repo/lib/photo-gifts";
 import { Alert } from "@repo/ui/alert";
 import { Button } from "@repo/ui/button";
+import { SelectField } from "@repo/ui/select-field";
+import { TextField } from "@repo/ui/text-field";
 import { useHydrated } from "@repo/ui/use-hydrated";
-import { receivedAction, sentAction, substituteAction, type StepState } from "./actions";
+import { boughtOnlineAction, receivedAction, sentAction, substituteAction, type BoughtState, type StepState } from "./actions";
 
 const IDLE: StepState = { status: "idle" };
 
@@ -47,6 +51,43 @@ export function StepButton({ wishId, kind }: { wishId: string; kind: "received" 
       <input type="hidden" name="wishId" value={wishId} />
       <Button type="submit" pending={pending} disabled={!hydrated} className="self-start">
         {t(kind === "received" ? "markReceived" : kind === "kept" ? "markKept" : "markSent")}
+      </Button>
+    </form>
+  );
+}
+
+const BOUGHT_IDLE: BoughtState = { status: "idle" };
+
+/**
+ * Snap a Gift S3 "Mark bought": where we bought it, the retailer's order number and what we really paid. The server
+ * re-checks everything (Zod, house store only, absorb limit). `key={nonce}` remounts the fields after each answer,
+ * so the echoed values come back as defaults (React 19 resets a form after its action).
+ */
+export function BoughtForm({ wishId, refCode, retailer }: { wishId: string; refCode: string; retailer: string }) {
+  const t = useTranslations("Fulfilment");
+  const [state, action, pending] = useActionState(boughtOnlineAction, BOUGHT_IDLE);
+  const hydrated = useHydrated();
+  const v = state.values;
+  const fieldError = (f: "vendor" | "vendorOrderRef" | "actualCost") => (state.error === f ? t(`errors.${f}`) : undefined);
+  return (
+    <form key={state.nonce ?? "first"} action={action} className="flex flex-col gap-3" aria-label={t("boughtFor", { ref: refCode })}>
+      {state.error === "overLimit" && state.maxCents !== undefined && <Alert tone="error">{t("errors.overLimit", { max: formatCents(state.maxCents) })}</Alert>}
+      {(state.error === "notFound" || state.error === "changed") && <Alert tone="error">{t(`errors.${state.error}`)}</Alert>}
+      <input type="hidden" name="wishId" value={wishId} />
+      <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)]">
+        <SelectField label={t("vendor")} name="vendor" required defaultValue={v?.vendor ?? retailer} error={fieldError("vendor")}>
+          <option value="">{t("vendorChoose")}</option>
+          {PHOTO_GIFT_RETAILERS.map((r) => (
+            <option key={r.id} value={r.id}>
+              {r.name}
+            </option>
+          ))}
+        </SelectField>
+        <TextField label={t("vendorOrderRef")} name="vendorOrderRef" required maxLength={40} pattern="[A-Za-z0-9\-]{1,40}" autoComplete="off" defaultValue={v?.vendorOrderRef ?? ""} hint={t("vendorOrderRefHint")} error={fieldError("vendorOrderRef")} />
+        <TextField label={t("actualCost")} name="actualCost" required inputMode="decimal" autoComplete="off" defaultValue={v?.actualCost ?? ""} hint={t("actualCostHint")} error={fieldError("actualCost")} />
+      </div>
+      <Button type="submit" pending={pending} disabled={!hydrated} className="self-start">
+        {t("markBought")}
       </Button>
     </form>
   );

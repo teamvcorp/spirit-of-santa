@@ -13,6 +13,7 @@ import {
   objectId,
   seasonYearField,
 } from "./_shared.ts";
+import { isRetailerId, isRetailerProductUrl, PRODUCT_URL_MAX, RETAILER_IDS } from "@repo/lib/photo-gifts";
 
 /**
  * draft    = created by a rep, waiting for the owner to set a price (not shown to families).
@@ -78,6 +79,25 @@ const itemSchema = new Schema(
     privateForKidId: objectId("Kid", false),
     photoRequestId: objectId("PhotoGiftRequest", false),
     nameEs: { type: String, trim: true, maxlength: 120 },
+    /**
+     * S3 (buying online): where Spirit of Santa buys a HOUSE-store item. Admin-only (shown on /fulfilment "To buy
+     * online", never to families). `retailer` = one of the owner's allowlisted first-party retailers; `productUrl` must be
+     * https on THAT retailer's own host (@repo/lib/photo-gifts productUrlRetailer), so a stored link can never point
+     * to a look-alike site or run script when an admin clicks it. The page re-checks before rendering (hand-made data).
+     */
+    retailer: { type: String, enum: RETAILER_IDS },
+    productUrl: {
+      type: String,
+      trim: true,
+      maxlength: PRODUCT_URL_MAX,
+      validate: {
+        validator(this: { retailer?: string }, v: string | null | undefined) {
+          if (v == null || v === "") return true;
+          return isRetailerProductUrl(v, isRetailerId(this.retailer) ? this.retailer : undefined);
+        },
+        message: "productUrl must be an https link on the retailer's own site",
+      },
+    },
     status: {
       type: String,
       enum: ITEM_STATUSES,

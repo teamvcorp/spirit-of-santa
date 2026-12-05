@@ -1072,7 +1072,7 @@ bottom of the spec. Charity on receipts = The Von Der Becke Academy Corp (EIN 46
 - Next: slice 3b = admin offline
   gift with "donor signed the acknowledgment" tick: ensureDonationReceipt refuses gifts without donorAck).
 
-## Snap a Gift (plan docs/plans/photo-gifts.md, owner 2026-12-05; Anthropic notes docs/vendor/anthropic.md)
+## Snap a Gift (plan docs/plans/photo-gifts.md, owner 2026-12-05; Anthropic notes docs/vendor/anthropic.md; LAUNCH: docs/plans/snap-launch-checklist.md)
 - **S1 house store + leak filters (DONE, branch snap-a-gift):**
   - `Store.kind` "partner" (default) | "platform" (@repo/lib/store STORE_KINDS, isPlatformStore, HOUSE_STORE_NAME/SLUG).
     `kind` is immutable; unique PARTIAL index `kind_1` {kind:"platform"} = at most one house store. Old stores have NO
@@ -1530,6 +1530,66 @@ bottom of the spec. Charity on receipts = The Von Der Becke Academy Corp (EIN 46
       browser-snap-favorites, browser-snap, browser-snap-admin, browser-snap-buying, browser-house-store, page audit.
   - Not built / follow-ups: CSV export of Most wished; the gift page's "already on the list" pre-check is by item id
     (engine refuses by product: the press shows the reason); a deleted public item's Blob picture is left (S7 clean-up).
+- **S7 compliance + launch readiness (DONE, branch snap-a-gift; launch list docs/plans/snap-launch-checklist.md):**
+  - Legal copy EN+ES (ALL PENDING LAWYER REVIEW, marked in code comments + docs/legal/lawyer-packet.md §5c): /privacy
+    section `snap` (Privacy.sections.snap: off until the parent turns it on per child + how to turn it off; cleaned picture
+    sent ONCE to Anthropic as service provider, NEVER stored, team never sees it; what is kept; retention
+    {days}=PHOTO_GIFT_RETENTION_DAYS; Kids' favorites totals from {min}=PHOTO_GIFT_FAVORITE_MIN_COUNT; no AI text to the
+    child) and /terms section `snap` (owner disclosure, banned categories, recall checks, SoS buys + holds + ships in
+    December, team-set price, {holdDays}=PHOTO_GIFT_CREDIT_HOLD_DAYS money rule, parent max, equal-value substitute with
+    the parent's OK else Magic restored, no cash refunds). Pages pass the constants as ICU values (never hard-coded).
+  - Versions: PRIVACY_VERSION + TERMS_VERSION + PARENT_CONSENT_VERSION → "2026-12-05" (history comments in
+    @repo/lib/family). The repo has NO forced re-accept for privacy/terms/parent consent (lawyer-packet §1.4 still open),
+    so the bump only records the new wording for new families. The ENFORCED re-consent is the snap opt-in:
+    PHOTO_GIFTS_CONSENT_VERSION → "snap-2026-12-05b" (parent notice `Snap.parent.consent` now says what is kept, for how
+    long ({days}) and Kids' favorites; + link `snap-privacy-link` → /privacy#snap): every S4 opt-in shows "paused, please
+    confirm the new notice" until the parent confirms.
+  - Data rights: `familyDataExport` KidExport gains `snapAGift {switchedOnAt, noticeVersion, highestPriceCents,
+    requests[{sentAt, status, product, brand, category, ageRange, modelNumbers, photoOfAScreen, confidence, aiModel,
+    giftName(+Es), retailer, priceCents, exactMatch, reason, closedAt, deleteOn}]}` (scoped by familyId AND kidIds; the
+    admin-only buying link is NOT exported) and wishList rows `snapAGift` + `boughtOnlineAt`. /parent/our-data shows a
+    per-child "Snap a Gift" block (`snap-data`; only when ever used) with OurData.snap* copy EN/ES.
+    Erase (`eraseKidInSession`): never-used private items (any status, not on a remaining wish row) are now DELETED (S5
+    archived them) and their picture refs collected; `eraseKidAndPictures` deletes those Blob files AFTER the commit via
+    `deletePicturesNoItemUses` (kept when another item, e.g. the public favorite, still shows the file). Audit kid.delete
+    `privateItemsDeleted`. eraseKid(..., now, deps) / eraseFamily(..., {mode, deleteImage}) take an injectable
+    `deleteImage` (tests only). Public favorites never carry a child/request id (verified by E2E).
+  - Clean-up `@repo/families/photo-gift-cleanup` (NEW): `purgePhotoGiftData(now, {limit = PHOTO_GIFT_PURGE_PER_RUN 200,
+    kidIds?, deleteImage?})`: (a) ADDED requests whose wish row is delivered / removed / unfunded / gone ($lookup, so
+    waiting ones are never rescanned) get purgeAt = deliveredAt (or now) + 30 d; (b) closed requests without purgeAt get
+    one from closedAt; (c) rows past purgeAt deleted (backup for the TTL index `purgeAt_1`, which exists); (d) ARCHIVED
+    private items with a picture and no wish row: Blob file deleted FIRST (unless another item uses it → only un-linked),
+    then `$unset photo` with compare-and-set; a failed delete keeps the link for tomorrow. Every step audited
+    `photo_gift.purge` (system, ids + step only; admin label EN/ES). `deletePicturesNoItemUses(refs, deps)` (isOwnedImagePath
+    guard). Money cron step 5b after the address purge (`snapPurge` in the result; picture failures → photoFailed = loud).
+    Family app now needs BLOB_READ_WRITE_TOKEN (same Blob store as admin): .env.example + checklist.
+  - Offline eval: `scripts/eval/snap-eval.ts` + docs/plans/snap-eval.md. Default = self-test with the fake client (no
+    network; deliberate miss proves the table); `--live` only with ANTHROPIC_API_KEY and never in CI: photos from the
+    git-ignored `eval/snap-photos/` + manifest.json (Zod), the app's exact path (browser-style shrink → processVisionPhoto →
+    identifyProduct with the PINNED real client via `visionClient({ ANTHROPIC_API_KEY })`), confusion table, UNSAFE
+    accepted count (exit 1 if > 0), max_tokens check (counting client wrapper: stop reasons + peak output tokens). Not
+    in any test script. NOT run live.
+  - Launch checklist docs/plans/snap-launch-checklist.md (linked from docs/checklists/launch-checklist.md and
+    PRODUCTION-SETUP §8): Vercel env per project, Anthropic Console (spend limit, web search, ZDR/DPA), prod
+    db:sync-indexes then db:seed-house-store, lawyer, Spanish review, Amazon Business, eval + live test + max_tokens,
+    kill switch LAST, and the OPEN product question (oldest-first funding leaves spare backed Magic ~0: keep / photo gift
+    priority / parent top-up).
+  - Security review of 76f82a5^..HEAD: every admin action/page requireRole admin; family snap actions requireParent (+ PIN
+    for parent ones) + Zod + ownership in the service; no unwrapped query operators outside aggregations; logs carry
+    error class/status/counts only; fake vision only when NODE_ENV != production AND not Vercel AND SOS_FAKE_VISION=1;
+    SSRF fence (exact-host allowlist, manual redirects re-checked, byte cap, timeout); Anthropic gets only the re-encoded
+    JPEG / product words / an allowlisted product link; admin queue shows age not names. Real gaps found and fixed (all
+    in S7 scope): export lacked photo requests + the opt-in record; erase left private items pointing at the erased
+    child + their picture files; added requests (admin buying link) were never purged; archived items' picture files
+    were never deleted; family project had no Blob token for deletes.
+  - E2E `scripts/e2e/browser-snap-privacy.ts <familyUrl>` (family :3010; season NOT opened: nothing needs it; switch on in
+    the dev DB, restored; fixture items in a made-up store id; injected Blob deleter): 51/51 (legal sections EN+ES +
+    versions, export fields + JSON download + page EN/ES, parent notice wording + link + stale S4 opt-in, TTL index
+    present, limit 0, every purge rule + audits + failed delete retried + idempotent + 31 days later, erase deletes
+    requests + private items + unused file, keeps shared file + locked gift's item, public favorite has no child link).
+    Regressions: browser-snap 61/61, browser-family-our-data 12/12, browser-family-erase 31 PASS + 1 env FAIL (needs the
+    family dev server's console log for the email check; its private-item check now expects DELETED); turbo
+    lint/check-types/test 47/47. Page audit + builds NOT run (the main session runs builds; dev caches).
 
 ## Open items / TODO
 

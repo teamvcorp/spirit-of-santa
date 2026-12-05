@@ -8,9 +8,10 @@ Dates below are the defaults; an admin can move the freeze date (Nov 1 – Dec 3
 (Dec 26 – 31), and the site always shows the current dates.
 
 Current text versions (shown at the top of each page; bump after any change you request):
-- Privacy policy: `2026-11-07c` (spiritofsanta.com/privacy)
-- Parental consent + children's privacy notice: `2026-11-07c` (accepted at sign-up)
-- Terms of service: `2026-11-07b` (spiritofsanta.com/terms)
+- Privacy policy: `2026-12-05` (spiritofsanta.com/privacy; + "Snap a Gift" section, PENDING your review, see 5c)
+- Parental consent + children's privacy notice: `2026-12-05` (accepted at sign-up; the notice now includes "Snap a Gift")
+- Terms of service: `2026-12-05` (spiritofsanta.com/terms; + "Snap a Gift" section, PENDING your review)
+- Snap a Gift per-child opt-in notice (parent area, behind the PIN): `snap-2026-12-05b` (PENDING your review)
 - Store discount and guarantee agreement: `2026-11-07` (accepted by stores at sign-up)
 - Text-message consent: `sms-2026-11-06b` (registered with the carriers)
 
@@ -96,6 +97,29 @@ Questions:
    December, retailer terms for buying on others' behalf.
 5. Storing retailers' product pictures (copyright); we also keep the product link.
 6. "Kids' favorites": approved items shown to all children with totals only ("wished by 12 kids", never fewer than 5).
+
+**Draft wording written 2026-12-05 (S7), all PENDING YOUR REVIEW** (EN + ES; source `apps/family/messages/*.json`):
+- Privacy policy section "Snap a Gift" (`Privacy.sections.snap`): off until a parent turns it on per child (PIN) and how
+  to turn it off; the picture is cleaned (location removed), sent ONCE to Anthropic as our service provider for a
+  safety + product check, NEVER stored by us and never seen by our team; Anthropic may keep a request briefly for
+  safety/abuse checks and does not train on it; person / personal writing → refused and dropped; what we keep (only the
+  checked product words, status, what our team found); retention (closed requests deleted 30 days after closing, a
+  request that became a gift 30 days after the gift is sent; deleting a child deletes them at once; listed in the
+  parent's data download); Kids' favorites totals only (5+); the child never sees AI text.
+- Terms section "Snap a Gift" (`Terms.sections.snap`): the owner's disclosure ("Not every present can be made with
+  Christmas Magic. If Spirit of Santa can't get it, it won't show up on the wish list."), banned categories, recall
+  checks, Spirit of Santa buys from a listed retailer, holds the goods at its own address and ships in December, team-set
+  price (AI never prices), only from 7-day-old, non-refunded, non-disputed money and within the parent's optional max,
+  equal-value substitute only with the parent's OK else Christmas Magic restored, no cash refunds.
+- Parent opt-in notice (`Snap.parent.consent`, version `snap-2026-12-05b`): bumping it switches every earlier opt-in to
+  "paused, please confirm the new notice" (enforced in code), so your changes take effect only after each parent agrees.
+- The child's snap page keeps the disclosure + "We never keep your picture..." line (`Snap.disclosure`, `Snap.privacy`).
+- We bumped PARENT_CONSENT_VERSION (the notice changed) but there is still NO forced re-consent for it (item 1.4); the
+  feature itself is gated by the per-child opt-in above. *Is that enough, or must existing families re-agree first?*
+- Data rights: the parent's data page/download now lists every photo request (product words, status, dates, reason,
+  deletion date) and the opt-in record; deleting a child deletes the requests, the child's unused private gift items and
+  their stored seller pictures. Public "Kids' favorites" never carry any child's id, so nothing links back.
+- Retention is enforced by a database TTL index plus a daily clean-up job (audited, no product words in the audit).
 
 ## 6. Store agreement
 

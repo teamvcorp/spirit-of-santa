@@ -131,6 +131,9 @@ to the allowlisted retailer domains.
   - E2E: other kids can add one under the same money rules; no identity leaks.
 - **S7 Compliance:** privacy/terms/notice (EN+ES), consent version bump, erase/export, offline eval set, launch checklist,
   security review.
+  DONE 2026-12-05 (CODEMAP "Snap a Gift" S7): eval = docs/plans/snap-eval.md, owner launch list =
+  docs/plans/snap-launch-checklist.md. Clean-up rule as built: closed requests 30 days after closing; added requests
+  30 days after the gift is sent (or leaves the list); erase deletes requests + never-used private items + their pictures.
 
 ## Dependencies (owner rule 2026-12-05: keep it contained)
 - The ONLY new outside dependency is Anthropic's official SDK `@anthropic-ai/sdk`, pinned to an exact version.

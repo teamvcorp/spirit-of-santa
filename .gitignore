@@ -36,3 +36,6 @@ yarn-error.log*
 
 # Signed tax forms and similar paperwork: keep on this PC only, never in git
 outreach/retailers/forms/
+
+# Snap a Gift offline eval (S7): the owner's own test photos + manifest stay on this PC only, never in git
+eval/snap-photos/

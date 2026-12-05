@@ -14,6 +14,8 @@
  *  - Finished history rows (removed / unfunded): deleted.
  *  - Deeds (may hold free text), votes, the child: deleted. Live "pay later" text links for the deeds are
  *    switched off at Stripe first (the visitor's own consent record stays: it's theirs, 13-month rule).
+ *  - Snap a Gift (S4-S7): the child's photo requests (AI product words, listing) and private gift items no remaining
+ *    gift uses: deleted; then (after the commit) their seller-picture files that no other item shows.
  *  - Ledger (append-only) and Payment rows: kept; their kidId/familyId now point at nothing (anonymised).
  *  - Family (name, alias, address, PIN, consent record) and the parent's User + their email tokens: deleted.
  *  - AuditLog: kept (ids only, never names); one "kid.delete" / "family.delete" row records the deletion.
@@ -35,6 +37,7 @@ import { FAMILY_NOTICE_RETRY_DAYS } from "@repo/wishlists/fulfilment";
 import { familyAppOrigin } from "@repo/stores/urls";
 import { releaseGiftInSession, type ReleasableGift } from "@repo/wishlists/engine";
 import { ownFamilyId, type Parent } from "@repo/auth/family-owner";
+import { deletePicturesNoItemUses, type CleanupDeps, type PictureRef } from "./photo-gift-cleanup.ts";
 
 export type EraseKidResult = { ok: true } | { ok: false; error: "notFound" };
 
@@ -55,7 +58,7 @@ async function closeKidPayLater(kidId: string): Promise<void> {
  * Erase ONE child inside the caller's transaction. Idempotent per child (the forfeit has a unique key), and
  * every step is compare-and-set, so a concurrent change (a tip landing) aborts and the transaction retries.
  */
-async function eraseKidInSession(kidId: string, familyId: string, actorUserId: string, session: DbSession, now: Date): Promise<boolean> {
+async function eraseKidInSession(kidId: string, familyId: string, actorUserId: string, session: DbSession, now: Date, pictures: PictureRef[]): Promise<boolean> {
   await takeLock(deedLock(kidId), session);
   const kid = await Kid.findOne({ _id: kidId, familyId }).select("_id").session(session).lean();
   if (!kid) return false;
@@ -115,18 +118,43 @@ async function eraseKidInSession(kidId: string, familyId: string, actorUserId: s
   // Snap a Gift requests (S4): AI descriptions of the child's photos. Nothing a store or the ledger needs (an ADDED
   // request's gift row above is what stays).
   await PhotoGiftRequest.deleteMany({ kidId }, { session });
-  // S5 review (plan §11): the child's PRIVATE house-store items that no remaining gift row uses (approved but never
-  // added, or released just above) are archived, so no live listing points at an erased child. Items of locked or
-  // later gifts STAY active: fulfilment still needs them to buy and ship the gift.
+  // S5 review (plan §11) + S7: the child's PRIVATE house-store items that no remaining gift row uses (approved but
+  // never added, re-priced, opted out, or released just above) are DELETED, so nothing points at an erased child any
+  // more (S5 only archived them). Their seller-picture files are deleted by the caller AFTER this transaction commits
+  // (a network call; files another item still shows, e.g. the public Kids' favorite, stay). Items of locked or later
+  // gifts STAY active: fulfilment still needs them to buy and ship the gift. Public favorites never carry a child id.
   const keptItemIds = (await WishListItem.distinct("itemId", { kidId }).session(session)).map(String);
-  await Item.updateMany({ privateForKidId: kidId, status: "active", _id: trusted({ $nin: keptItemIds }) }, { $set: { status: "archived" } }, { session });
+  const unused = await Item.find({ privateForKidId: kidId, _id: trusted({ $nin: keptItemIds }) })
+    .select("storeId photo.pathname")
+    .session(session)
+    .lean<{ _id: unknown; storeId: unknown; photo?: { pathname?: string } | null }[]>();
+  if (unused.length) await Item.deleteMany({ _id: trusted({ $in: unused.map((i) => String(i._id)) }), privateForKidId: kidId }, { session });
+  for (const i of unused) if (i.photo?.pathname) pictures.push({ pathname: i.photo.pathname, storeId: String(i.storeId) });
   await Kid.deleteOne({ _id: kidId, familyId }, { session });
-  await AuditLog.create([{ actorUserId, action: "kid.delete", targetType: "kid", targetId: kidId, details: { forfeitedCentipoints: magic, giftsReleased: open.length, ...(escrowLeftCentipoints > 0 ? { escrowLeftCentipoints } : {}), ...(shortfallCentipoints > 0 ? { shortfallCentipoints } : {}) } }], { session });
+  await AuditLog.create([{ actorUserId, action: "kid.delete", targetType: "kid", targetId: kidId, details: { forfeitedCentipoints: magic, giftsReleased: open.length, ...(unused.length ? { privateItemsDeleted: unused.length } : {}), ...(escrowLeftCentipoints > 0 ? { escrowLeftCentipoints } : {}), ...(shortfallCentipoints > 0 ? { shortfallCentipoints } : {}) } }], { session });
   return true;
 }
 
-/** Parent deletes ONE child (PIN-gated by the caller). Replaces the old deleteKid (which lost store payouts). */
-export async function eraseKid(parent: Parent, rawKidId: string, now = new Date()): Promise<EraseKidResult> {
+/**
+ * One child's erase transaction, then (only once it COMMITTED) the seller-picture files of the private items it
+ * deleted. A retried transaction starts with an empty list, so only the committed attempt's files are deleted.
+ * A failed file delete never fails the erase (the child's data is gone; the file is a retailer's product picture).
+ */
+async function eraseKidAndPictures(kidId: string, familyId: string, actorUserId: string, now: Date, deps: CleanupDeps): Promise<boolean> {
+  let pictures: PictureRef[] = [];
+  const done = await withTransaction((session) => {
+    pictures = [];
+    return eraseKidInSession(kidId, familyId, actorUserId, session, now, pictures);
+  });
+  if (done && pictures.length) await deletePicturesNoItemUses(pictures, deps).catch((e: unknown) => console.error("[families] erase: picture clean-up failed:", e instanceof Error ? e.name : "unknown"));
+  return done;
+}
+
+/**
+ * Parent deletes ONE child (PIN-gated by the caller). Replaces the old deleteKid (which lost store payouts).
+ * `deps.deleteImage` (tests / E2E only): a stand-in for the Blob delete of unused seller pictures (S7).
+ */
+export async function eraseKid(parent: Parent, rawKidId: string, now = new Date(), deps: CleanupDeps = {}): Promise<EraseKidResult> {
   const kidId = normalizeObjectId(rawKidId);
   const fid = await ownFamilyId(parent);
   if (!kidId || !fid) return { ok: false, error: "notFound" };
@@ -134,7 +162,7 @@ export async function eraseKid(parent: Parent, rawKidId: string, now = new Date(
   if (!(await Kid.exists({ _id: kidId, familyId: fid }))) return { ok: false, error: "notFound" };
   await closeKidPayLater(kidId);
   await ensureLock(deedLock(kidId));
-  const done = await withTransaction((session) => eraseKidInSession(kidId, fid, parent.id, session, now));
+  const done = await eraseKidAndPictures(kidId, fid, parent.id, now, deps);
   await closeKidPayLater(kidId);
   return done ? { ok: true } : { ok: false, error: "notFound" };
 }
@@ -185,7 +213,7 @@ async function usableAddress(fid: string): Promise<boolean> {
  * Otherwise everything is deleted now and Spirit of Santa keeps gifts already with a store (familyDeletedAt).
  * If anything fails half-way the parent can simply try again: finished children are gone, the rest continue.
  */
-export async function eraseFamily(parent: Parent, opts: { mode?: EraseMode } = {}, now = new Date()): Promise<EraseFamilyResult> {
+export async function eraseFamily(parent: Parent, opts: { mode?: EraseMode } & CleanupDeps = {}, now = new Date()): Promise<EraseFamilyResult> {
   const fid = await ownFamilyId(parent);
   if (!fid) return { ok: false, error: "notFound" };
   await connectDb();
@@ -198,7 +226,7 @@ export async function eraseFamily(parent: Parent, opts: { mode?: EraseMode } = {
     const kidId = String(k._id);
     await closeKidPayLater(kidId);
     await ensureLock(deedLock(kidId));
-    await withTransaction((session) => eraseKidInSession(kidId, fid, parent.id, session, now));
+    await eraseKidAndPictures(kidId, fid, parent.id, now, opts.deleteImage ? { deleteImage: opts.deleteImage } : {});
     await closeKidPayLater(kidId);
   }
 

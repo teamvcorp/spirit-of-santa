@@ -8,6 +8,7 @@ import { getLocale, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { familyDataExport } from "@repo/families/data-export";
 import { formatPoints } from "@repo/lib/format";
+import { PHOTO_GIFT_RETENTION_DAYS } from "@repo/lib/limits";
 import { intlLocale } from "@repo/lib/locales";
 import { localizePath } from "@repo/i18n/paths";
 import { Alert } from "@repo/ui/alert";
@@ -115,6 +116,24 @@ async function Content() {
               <li key={i}>{t("giftLine", { gift: g.gift, status: t(`giftStatus.${g.status}` as never), funded: formatPoints(g.fundedCentipoints, il), cost: formatPoints(g.costCentipoints, il) })}</li>
             ))}
           </ul>
+          {/* Snap a Gift (S7): shown only once it was ever used for this child (switch record or a stored request). */}
+          {(k.snapAGift.switchedOnAt || k.snapAGift.requests.length > 0) && (
+            <div data-testid="snap-data">
+              <h3 className="mb-1 mt-4 font-semibold">{t("snapTitle", { count: k.snapAGift.requests.length })}</h3>
+              <dl>
+                <Row label={t("snapSwitch")} value={k.snapAGift.switchedOnAt ? t("snapOn", { version: k.snapAGift.noticeVersion ?? "—", date: day(k.snapAGift.switchedOnAt) }) : t("snapOff")} />
+                <Row label={t("snapMax")} value={k.snapAGift.highestPriceCents === null ? t("snapNoMax") : (k.snapAGift.highestPriceCents / 100).toLocaleString(il, { style: "currency", currency: "USD" })} />
+              </dl>
+              <ul className="list-disc pl-5 text-sm">
+                {k.snapAGift.requests.map((r, i) => (
+                  <li key={i}>
+                    {t("snapLine", { date: day(r.sentAt), product: [r.brand, r.product].filter(Boolean).join(" "), status: t(`snapStatus.${r.status}` as never) })}
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-1 text-sm text-muted">{t("snapNote", { days: PHOTO_GIFT_RETENTION_DAYS })}</p>
+            </div>
+          )}
           <h3 className="mb-1 mt-4 font-semibold">{t("deeds", { count: k.goodDeeds.length })}</h3>
           <ul className="list-disc pl-5 text-sm">
             {k.goodDeeds.map((d, i) => (

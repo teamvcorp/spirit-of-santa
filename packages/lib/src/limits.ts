@@ -122,8 +122,13 @@ export const PHOTO_GIFT_MAX_BYTES = 2 * 1024 * 1024;
 export const PHOTO_GIFT_MAX_EDGE_PX = 1568;
 /** A retailer listing (price) older than this goes back to the admin to re-price before it is added. */
 export const PHOTO_GIFT_LISTING_DAYS = 14;
-/** Rejected / expired requests are purged this many days after they close. */
+/**
+ * Rejected / expired / cancelled requests are purged this many days after they close; an ADDED request this many days
+ * after its gift was sent to the family (S7). Shown in the Privacy Policy + the parent's notice (never hard-coded there).
+ */
 export const PHOTO_GIFT_RETENTION_DAYS = 30;
+/** S7 clean-up (daily money cron): at most this many requests / pictures handled per step per run (the rest tomorrow). */
+export const PHOTO_GIFT_PURGE_PER_RUN = 200;
 /**
  * Last snap day = this many days BEFORE the season's freeze date (owner default "Nov 15" with the Dec 1 freeze), so
  * Spirit of Santa can buy the gift and have it at the warehouse before the December ship window. Relative to the

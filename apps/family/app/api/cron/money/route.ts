@@ -19,6 +19,8 @@
  *     unshared donation money retained, every kid's unspent points reset to 0 with a ledger row.
  *  4. Email tax receipts still waiting (receipts switched on, gift on/after the start day).
  *  5. News subscribers (2026-11-12): retry contacts Resend didn't accept yet (25 a day, spaced; never fails the job).
+ *  5b. Snap a Gift S7 (after the address purge): privacy clean-up (purgePhotoGiftData): requests past their purge date
+ *     deleted (backup for the TTL index), sent gifts' requests dated (+30 days), unused seller pictures deleted.
  *  6. Snap a Gift S6: re-check the price/stock of shared Kids' favorites (at most FAVORITE_RECHECK_PER_RUN product pages,
  *     90 s budget; open season + switch on only). Hides (flags) an item whose price no longer covers the retailer's or
  *     that is gone; never changes a price; never touches wish-list rows. Runs after the catalog copy: never crowds out the rest.
@@ -38,6 +40,7 @@ import { sendFamilyDigests, sendSeasonReminders } from "@repo/families/digest";
 import { syncPendingNews } from "@repo/auth/news";
 import { expirePhotoGifts, retryReadyPhotoGifts } from "@repo/families/photo-gift-admin";
 import { recheckFavorites } from "@repo/families/elf-shop";
+import { purgePhotoGiftData } from "@repo/families/photo-gift-cleanup";
 import { purgeUnneededAddresses, sendFamilyNotices, sendStoreDigests } from "@repo/wishlists/fulfilment";
 
 /**
@@ -90,6 +93,9 @@ export async function GET(request: Request): Promise<Response> {
   const flaggedResets = await settle(() => flaggedSeasonResets());
   // Delivery addresses are kept only while a gift is on its way (data minimisation).
   const addresses = await settle(() => purgeUnneededAddresses());
+  // Snap a Gift S7 (data minimisation, privacy promise): old photo requests deleted (TTL backup), sent gifts' requests
+  // dated for deletion, unused seller pictures of archived private items deleted. Bounded (PHOTO_GIFT_PURGE_PER_RUN).
+  const snapPurge = await settle(() => purgePhotoGiftData());
   // Phase 7: parents' daily summary (magic + deeds thanked) and season reminders (email only).
   const digests = await settle(() => sendFamilyDigests());
   const reminders = await settle(() => sendSeasonReminders());
@@ -117,6 +123,7 @@ export async function GET(request: Request): Promise<Response> {
     // Ended seasons whose reset flagged kids an admin has not marked handled yet (years only, no personal data).
     seasonResetFlagged: flaggedResets.status === "fulfilled" ? flaggedResets.value : "failed",
     addressesPurged: addresses.status === "fulfilled" ? addresses.value : "failed",
+    snapPurge: snapPurge.status === "fulfilled" ? snapPurge.value : "failed",
     digests: digests.status === "fulfilled" ? digests.value : "failed",
     reminders: reminders.status === "fulfilled" ? reminders.value : "failed",
     receipts: receipts.status === "fulfilled" ? receipts.value : "failed",
@@ -128,7 +135,9 @@ export async function GET(request: Request): Promise<Response> {
   const noticesFailed = familyNotices.status === "fulfilled" && familyNotices.value.failed > 0;
   // waitingForSplit: pay-up is over by the calendar but the community share-out never landed (fee missing?). Loud daily.
   const closeFailed = wishLists.status === "fulfilled" && (wishLists.value.closed.failed > 0 || wishLists.value.closed.waitingForSplit);
-  const photoFailed = photoGifts.status === "fulfilled" && (photoGifts.value.expire.failed > 0 || photoGifts.value.retry.failed > 0);
+  // S7: a seller picture that couldn't be deleted is retried tomorrow, but stays loud until it works (privacy promise).
+  const photoFailed =
+    (photoGifts.status === "fulfilled" && (photoGifts.value.expire.failed > 0 || photoGifts.value.retry.failed > 0)) || (snapPurge.status === "fulfilled" && snapPurge.value.pictures.failed > 0);
   const lockFailed = wishLists.status === "fulfilled" && wishLists.value.locked.failed > 0;
   const closingFailed = closing.status === "fulfilled" && closing.value.failed > 0;
   // The Jan 1 reset ran but didn't finish, or finished with kids flagged for an admin: the family site may be
@@ -143,9 +152,9 @@ export async function GET(request: Request): Promise<Response> {
   const parked = wishLists.status === "fulfilled" && (wishLists.value.locked.needsAttention > 0 || wishLists.value.closed.needsAttention > 0);
   const parentEmailsFailed = (digests.status === "fulfilled" && digests.value.failed > 0) ||
     (reminders.status === "fulfilled" && [reminders.value.cutoff, reminders.value.payUp].some((r) => r !== "notTime" && r.failed > 0));
-  const failed = newsStuck || digestFailed || noticesFailed || closeFailed || lockFailed || photoFailed || parked || closingFailed || resetStuck || parentEmailsFailed || [split, seasonEnd, catalog, payLater, photoGifts, wishLists, storeOrders, familyNotices, closing, addresses, digests, reminders, receipts, news, favorites].some((r) => r.status === "rejected");
+  const failed = newsStuck || digestFailed || noticesFailed || closeFailed || lockFailed || photoFailed || parked || closingFailed || resetStuck || parentEmailsFailed || [split, seasonEnd, catalog, payLater, photoGifts, wishLists, storeOrders, familyNotices, closing, addresses, snapPurge, digests, reminders, receipts, news, favorites].some((r) => r.status === "rejected");
   if (failed) {
-    console.error("[cron] money job partly failed", JSON.stringify({ split: split.status, seasonEnd: seasonEnd.status, catalog: catalog.status, payLater: payLater.status, photoGifts: photoGifts.status, wishLists: wishLists.status, storeOrders: storeOrders.status, familyNotices: familyNotices.status, closing: closing.status, addresses: addresses.status, digests: digests.status, reminders: reminders.status, receipts: receipts.status, news: news.status, favorites: favorites.status, newsStuck, digestFailed, noticesFailed, closeFailed, lockFailed, photoFailed, parked, closingFailed, resetStuck, parentEmailsFailed }));
+    console.error("[cron] money job partly failed", JSON.stringify({ split: split.status, seasonEnd: seasonEnd.status, catalog: catalog.status, payLater: payLater.status, photoGifts: photoGifts.status, wishLists: wishLists.status, storeOrders: storeOrders.status, familyNotices: familyNotices.status, closing: closing.status, addresses: addresses.status, snapPurge: snapPurge.status, digests: digests.status, reminders: reminders.status, receipts: receipts.status, news: news.status, favorites: favorites.status, newsStuck, digestFailed, noticesFailed, closeFailed, lockFailed, photoFailed, parked, closingFailed, resetStuck, parentEmailsFailed }));
     return Response.json(result, { status: 500, headers: { "Cache-Control": "no-store" } });
   }
   console.info("[cron] donations", JSON.stringify(result)); // totals/counts only, no personal data

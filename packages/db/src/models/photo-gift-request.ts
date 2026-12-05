@@ -8,7 +8,9 @@
  *    enums + a length-capped brand / product name / visible model numbers. No raw AI response, no image hash, no EXIF.
  *  - A request whose photo showed a person or personal text is never created at all (the snap is refused).
  *  - Closed requests (rejected / expired / cancelled) carry `purgeAt` = closedAt + PHOTO_GIFT_RETENTION_DAYS: the TTL
- *    index deletes them. (Added requests are purged after the gift is sent: S5/S7.)
+ *    index deletes them. S7: an ADDED request gets purgeAt = the day its gift was sent to the family (or left the list)
+ *    + PHOTO_GIFT_RETENTION_DAYS, set by the daily clean-up (@repo/families/photo-gift-cleanup), which also deletes
+ *    rows past their purgeAt itself (backup for the TTL index). Erasing a child deletes its requests at once.
  *  - The child NEVER sees `ai.*` text: child tiles use fixed copy. Only the parent and the admin see it.
  *
  * `listing` is filled by the admin in S5 (retailer, link, admin-confirmed prices). The AI never sets a price.
@@ -98,7 +100,10 @@ const photoGiftRequestSchema = new Schema(
     wishListItemId: objectId("WishListItem", false),
     /** When it left the open statuses. */
     closedAt: Date,
-    /** TTL: set only on closed requests (rejected / expired / cancelled) = closedAt + PHOTO_GIFT_RETENTION_DAYS. */
+    /**
+     * TTL: closed requests (rejected / expired / cancelled) = closedAt + PHOTO_GIFT_RETENTION_DAYS; S7: added requests =
+     * gift sent (or released) + PHOTO_GIFT_RETENTION_DAYS. Unset = kept (still open, or its gift still on its way).
+     */
     purgeAt: Date,
   },
   { timestamps: true, versionKey: false },

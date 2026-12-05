@@ -7,12 +7,15 @@
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 import { PARENT_CONSENT_VERSION, PRIVACY_VERSION } from "@repo/lib/family";
+import { PHOTO_GIFT_FAVORITE_MIN_COUNT, PHOTO_GIFT_RETENTION_DAYS } from "@repo/lib/limits";
 import { Card } from "@repo/ui/card";
 import { LegalSections } from "../../../components/legal-sections";
 
 // "visitors" + "texts" (2026-11-06): people who tip/donate, and pay-later text messages (carrier
 // requirement: mobile numbers are not shared for marketing).
-const SECTIONS = ["collect", "public", "share", "visitors", "texts", "news", "consent", "rights", "keep", "contact"] as const;
+// "snap" (2026-12-05, Snap a Gift S7): child-taken product photos (sent once to Anthropic, never stored), what is
+// kept and for how long, Kids' favorites totals. WORDING PENDING LAWYER REVIEW (docs/legal/lawyer-packet.md §5c).
+const SECTIONS = ["collect", "public", "share", "snap", "visitors", "texts", "news", "consent", "rights", "keep", "contact"] as const;
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("Privacy");
@@ -27,7 +30,8 @@ export default async function PrivacyPage() {
         <h1 className="text-2xl font-bold">{t("title")}</h1>
         <p className="mb-4 mt-1 text-sm text-muted">{t("version", { version: PRIVACY_VERSION, childVersion: PARENT_CONSENT_VERSION })}</p>
         <p className="mb-6">{t("intro")}</p>
-        <LegalSections namespace="Privacy" keys={SECTIONS} />
+        {/* Retention days + the Kids' favorites minimum come from the server constants (never hard-coded in the wording). */}
+        <LegalSections namespace="Privacy" keys={SECTIONS} values={{ days: PHOTO_GIFT_RETENTION_DAYS, min: PHOTO_GIFT_FAVORITE_MIN_COUNT }} />
       </Card>
     </main>
   );

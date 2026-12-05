@@ -116,7 +116,10 @@ export function withinAbsorbLimit(priceCents: number, actualCostCents: number): 
  * NEVER reuse a string: bump it whenever the opt-in wording changes (history below, like @repo/lib/family.ts).
  */
 // snap-2026-12-05 (S4): first wording ("the photo goes to our AI provider to name the product; we never keep it").
-export const PHOTO_GIFTS_CONSENT_VERSION = "snap-2026-12-05";
+// snap-2026-12-05b (S7): + what is kept (product words only) and for how long, Kids' favorites (totals only), and a link
+// to the Privacy Policy "Snap a Gift" section. Existing opt-ins become "stale": the parent confirms the new notice.
+// WORDING PENDING LAWYER REVIEW (docs/legal/lawyer-packet.md §5c): any change it asks for = a new version here.
+export const PHOTO_GIFTS_CONSENT_VERSION = "snap-2026-12-05b";
 
 /** The stored consent record (Kid.photoGifts), as far as the checks below need it. */
 export type SnapConsentRecord = { enabledAt?: Date | null; consentVersion?: string | null } | null | undefined;

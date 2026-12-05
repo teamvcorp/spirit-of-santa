@@ -80,6 +80,10 @@
         "title": "Con quién compartimos información",
         "body": "Las tiendas solo ven totales (por ejemplo \"en 12 listas de deseos\"), nunca qué niños eligieron un artículo. Los pagos con tarjeta los procesa Stripe; nunca vemos ni guardamos números de tarjeta. Los correos los envía nuestro proveedor de correo. No vendemos información ni mostramos anuncios. Los mensajes de texto para pagar más tarde los entrega nuestro proveedor de mensajería (Twilio), solo para enviar el mensaje que pediste."
       },
+      "snap": {
+        "title": "Foto de un regalo (fotos de regalos)",
+        "body": "Foto de un regalo está APAGADO a menos que lo actives para un niño en el área de padres (protegida con tu PIN de padre). Puedes apagarlo para ese niño cuando quieras, en el mismo lugar; eso también cancela las fotos que aún se estén revisando.\nCuando está activado, tu hijo puede tomar una foto de un regalo que encontró. Nuestro servidor limpia la foto (quita la ubicación y los datos de la cámara) y la envía UNA sola vez a nuestro proveedor de servicios de IA, Anthropic, que la revisa por seguridad y nombra el producto. Spirit of Santa NUNCA guarda la foto: ni en nuestra base de datos, ni en nuestros archivos, ni en nuestros registros, y nuestro equipo nunca la ve. Anthropic trabaja para nosotros como proveedor de servicios: puede conservar una solicitud por poco tiempo para controles de seguridad y abuso, y no la usa para entrenar IA. Una foto que muestra a una persona o escritura personal (como un nombre o una dirección) se rechaza y se descarta de inmediato.\nLo que guardamos: solo las palabras revisadas del producto (marca, nombre del producto, número de modelo, rango de edad y tipo de producto), el estado de la solicitud y lo que encontró nuestro equipo (tienda, enlace del producto, precio y la foto del producto del vendedor). Nada más de la foto.\nPor cuánto tiempo: una solicitud que no podemos cumplir, que vence o que cancelas se borra {days} días después de cerrarse. Una solicitud que se convirtió en regalo se borra {days} días después de enviarte el regalo. Eliminar a un niño o tu cuenta borra sus solicitudes de inmediato. La descarga de tus datos (área de padres) muestra cada solicitud.\nFavoritos de los niños: un regalo que nuestro equipo aprueba también puede ofrecerse a todos los niños como \"Favorito de los niños\". Nunca muestra quién lo pidió. Solo mostramos un total (\"lo desean 12 niños\") y solo cuando al menos {min} niños lo desean.\nTu hijo nunca ve texto escrito por la IA: solo nuestros mensajes fijos y nombres de productos que revisó nuestro equipo."
+      },
       "consent": {
         "title": "Tu consentimiento",
         "body": "Aceptas este aviso al crear tu cuenta y confirmar tu correo. Luego cada niño se registra con un pago de $5 con tarjeta, que confirma que un padre, madre o tutor da su consentimiento."
@@ -706,6 +710,10 @@
         "title": "La temporada y los regalos",
         "body": "Spirit of Santa funciona todo el año: la Magia Navideña se puede ganar desde el 1 de enero. El 1 de diciembre (la fecha de congelación; el sitio muestra la fecha vigente) las listas de deseos se congelan y los aportes (propinas, enlaces de donación y magia extra) cierran, para que cada regalo llegue para Navidad; después, los padres pueden completar los regalos incompletos durante tres días tras el reparto de las donaciones de la comunidad. Los regalos que sigan incompletos salen de la lista y su Magia Navideña pasa a Spirit of Santa.\nUn regalo queda asegurado en cuanto está completo: ya no se puede quitar, su Magia Navideña se usa para él y la tienda lo guarda para tu hijo hasta enviarlo en diciembre.\nEl sitio está cerrado después de Navidad (desde el 26 de diciembre) y vuelve a abrir el 1 de enero."
       },
+      "snap": {
+        "title": "Foto de un regalo",
+        "body": "Con el permiso de un padre, un niño puede enviar una foto de un regalo que le gustaría. No todos los regalos se pueden hacer con Magia Navideña. Si Spirit of Santa no lo puede conseguir, no aparecerá en la lista de deseos.\nNuestro equipo revisa cada solicitud. Nunca aceptamos armas o réplicas, vapeadores o tabaco, alcohol, cannabis, productos para adultos, medicinas, tarjetas de regalo o dinero, criptomonedas o productos digitales, animales vivos, artículos usados, ni nada inseguro o no apropiado para la edad del niño. Revisamos los retiros de productos (recalls) antes de aprobar un regalo.\nSpirit of Santa compra el regalo aprobado por su cuenta, en una tienda de nuestra lista, lo recibe en nuestra propia dirección y te lo envía en diciembre junto con tus otros regalos. Nuestro equipo fija el precio con el precio de la tienda, los impuestos y el envío, más una pequeña cantidad por cambios de precio; la IA nunca fija un precio. Un regalo de foto entra en la lista de deseos solo cuando la Magia Navideña del niño ya cubre todo el precio, con pagos de al menos {holdDays} días que no fueron reembolsados ni disputados, y nunca por encima del precio máximo que hayas fijado.\nSi no podemos comprar un regalo asegurado (por ejemplo, se agotó, su precio subió mucho o fue retirado del mercado), ofrecemos un sustituto del mismo valor y lo enviamos solo con tu aprobación; si no, la Magia Navideña usada para él vuelve a tu hijo. La Magia Navideña nunca se reembolsa en dinero.\nTodas las demás reglas de la temporada se aplican como a cualquier regalo (límite de regalos, congelación de diciembre y el último día para enviar fotos, que se muestra en la página de fotos)."
+      },
       "texts": {
         "title": "Mensajes de texto (pagar más tarde)",
         "body": "Programa: enlaces de Spirit of Santa para pagar propinas más tarde. Si eliges \"Pagar más tarde por mensaje de texto\" y aceptas, te enviamos un mensaje de texto con un enlace de pago seguro para la propina que elegiste; el enlace vence a los {days} días. Un mensaje por solicitud; sin publicidad. Pueden aplicarse tarifas de mensajes y datos. Responde STOP para cancelar en cualquier momento, o HELP para ayuda. Las operadoras no son responsables de mensajes retrasados o no entregados. Consulta nuestra Política de privacidad para saber cómo tratamos tu número."
@@ -885,7 +893,24 @@
     },
     "news": "Correos de noticias",
     "newsOn": "Activado (texto {version}, aceptado el {date})",
-    "newsOff": "Desactivado desde el {stopped} (texto {version}, aceptado el {date})"
+    "newsOff": "Desactivado desde el {stopped} (texto {version}, aceptado el {date})",
+    "snapTitle": "Foto de un regalo ({count})",
+    "snapOn": "Activado (aviso {version}, desde {date})",
+    "snapOff": "Apagado",
+    "snapMax": "Precio máximo para un regalo de foto",
+    "snapNoMax": "Sin límite",
+    "snapLine": "{date}: {product} ({status})",
+    "snapStatus": {
+      "pending_admin": "los duendes lo están revisando",
+      "pending_parent": "esperando tu respuesta",
+      "ready_needs_magic": "esperando Magia Navideña",
+      "added": "en la lista de deseos",
+      "rejected": "no se pudo conseguir",
+      "expired": "vencida",
+      "cancelled": "cancelada"
+    },
+    "snapNote": "Nunca guardamos las fotos, solo estas palabras del producto. Las solicitudes cerradas se borran después de {days} días.",
+    "snapSwitch": "Tu interruptor para este niño"
   },
   "Giving": {
     "note": "Las donaciones cierran después del {date} para que cada regalo llegue para Navidad.",
@@ -977,7 +1002,8 @@
     "parent": {
       "title": "Foto de un regalo",
       "intro": "{name} puede tomarle una foto a un regalo que encuentre. Un ayudante de computadora (IA) nombra el producto a partir de la foto y los duendes de Spirit of Santa lo buscan. Está apagado hasta que usted lo active.",
-      "consent": "Qué pasa con la foto: se envía una sola vez a nuestro proveedor de IA (Anthropic) para nombrar el producto. Spirit of Santa nunca la guarda. El proveedor puede conservarla por poco tiempo para controles de seguridad y no la usa para entrenar IA. Las fotos que muestran a una persona o escritura personal se rechazan.",
+      "consent": "Qué pasa con la foto: se envía una sola vez a nuestro proveedor de IA (Anthropic) para nombrar el producto. Spirit of Santa nunca la guarda. El proveedor puede conservarla por poco tiempo para controles de seguridad y no la usa para entrenar IA. Las fotos que muestran a una persona o escritura personal se rechazan. Guardamos solo las palabras del producto (como la marca y el nombre), que se borran {days} días después de cerrarse la solicitud o de enviarse el regalo. Un regalo que aprobamos puede mostrarse a otros niños como \"Favorito de los niños\", solo con totales, nunca quién lo pidió.",
+      "privacyLink": "Lee todos los detalles (Política de privacidad, \"Foto de un regalo\")",
       "on": "Activada desde el {date}",
       "off": "Apagada",
       "turnOn": "Activar Foto de un regalo para {name}",

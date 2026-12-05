@@ -6,6 +6,9 @@ Written 2026-11-07. There are no real users yet, so nothing here needs a data mi
 
 ## 1. Before anyone outside the team uses the site
 
+- [ ] **Snap a Gift** (child product photos + AI; built, switched OFF): its own list in
+      `docs/plans/snap-launch-checklist.md` (env per Vercel project, Anthropic Console, prod indexes + house store, lawyer,
+      Spanish, eval + live test, kill switch LAST, and one open product question).
 - [ ] **Lawyer review** of the items in `docs/legal/lawyer-packet.md`. If the wording changes after families have
       signed up, tell the developer first: a "please agree again" step must be built before that change goes live.
 - [ ] **Charity details for receipts:** The Von Der Becke Academy Corp (EIN 46-1005883; Edynsgate is a project of the Academy, not a separate charity). DONE in live admin 2026-11-18, but FIX the address typo ("Durhan" → "Durham"; spec: 100 Village Circle Way, #325, Durham, NC 27713), then in admin

@@ -12,7 +12,7 @@
 import "server-only";
 import { ownFamilyId, type Parent } from "@repo/auth/family-owner";
 import { unsealJson } from "@repo/auth/sealed";
-import { Deed, DeedType, Family, Item, Kid, KidVote, NewsSubscription, Payment, Transaction, trusted, User, WishListItem } from "@repo/db";
+import { Deed, DeedType, Family, Item, Kid, KidVote, NewsSubscription, Payment, PhotoGiftRequest, Transaction, trusted, User, WishListItem } from "@repo/db";
 import type { DeliveryAddress } from "@repo/lib/address";
 import { NOTIFY_KINDS } from "@repo/lib/notify";
 import { ADDRESS_KEY } from "@repo/wishlists/delivery";
@@ -42,7 +42,41 @@ export type KidExport = {
     substituteNote: string | null;
     droppedAt: Date | null;
     droppedCentipoints: number | null;
+    /** Snap a Gift: this gift came from the child's photo request (Spirit of Santa buys it online). */
+    snapAGift: boolean;
+    /** Snap a Gift: when Spirit of Santa bought it from the retailer (never the order number or the cost). */
+    boughtOnlineAt: Date | null;
   }[];
+  /**
+   * Snap a Gift (S7): the parent's switch for this child (the consent record) + EVERY stored photo request. The photo
+   * itself is never stored, so it can't be in here: only the checked product words, the status and what the elves
+   * found (name, retailer, price). The admin-only buying link is not included (it describes the shop, not the child).
+   */
+  snapAGift: {
+    switchedOnAt: Date | null;
+    noticeVersion: string | null;
+    highestPriceCents: number | null;
+    requests: {
+      sentAt: Date;
+      status: string;
+      product: string;
+      brand: string;
+      category: string;
+      ageRange: string;
+      modelNumbers: string[];
+      photoOfAScreen: boolean;
+      confidence: string;
+      aiModel: string | null;
+      giftName: string | null;
+      giftNameEs: string | null;
+      retailer: string | null;
+      priceCents: number | null;
+      exactMatch: boolean | null;
+      reason: string | null;
+      closedAt: Date | null;
+      deleteOn: Date | null;
+    }[];
+  };
   goodDeeds: { deed: string; ownWords: string | null; ownWordsReview: string | null; status: string; outcome: string | null; tipCents: number | null; thankNote: string | null; thankNoteReview: string | null; recordedAt: Date; confirmedAt: Date | null; codeExpiresAt: Date | null }[];
   votes: { day: string; vote: string }[];
   magicHistory: { type: string; centipoints: number; at: Date; note: string | null }[];
@@ -88,9 +122,9 @@ export async function familyDataExport(parent: Parent, locale = "en"): Promise<F
   if (!user || !fam) return null;
   const news = await NewsSubscription.findOne({ email: user.email }).select("status source consentAt confirmedAt consentVersion unsubscribedAt").lean();
   const kidIds = kids.map((k) => k._id);
-  const [gifts, deeds, votes, ledger, payments] = await Promise.all([
+  const [gifts, deeds, votes, ledger, payments, snaps] = await Promise.all([
     WishListItem.find({ kidId: trusted({ $in: kidIds }) })
-      .select("kidId itemId status costCentipoints fundedCentipoints createdAt fullyFundedAt lockedAt shippedAt trackingNote receivedAt deliveredAt substituteNote forfeitedAt forfeitedCentipoints surprise")
+      .select("kidId itemId status costCentipoints fundedCentipoints createdAt fullyFundedAt lockedAt shippedAt trackingNote receivedAt deliveredAt substituteNote forfeitedAt forfeitedCentipoints surprise photoRequestId orderedOnline.at")
       .sort({ createdAt: 1 })
       .lean(),
     Deed.find({ kidId: trusted({ $in: kidIds }) }).select("kidId deedTypeId customDescription customReview status outcome tipCents thankNote thankNoteReview createdAt confirmedAt expiresAt").sort({ createdAt: 1 }).lean(),
@@ -99,6 +133,12 @@ export async function familyDataExport(parent: Parent, locale = "en"): Promise<F
     // The PARENT's own payments only (visitors' tips/donations are the donors' data).
     Payment.find({ familyId: fid, purpose: trusted({ $in: ["registration", "bonus", "payup"] }) })
       .select("purpose status amountCents currency succeededAt refundedCents kidId kidIds createdAt")
+      .sort({ createdAt: 1 })
+      .lean(),
+    // Snap a Gift (S7): every stored request of these children, closed ones too (until the clean-up deletes them).
+    // Scoped by THIS family as well as the kid ids (belt and braces: a request can only ever belong to its own family).
+    PhotoGiftRequest.find({ familyId: fid, kidId: trusted({ $in: kidIds }) })
+      .select("kidId status ai listing.retailer listing.priceCents listing.exactMatch listing.displayName listing.displayNameEs rejectReason closedAt purgeAt createdAt")
       .sort({ createdAt: 1 })
       .lean(),
   ]);
@@ -167,7 +207,34 @@ export async function familyDataExport(parent: Parent, locale = "en"): Promise<F
         substituteNote: g.substituteNote ?? null,
         droppedAt: g.forfeitedAt ?? null,
         droppedCentipoints: g.forfeitedCentipoints ?? null,
+        snapAGift: Boolean(g.photoRequestId),
+        boughtOnlineAt: g.orderedOnline?.at ?? null,
       })),
+      snapAGift: {
+        switchedOnAt: k.photoGifts?.enabledAt ?? null,
+        noticeVersion: k.photoGifts?.consentVersion ?? null,
+        highestPriceCents: k.photoGiftMaxCents ?? null,
+        requests: of(snaps, k._id).map((r) => ({
+          sentAt: r.createdAt,
+          status: r.status,
+          product: r.ai?.productName ?? "",
+          brand: r.ai?.brand ?? "",
+          category: r.ai?.category ?? "",
+          ageRange: r.ai?.ageGrade ?? "",
+          modelNumbers: [...(r.ai?.visibleIdentifiers ?? [])],
+          photoOfAScreen: r.ai?.screenPhoto === true,
+          confidence: r.ai?.confidence ?? "",
+          aiModel: r.ai?.model ?? null,
+          giftName: r.listing?.displayName ?? null,
+          giftNameEs: r.listing?.displayNameEs ?? null,
+          retailer: r.listing?.retailer ?? null,
+          priceCents: r.listing?.priceCents ?? null,
+          exactMatch: r.listing?.exactMatch ?? null,
+          reason: r.rejectReason ?? null,
+          closedAt: r.closedAt ?? null,
+          deleteOn: r.purgeAt ?? null,
+        })),
+      },
       goodDeeds: of(deeds, k._id).map((d) => ({
         deed: (d.deedTypeId && deedTitle.get(String(d.deedTypeId))) || "",
         ownWords: d.customDescription ?? null,

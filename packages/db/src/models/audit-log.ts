@@ -33,6 +33,7 @@ export const AUDIT_ACTIONS = [
   "photo_gift.add",
   "photo_gift.expire",
   "photo_gift.parent_confirm",
+  "photo_gift.purge", // S7 clean-up job (system): an old request deleted / a seller picture nobody uses deleted
   "shop.add",
   "shop.find",
   "shop.share",

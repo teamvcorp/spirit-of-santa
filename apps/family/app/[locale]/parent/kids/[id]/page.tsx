@@ -12,6 +12,7 @@ import { KidForm } from "../../parent-forms";
 import { getLocale } from "next-intl/server";
 import { parentSnapView } from "@repo/families/photo-gifts";
 import { formatLongDate } from "@repo/lib/format";
+import { PHOTO_GIFT_RETENTION_DAYS } from "@repo/lib/limits";
 import { SnapMaxForm, SnapOptInForm } from "./snap-forms";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -46,7 +47,14 @@ async function SnapCard({ params }: { params: PageProps<"/[locale]/parent/kids/[
     <Card className="mt-6" data-testid="snap-card">
       <h2 className="mb-2 text-lg font-semibold">{t("title")}</h2>
       <p className="mb-2 text-sm">{t("intro", { name: kid.firstName })}</p>
-      <p className="mb-4 text-sm text-muted" data-testid="snap-consent">{t("consent")}</p>
+      {/* The notice the opt-in records (PHOTO_GIFTS_CONSENT_VERSION: bump it whenever this wording changes). S7: + what is
+          kept and for how long, Kids' favorites, and a link to the full Privacy Policy section. PENDING LAWYER REVIEW. */}
+      <p className="mb-2 text-sm text-muted" data-testid="snap-consent">{t("consent", { days: PHOTO_GIFT_RETENTION_DAYS })}</p>
+      <p className="mb-4 text-sm">
+        <Link href="/privacy#snap" className="underline underline-offset-4" data-testid="snap-privacy-link">
+          {t("privacyLink")}
+        </Link>
+      </p>
       <SnapOptInForm kidId={kid.id} name={kid.firstName} optedIn={kid.optedIn} stale={kid.needsReconsent} since={kid.since ? formatLongDate(kid.since, locale, "long") : ""} />
       <hr className="my-5 border-foreground/10" />
       <SnapMaxForm kidId={kid.id} max={kid.maxCents === null ? "" : (kid.maxCents / 100).toFixed(2)} />

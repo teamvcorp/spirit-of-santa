@@ -125,3 +125,10 @@ stores earlier, set the store item window to **Open now** (and back to **Automat
 - Review the DRAFT store agreement wording (`apps/store/messages/*.json` → `StoreAgreement`).
 - Confirm the sender address and set `RESEND_REPLY_TO`.
 - Smoke test on production: store sign-up → confirm email → admin approve → add an item.
+
+## 8. Snap a Gift (built, switched off)
+
+Before switching it on, follow `docs/plans/snap-launch-checklist.md`: `ANTHROPIC_API_KEY` (family + admin),
+`BLOB_READ_WRITE_TOKEN` / the same Blob store on family + admin, `FAMILY_APP_URL` (admin + store), Anthropic Console
+spend limit + web search, `npm run db:sync-indexes` then `npm run db:seed-house-store`, lawyer + Spanish review, the
+offline eval, and the admin kill switch LAST.

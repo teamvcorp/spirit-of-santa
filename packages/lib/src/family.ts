@@ -16,8 +16,12 @@
 // 2026-11-07c (DRAFT label removed by the owner; ready-made thank-you notes the parent approves). NOTE: the Spanish
 // audit fixes landed while the version still read 2026-11-07b-draft, so families stored with 07b-draft may have seen
 // the pre-audit Spanish text (no real families existed then).
+// 2026-12-05 (Snap a Gift S7): new /privacy section "Snap a Gift" (child-taken product photos sent once to Anthropic,
+// never stored; what is kept + retention; Kids' favorites totals only). PENDING LAWYER REVIEW (lawyer-packet §5c).
+// There is still no forced re-consent for THIS version (lawyer-packet §1.4): the feature itself is gated by its own
+// per-child opt-in, PHOTO_GIFTS_CONSENT_VERSION (@repo/lib/photo-gifts), which IS enforced.
 // Families that accepted an older version keep that record (re-consent: Phase 8).
-export const PARENT_CONSENT_VERSION = "2026-11-07c";
+export const PARENT_CONSENT_VERSION = "2026-12-05";
 
 /**
  * Version of the WHOLE /privacy page (bump with any change). Separate from PARENT_CONSENT_VERSION
@@ -28,10 +32,11 @@ export const PARENT_CONSENT_VERSION = "2026-11-07c";
 // d (2026-11-07b): year-round season (delivery data kept until Jan 31 after that Christmas).
 // e (2026-11-07c): DRAFT label removed (owner); Spanish audit fixes; thank-you notes (public section).
 // f (2026-11-12): "News emails" section (opt-in news list kept by Resend; adults only).
-export const PRIVACY_VERSION = "2026-11-12";
+// g (2026-12-05, Snap a Gift S7): "Snap a Gift" section. PENDING LAWYER REVIEW (docs/legal/lawyer-packet.md §5c).
+export const PRIVACY_VERSION = "2026-12-05";
 
 /** Terms of Service version shown on /terms (bump with any change). */
-export const TERMS_VERSION = "2026-11-08"; // 2026-11-06b: "Christmas Magic" · 2026-11-07: season section · 2026-11-07b: DRAFT label removed, Spanish fixes · 2026-11-08: what the rate covers + surprise gift payments
+export const TERMS_VERSION = "2026-12-05"; // 2026-11-06b: "Christmas Magic" · 2026-11-07: season section · 2026-11-07b: DRAFT label removed, Spanish fixes · 2026-11-08: what the rate covers + surprise gift payments · 2026-12-05: "Snap a Gift" section (banned categories, SoS buys + holds, substitutes, no cash refunds; PENDING LAWYER REVIEW)
 
 /**
  * Pay-later text consent (registered with the carriers, docs/vendor/twilio.md). Stored with each

@@ -18,7 +18,8 @@
     "./digest": "./src/digest.ts",
     "./photo-gifts": "./src/photo-gifts.ts",
     "./photo-gift-admin": "./src/photo-gift-admin.ts",
-    "./elf-shop": "./src/elf-shop.ts"
+    "./elf-shop": "./src/elf-shop.ts",
+    "./photo-gift-cleanup": "./src/photo-gift-cleanup.ts"
   },
   "scripts": {
     "lint": "eslint . --max-warnings 0",

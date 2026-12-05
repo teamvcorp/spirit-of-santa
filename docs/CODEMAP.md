@@ -996,6 +996,11 @@ Order: 1 admin MFA (DONE, 531ebe3 + review fixes) → 2 season controls (DONE, c
   live region is always rendered (only its text changes), shown above the tab bar, never takes taps; reduced motion
   leaves at once; aria-disabled + focus handed to the note; `elfDay` built from `calendarDateIn` (formatToParts).
 
+## Firefly pictures (owner 2026-12-05)
+- ONE list of file names + sizes: @repo/lib/illustrations (PICTURES); shown via apps/family/components/illustration.tsx.
+  Home hero (per theme, CSS swap), steps 1-3, Santa (#how), For families, Secret Santa (home + /donate), Our stores,
+  empty wish list, celebration, closed page, link preview (social-share.jpg), email header (render.ts). See docs/illustrations.md.
+
 ## Store sign-up is EMAIL FIRST (owner 2026-11-19: bots / fake accounts)
 - Step 1 store /register: email only (+ honeypot company_url, limits register:ip 5/h, register:global 100/h, silent
   per-email 3/h). requestStoreSignup (@repo/auth/account-flows) creates NOTHING but an ActionToken purpose

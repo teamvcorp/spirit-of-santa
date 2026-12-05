@@ -83,6 +83,20 @@
 .sos-spark { position: absolute; left: 50%; top: 45%; width: 10px; height: 10px; border-radius: 2px; animation: sos-burst 1.2s ease-out forwards; }
 .sos-pop { animation: sos-pop 0.5s ease-out both; }
 
+/*
+ * Home hero pictures (Firefly 2026-12-05): one per theme, swapped by the theme switch (html[data-theme]) with no
+ * reload. The top edge fades into the hero band (a mask, so it works over either theme's gradient).
+ */
+/* Two fades intersected: top edge into the band, and the left/right edges (no hard sides on wide screens). */
+.sos-hero-pic {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 22%), linear-gradient(to right, transparent 0, #000 7%, #000 93%, transparent 100%);
+  -webkit-mask-composite: source-in;
+  mask-image: linear-gradient(to bottom, transparent 0, #000 22%), linear-gradient(to right, transparent 0, #000 7%, #000 93%, transparent 100%);
+  mask-composite: intersect;
+}
+html[data-theme="festive"] .sos-hero-winter { display: none; }
+html:not([data-theme="festive"]) .sos-hero-festive { display: none; }
+
 /* Anyone who asks their device for less motion gets a STILL scene (snow hidden, lights steady, no smoke). */
 @media (prefers-reduced-motion: reduce) {
   .sos-snow, .sos-shine, .sos-spark, .sos-smoke { display: none; }

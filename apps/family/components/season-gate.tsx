@@ -23,6 +23,8 @@ import { Alert } from "@repo/ui/alert";
 import { buttonClass } from "@repo/ui/button";
 import { Card } from "@repo/ui/card";
 import { Link } from "@/i18n/navigation";
+import { PICTURES } from "@/lib/illustrations";
+import { Illustration } from "./illustration";
 
 export function SeasonGate({ children }: { children: ReactNode }) {
   return (
@@ -41,6 +43,8 @@ async function Gate({ children }: { children: ReactNode }) {
   const t = await getTranslations("SeasonClosed");
   return (
     <Card className="mx-auto w-full max-w-xl" data-testid="season-closed" data-reason={closed}>
+        {/* Closed-for-Christmas picture (Firefly 2026-12-05), decorative. */}
+        <Illustration picture={PICTURES.seasonClosed} sizes="(min-width: 640px) 528px, 90vw" className="mb-5 rounded-2xl" />
         <h1 className="mb-2 text-2xl font-bold">{t(`${closed}.title`)}</h1>
         <p className="mb-4">{t(`${closed}.body`)}</p>
         <p className="mb-6 text-sm text-muted">{t("rights")}</p>

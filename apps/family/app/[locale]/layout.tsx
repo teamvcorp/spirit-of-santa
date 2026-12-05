@@ -10,10 +10,10 @@ import { DEFAULT_LOCALE, isLocale, LOCALES } from "@repo/lib/locales";
 import { metadataOrigin } from "@repo/lib/site";
 import { fontVariables } from "@repo/ui/fonts";
 import { Logo } from "@repo/ui/logo";
-import { SHARE_IMAGE_SIZE } from "@repo/ui/share-image-size";
+import { PICTURES } from "@/lib/illustrations";
 import { NIGHT_SCOPE, SiteHeader } from "@repo/ui/site-header";
 import { authOptions } from "@/auth";
-import { getPathname, Link } from "@/i18n/navigation";
+import { Link } from "@/i18n/navigation";
 import { FamilyTabs } from "../../components/family-tabs";
 import { ThemeSwitch } from "../../components/theme-switch";
 import { DEFAULT_THEME, THEME_SCRIPT } from "@/lib/theme";
@@ -33,14 +33,15 @@ export async function generateMetadata(): Promise<Metadata> {
     metadataBase: metadataOrigin("FAMILY_APP_URL", 3000),
     title: { default: t("title"), template: `%s · ${t("title")}` },
     description: t("description"),
-    // Link previews (twitter:* copies these). Picture: ./share-image/route.ts, at /share-image or /es/share-image.
+    // Link previews (twitter:* copies these). Picture: the owner's Firefly social-share (2026-12-05), a JPG copy because
+    // some sites don't take WebP. (The older generated card, ./share-image/route.ts, is kept: point back to it to revert.)
     openGraph: {
       type: "website",
       siteName: t("title"),
       title: t("title"),
       description: t("description"),
       locale: locale === "es" ? "es_US" : "en_US",
-      images: [{ url: getPathname({ href: "/share-image", locale }), ...SHARE_IMAGE_SIZE, alt: t("title") }],
+      images: [{ url: PICTURES.socialShare.src, width: PICTURES.socialShare.width, height: PICTURES.socialShare.height, alt: t("title") }],
     },
     twitter: { card: "summary_large_image" },
   };

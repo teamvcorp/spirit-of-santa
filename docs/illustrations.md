@@ -21,3 +21,6 @@ Rules for replacements:
 - Animations inside an SVG are fine; wrap them in `@media (prefers-reduced-motion: reduce) { … animation: none }`
   like the placeholders do (people who ask their device for less motion must not see them).
 - Text inside images can't be translated: keep images word-free.
+
+## Firefly pictures (2026-12-05)
+All file names + real sizes live in ONE list: packages/lib/src/illustrations.ts (PICTURES; re-exported by apps/family/lib/illustrations.ts; the email header reads it too). Swap a picture: replace the file in apps/family/public/illustrations, keep the name (update width/height there if the shape changed). Shown with components/illustration.tsx (next/image, lazy except the hero, decorative alt). Hero: one picture per theme, swapped by CSS (magic.css .sos-hero-*), headline stays on the band above it, no picture below 640px. Link preview: social-share.jpg (JPG copy of the webp). Email header: email-header-strip.png from the family site (FAMILY_APP_URL, else www).

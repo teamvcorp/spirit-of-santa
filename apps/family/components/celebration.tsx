@@ -10,7 +10,8 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import { ILLUSTRATIONS } from "@/lib/illustrations";
+import { PICTURES } from "@/lib/illustrations";
+import { Illustration } from "./illustration";
 
 const KEY = "sos.celebrated";
 // Theme colours (packages/ui/src/theme.css), so a palette change reaches the sparkles too.
@@ -97,8 +98,10 @@ export function Celebration({ funded }: { funded: { id: string; name: string }[]
         <span key={i} aria-hidden="true" className="sos-spark" style={{ background: s.color, ["--dx" as string]: s.dx, ["--dy" as string]: s.dy, animationDelay: s.delay }} />
       ))}
       <div role="dialog" aria-modal="true" aria-labelledby="sos-celebrate-title" className="sos-pop relative flex w-full max-w-sm flex-col items-center gap-3 rounded-3xl bg-surface p-7 text-center shadow-card">
-        {/* eslint-disable-next-line @next/next/no-img-element -- a small decorative SVG from /public/illustrations */}
-        <img src={ILLUSTRATIONS.giftBox} alt="" width={84} height={84} />
+        {/* Celebration picture (Firefly 2026-12-05, the owner's pick), decorative: the title says it. */}
+        <div className="w-40">
+          <Illustration picture={PICTURES.giftFunded} sizes="160px" className="rounded-2xl" />
+        </div>
         <h2 id="sos-celebrate-title" className="text-3xl font-bold">
           {t("title")}
         </h2>

@@ -17,6 +17,8 @@ import { storeAppOrigin } from "@repo/stores/urls";
 import { Card } from "@repo/ui/card";
 import { Link } from "@/i18n/navigation";
 import { SeasonGate } from "@/components/season-gate";
+import { Illustration } from "@/components/illustration";
+import { PICTURES } from "@/lib/illustrations";
 import { GrumpyFace, NorthStar } from "@repo/ui/partner-icons";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -113,6 +115,10 @@ export default async function PartnersPage() {
   return (
     <main className="relative mx-auto w-full max-w-5xl flex-1 p-6">
       <SeasonGate>
+        {/* Our stores picture (Firefly 2026-12-05), decorative. */}
+        <div className="mx-auto mb-6 max-w-2xl">
+          <Illustration picture={PICTURES.ourStores} sizes="(min-width: 720px) 672px, 92vw" className="rounded-3xl" />
+        </div>
         <h1 className="mb-2 text-3xl font-bold">{t("title")}</h1>
         <p className="mb-3 text-muted">{t("intro")}</p>
         {/* The badges, in words (so the little pictures are never the only explanation). */}

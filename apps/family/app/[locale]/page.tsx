@@ -25,7 +25,9 @@ import { NIGHT_SCOPE } from "@repo/ui/site-header";
 import { authOptions } from "@/auth";
 import { Link } from "@/i18n/navigation";
 import { homeCountdown } from "@/lib/countdown";
-import { HeroScene, Snow, Stars } from "../../components/hero-scene";
+import { Snow, Stars } from "../../components/hero-scene";
+import { Illustration } from "@/components/illustration";
+import { PICTURES, type Picture } from "@/lib/illustrations";
 import { SeasonNotice } from "@/components/season-gate";
 import { NewsSignup } from "@/components/news-signup";
 import { HiddenElf } from "@/components/hidden-elf";
@@ -216,9 +218,11 @@ async function SantaDetails() {
 
 /* ---------- the page ---------- */
 
-function StepCard({ n, icon, iconBg, iconInk, title, body }: { n: number; icon: ReactNode; iconBg: string; iconInk: string; title: string; body: string }) {
+function StepCard({ n, icon, iconBg, iconInk, title, body, picture }: { n: number; icon: ReactNode; iconBg: string; iconInk: string; title: string; body: string; picture: Picture }) {
   return (
     <article className="rounded-[22px] border border-(--t-card-border) bg-surface px-7 py-8 shadow-card" style={{ borderTop: "var(--t-card-top)" }}>
+      {/* Firefly picture (2026-12-05): decorative, the title + text below say what it shows. */}
+      <Illustration picture={picture} sizes="(min-width: 1120px) 330px, (min-width: 640px) 45vw, 90vw" className="mb-6 rounded-2xl" />
       <div className="flex items-center gap-3.5">
         <span aria-hidden="true" className="flex size-14 items-center justify-center rounded-2xl" style={{ background: iconBg, color: iconInk }}>
           {icon}
@@ -258,10 +262,18 @@ export default async function Home() {
             <HeroButtons />
           </Suspense>
         </div>
-        {/* The cottage scene is hidden on phones (owner 2026-11-08: too small to enjoy there); the hero ends after
-            the buttons instead. From 640px wide (Tailwind sm) it shows. */}
+        {/* The cottage picture is hidden on phones (owner 2026-11-08: too small to enjoy there); the hero ends after
+            the buttons instead. From 640px wide (Tailwind sm) it shows. Firefly pictures (2026-12-05), one per theme:
+            the switch in the header swaps them with CSS (magic.css .sos-hero-*), no reload. The headline stays on the
+            band ABOVE the picture (readable in both themes: the Festive picture is a bright day scene). Not lazy:
+            it's the first thing seen. Decorative: the headline says it all. */}
         <div className="relative z-[2] mx-auto mt-6 hidden max-w-[1200px] sm:block">
-          <HeroScene />
+          <div className="sos-hero-pic sos-hero-winter">
+            <Illustration picture={PICTURES.heroWinter} sizes="(min-width: 1200px) 1200px, 100vw" eager />
+          </div>
+          <div className="sos-hero-pic sos-hero-festive">
+            <Illustration picture={PICTURES.heroFestive} sizes="(min-width: 1200px) 1200px, 100vw" eager />
+          </div>
         </div>
         <Snow layers={["near"]} />
       </section>
@@ -277,6 +289,10 @@ export default async function Home() {
       {/* HOW IT WORKS (cream in both themes). "/#how" in the header jumps here. */}
       <section id="how" className="scroll-mt-4 px-6 py-[88px]">
         <div className="mx-auto max-w-[1120px]">
+          {/* Santa reading his list (Firefly 2026-12-05): the "How it works" picture (the header's link lands here). */}
+          <div className="mx-auto mb-6 w-36 overflow-hidden rounded-full border-4 border-surface shadow-card sm:w-44">
+            <Illustration picture={PICTURES.santa} sizes="176px" />
+          </div>
           <p className="m-0 text-center text-[.85rem] font-extrabold uppercase tracking-[2px]" style={{ color: "var(--t-eyebrow)" }}>
             {t("howEyebrow")}
           </p>
@@ -288,6 +304,7 @@ export default async function Home() {
               iconInk="#C8102E"
               title={t("step1Title")}
               body={t("step1Body")}
+              picture={PICTURES.step1}
               icon={
                 <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
                   <path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" />
@@ -300,6 +317,7 @@ export default async function Home() {
               iconInk="#9A6A00"
               title={t("step2Title")}
               body={t("step2Body", { rate })}
+              picture={PICTURES.step2}
               icon={
                 <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
                   <circle cx="12" cy="12" r="9" />
@@ -307,7 +325,7 @@ export default async function Home() {
                 </svg>
               }
             />
-            <StepCard n={3} iconBg="#DFF2EA" iconInk="#1F5C46" title={t("step3Title")} body={t("step3Body")} icon={<GiftIcon size={28} />} />
+            <StepCard n={3} iconBg="#DFF2EA" iconInk="#1F5C46" title={t("step3Title")} body={t("step3Body")} icon={<GiftIcon size={28} />} picture={PICTURES.step3} />
           </div>
         </div>
       </section>
@@ -320,6 +338,7 @@ export default async function Home() {
       <section className="px-6 py-[88px]">
         <div className="mx-auto grid max-w-[1120px] gap-6 [grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr))]">
           <article className="flex flex-col gap-3.5 rounded-[26px] border border-(--t-card-border) bg-surface px-9 py-10 shadow-card">
+            <Illustration picture={PICTURES.forFamilies} sizes="(min-width: 1120px) 480px, 90vw" className="mb-2 rounded-2xl" />
             <p className="m-0 text-[.8rem] font-extrabold uppercase tracking-[2px]" style={{ color: "var(--t-eyebrow)" }}>
               {t("familiesEyebrow")}
             </p>
@@ -333,6 +352,7 @@ export default async function Home() {
             <svg aria-hidden="true" width="160" height="160" viewBox="0 0 24 24" fill="none" strokeWidth=".6" className="absolute -top-6 -right-6 opacity-25" style={{ stroke: "var(--t-gold)" }}>
               <path d="M12 2.5l2.6 5.6 6.1.7-4.5 4.2 1.2 6-5.4-3-5.4 3 1.2-6L3.3 8.8l6.1-.7z" />
             </svg>
+            <Illustration picture={PICTURES.secretSanta} sizes="(min-width: 1120px) 480px, 90vw" className="relative mb-2 rounded-2xl" />
             <p className="m-0 text-[.8rem] font-extrabold uppercase tracking-[2px]" style={{ color: "var(--t-gold)" }}>
               {t("santaEyebrow")}
             </p>

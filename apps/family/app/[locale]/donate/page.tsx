@@ -21,6 +21,8 @@ import { intlLocale as toIntlLocale } from "@repo/lib/locales";
 import { CommunityDonateForm } from "./donate-form";
 import { SeasonGate } from "@/components/season-gate";
 import { HiddenElf } from "@/components/hidden-elf";
+import { Illustration } from "@/components/illustration";
+import { PICTURES } from "@/lib/illustrations";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("Community");
@@ -82,6 +84,8 @@ export default function CommunityDonatePage({ searchParams }: Props) {
     <main className="relative mx-auto w-full max-w-xl flex-1 p-6">
       <SeasonGate>
         <Card>
+          {/* Secret Santa picture (Firefly 2026-12-05), decorative. */}
+          <Illustration picture={PICTURES.secretSanta} sizes="(min-width: 640px) 528px, 90vw" className="mb-5 rounded-2xl" />
           <Heading />
           <Suspense fallback={null}>
             <Content searchParams={searchParams} />

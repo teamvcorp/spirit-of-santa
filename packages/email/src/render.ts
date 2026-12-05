@@ -13,6 +13,18 @@
 import { createTranslator } from "use-intl/core";
 import { DEFAULT_LOCALE, intlLocale, isLocale, type Locale } from "@repo/lib/locales";
 import { formatPoints } from "@repo/lib/format";
+import { PICTURES } from "@repo/lib/illustrations";
+
+/**
+ * Email header picture (Firefly 2026-12-05): served by the FAMILY site, from THE ONE LIST (@repo/lib/illustrations).
+ * Every app sends emails, so the address is the family site's own: FAMILY_APP_URL when set (family + admin), else the
+ * public site. Mail apps need an absolute https address and a PNG (many don't show WebP). Decorative (alt ""): the
+ * "Spirit of Santa" line under it stays, so nothing is lost when a mail app blocks pictures.
+ */
+function emailHeaderUrl(): string {
+  const base = process.env.FAMILY_APP_URL || "https://www.spiritofsanta.com";
+  return new URL(PICTURES.emailHeader.src, base).toString();
+}
 import en from "../messages/en.json" with { type: "json" };
 import es from "../messages/es.json" with { type: "json" };
 
@@ -191,6 +203,7 @@ export function renderEmail<T extends EmailTemplateName>(
 <html lang="${safeLocale}"><head><meta charset="utf-8"><meta name="color-scheme" content="light"><meta name="supported-color-schemes" content="light"></head>
 <body style="margin:0;padding:24px 12px;background:${c.page};font-family:${BODY_FONT};color:${c.text}">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;margin:0 auto;background:${c.card};border-radius:12px;overflow:hidden">
+<tr><td style="padding:0;background:${c.band};line-height:0"><img src="${e(emailHeaderUrl())}" width="560" height="140" alt="" style="display:block;width:100%;max-width:560px;height:auto;border:0"></td></tr>
 <tr><td style="padding:18px 28px;background:${c.band}">
 <p style="margin:0;font-family:${HEADING_FONT};font-size:18px;font-weight:bold;color:${c.bandText}">&#10022; Spirit of Santa</p>
 </td></tr>

@@ -13,7 +13,8 @@ import { Card } from "@repo/ui/card";
 import { Link } from "@/i18n/navigation";
 import { MagicBar } from "../../../../components/magic-bar";
 import { buttonClass } from "@repo/ui/button";
-import { ILLUSTRATIONS } from "@/lib/illustrations";
+import { ILLUSTRATIONS, PICTURES } from "@/lib/illustrations";
+import { Illustration } from "@/components/illustration";
 
 export async function WishListCard({ kidId, registered, cap, list }: { kidId: string; registered: boolean; cap: number; list: KidWishList }) {
   const t = await getTranslations("Gifts");
@@ -32,7 +33,13 @@ export async function WishListCard({ kidId, registered, cap, list }: { kidId: st
       </div>
       {!list.seasonOpen && list.rows.length > 0 && <p className="mb-3 text-sm">{t("frozen")}</p>}
       {list.rows.length === 0 ? (
-        <p className="text-muted">{t("listEmpty")}</p>
+        // Empty list: a friendly picture (Firefly 2026-12-05, decorative) beside the same text as before.
+        <div className="flex items-center gap-4">
+          <div className="w-28 shrink-0 sm:w-32">
+            <Illustration picture={PICTURES.emptyWishList} sizes="128px" className="rounded-2xl" />
+          </div>
+          <p className="text-muted">{t("listEmpty")}</p>
+        </div>
       ) : (
         <ul className="flex flex-col divide-y divide-foreground/10" data-testid="wish-list">
           {list.rows.map((w) => (

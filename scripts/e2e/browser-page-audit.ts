@@ -227,6 +227,14 @@ try {
     const pay = await ctx.newPage();
     pay.on("pageerror", (e) => errors.push(`stripe ${e.message}`));
     await pay.goto(link);
+    await pay.locator("main:visible h1").first().waitFor({ timeout: 60_000 });
+    await pay.waitForLoadState("networkidle");
+    // Out of season (after the Dec 1 freeze, or while closed) the link page shows "closed", with no pay form:
+    // then this check can't run (and isn't needed: no checkout can start). Say so instead of timing out.
+    if ((await pay.locator('main:visible input[name="amount"]').count()) === 0) {
+      console.log("SKIP  Stripe CSP check: giving is closed today, so the donation link shows no pay form");
+      await ctx.close();
+    } else {
     await pay.waitForFunction(() => {
       const b = [...document.querySelectorAll("main button[type=submit]")].filter((x) => x.checkVisibility());
       return b.length > 0 && b.every((x) => !(x as HTMLButtonElement).disabled); // hydrated
@@ -238,6 +246,7 @@ try {
     await pay.waitForTimeout(3000); // let Stripe start its helper frames/requests
     check("Stripe Embedded Checkout renders under our CSP", rendered);
     await ctx.close();
+    }
   }
 
   // Negative control: prove the checker CAN fail (a check that never fails proves nothing).

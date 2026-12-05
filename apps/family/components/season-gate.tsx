@@ -6,8 +6,11 @@
  *    season runs (kid pages, QR/donation links, /donate, pay-up, bonus, registration). While closed it shows a
  *    friendly "back January 1" card INSTEAD. Keeping <main> + back link outside lets PPR prerender that frame every
  *    day; only this part waits for the season read (review 2026-11-07).
- *  - <SeasonNotice> is a banner for pages that stay open (home, parent area): parents can still review, download or
- *    delete their family's data at any time (COPPA rights never close), sign in, and read the legal pages.
+ *  - <SeasonNotice> is a banner for pages that stay open (home, parent area, kid page): parents can still review,
+ *    download or delete their family's data at any time (COPPA rights never close), sign in, and read the legal pages.
+ *    It ALSO shows during the December freeze (owner 2026-12-05: families took the set lists and closed giving for a
+ *    broken site): "nothing is broken, it opens again January 1". Its data-testid differs so the closed-season e2e
+ *    check (no `season-notice` while open) is unaffected.
  *
  * Teaching note: this is only the friendly face. Every money/points service ALSO refuses on its own while closed
  * (giftWindow, donationWindow, startRegistration, wish-list engine, deeds, pay-up), so a hand-made request that
@@ -18,7 +21,7 @@
 import { connection } from "next/server";
 import { getTranslations } from "next-intl/server";
 import { Suspense, type ReactNode } from "react";
-import { familySiteClosed } from "@repo/stores/season";
+import { familySiteClosed, getSeasonState } from "@repo/stores/season";
 import { Alert } from "@repo/ui/alert";
 import { buttonClass } from "@repo/ui/button";
 import { Card } from "@repo/ui/card";
@@ -70,13 +73,27 @@ export function SeasonNotice() {
 
 async function Notice() {
   await connection();
-  const closed = await familySiteClosed();
-  if (!closed) return null;
-  const t = await getTranslations("SeasonClosed");
+  const season = await getSeasonState();
+  if (season.phase === "closed" || season.phase === "resetting") {
+    const closed = season.phase;
+    const t = await getTranslations("SeasonClosed");
+    return (
+      <div className="mb-4 w-full text-left" data-testid="season-notice" data-reason={closed}>
+        <Alert>
+          <strong>{t(`${closed}.title`)}</strong> {t(`${closed}.body`)}
+        </Alert>
+      </div>
+    );
+  }
+  if (season.phase !== "frozen") return null;
+  // Dec 1 - 25 (lists set, giving closed): say so, or families read the quiet as an outage. The freeze DATE
+  // decides the wording, like the home countdown: an admin force-freeze before Dec 1 is a pause, not Christmas.
+  const reason = season.datesLocked ? "christmas" : "paused";
+  const t = await getTranslations("SeasonFrozen");
   return (
-    <div className="mb-4 w-full text-left" data-testid="season-notice" data-reason={closed}>
+    <div className="mb-4 w-full text-left" data-testid="season-frozen-notice" data-reason={reason}>
       <Alert>
-        <strong>{t(`${closed}.title`)}</strong> {t(`${closed}.body`)}
+        <strong>{t(`${reason}.title`)}</strong> {t(`${reason}.body`)}
       </Alert>
     </div>
   );

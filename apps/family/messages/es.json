@@ -930,6 +930,16 @@
     "home": "Inicio",
     "parentArea": "Área de padres"
   },
+  "SeasonFrozen": {
+    "christmas": {
+      "title": "Nada está roto: es tiempo de Navidad.",
+      "body": "Las listas de deseos están fijas y las donaciones se pausan desde el 1 de diciembre para que cada regalo llegue a tiempo. Elegir regalos, ganar Magia Navideña y el resto de Spirit of Santa vuelven a abrir el 1 de enero, justo después de Navidad."
+    },
+    "paused": {
+      "title": "Nada está roto: una pausa breve.",
+      "body": "Spirit of Santa ha pausado por un momento los cambios en las listas de deseos y las donaciones. Volverán a abrir en breve."
+    }
+  },
   "SiteNav": {
     "howLink": "Cómo funciona",
     "themeLabel": "Estilo del sitio",

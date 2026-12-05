@@ -25,7 +25,7 @@ import { Card } from "@repo/ui/card";
 import { Link } from "@/i18n/navigation";
 import { requireParent } from "@/lib/parent";
 import { buttonClass } from "@repo/ui/button";
-import { SeasonGate } from "@/components/season-gate";
+import { SeasonGate, SeasonNotice } from "@/components/season-gate";
 import { HiddenElf } from "@/components/hidden-elf";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -123,6 +123,8 @@ export default async function KidPage(props: PageProps<"/[locale]/kids/[id]">) {
       <Link href="/" className="mb-4 inline-block text-sm underline underline-offset-4">
         ← {t("back")}
       </Link>
+      {/* December freeze / closure banner: the list below looks "stuck" otherwise (owner 2026-12-05). */}
+      <SeasonNotice />
       <SeasonGate>
         <Suspense fallback={null}>
           <Content params={props.params} />

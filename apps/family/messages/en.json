@@ -930,6 +930,16 @@
     "home": "Home",
     "parentArea": "Parent area"
   },
+  "SeasonFrozen": {
+    "christmas": {
+      "title": "Nothing is broken: it's Christmas time.",
+      "body": "Wish lists are set and giving is paused from December 1 so every gift arrives in time. Choosing gifts, earning Christmas Magic and the rest of Spirit of Santa open again on January 1, right after Christmas."
+    },
+    "paused": {
+      "title": "Nothing is broken: a short pause.",
+      "body": "Spirit of Santa has paused wish-list changes and giving for a moment. They open again shortly."
+    }
+  },
   "SiteNav": {
     "howLink": "How it works",
     "themeLabel": "Site look",

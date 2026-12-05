@@ -10,7 +10,8 @@
  *     ?store=<house slug> filter is ignored. The partner item IS there (so "absent" means something).
  *   - Private item's gift page: "not found" for another child, opens for its own child; never via the surprise page.
  *   - Ordinary add (kid + surprise) refuses house/private items (only when the season is open; skipped otherwise);
- *     the own child's add of its private item is photo mode (S2) and refused without backed Magic.
+ *     the own child's plain add of its private item is refused too (S2 review: photo gifts only via the gated
+ *     addPhotoGift), at service level AND by pressing "Add" on the gift page (the real addGiftAction).
  *   - Admin: store queue (every page) + tab count exclude it; its store page is "not found"; approve/suspend/discount/
  *     payout/gift link all answer notFound; dashboard "Approved stores" tile = partner stores only.
  *   - Payouts: a RECEIVED house gift changes neither seasonMoney nor owedByStore; digests filter skips it.
@@ -127,10 +128,10 @@ try {
 
   if ((await getSeasonState()).phase === "open") {
     check("addToList: another child can't add the private item", (await addToList(B.parent, OTHER, privateHouse)).ok === false);
-    // S2: the own child's add now goes through photo mode; its 100,000 seeded centipoints have NO money behind them
-    // (raw balance, no earn rows), so backed Magic is 0 and it is refused. Full photo-mode checks: snap-money.ts.
+    // S2 review: the plain no-PIN kid tap refuses EVERY private item, the child's own too (itemUnavailable, before any
+    // money rule: NOT notEnoughMagic). Photo gifts go only through the gated addPhotoGift (snap-money.ts).
     const own = await addToList(A.parent, OWN, privateHouse);
-    check("addToList: own child's private item without backed Magic → notEnoughMagic (photo mode)", !own.ok && own.error === "notEnoughMagic", JSON.stringify(own));
+    check("addToList: own child's private item → itemUnavailable (photo gifts only via the gated addPhotoGift)", !own.ok && own.error === "itemUnavailable", JSON.stringify(own));
     check("addSurprise: house public item refused", (await addSurprise(B.parent, OTHER, publicHouse)).ok === false);
   } else {
     console.log("SKIP  add checks: the season is not open today (the engine refuses every add first)");
@@ -173,6 +174,9 @@ try {
   const paid = await recordPayout(admin.id, seeded.storeId, { method: "check", reference: "", paidOn: new Date().toISOString().slice(0, 10), note: "" });
   check("recordPayout(house) → notFound", !paid.ok && paid.error === "notFound");
   check("digest/payout id filter excludes the house gift", (await WishListItem.countDocuments({ _id: houseWishId, ...(await partnerStoreIdFilter()) })) === 0 && (await WishListItem.countDocuments({ _id: houseWishId })) === 1);
+  // Done with it: gone before the browser "Add" check below, which must see the private item NOT on the list.
+  await WishListItem.collection.deleteOne({ _id: houseWishId });
+  houseWishId = null;
 
   // ── Browser ──────────────────────────────────────────────────────────────────────────────────────────────────
   browser = await chromium.launch({ channel: "msedge", headless: true });
@@ -232,6 +236,24 @@ try {
   await signInFamily(a, A.user.email);
   const detailA = await open(a, `${familyBase}/kids/${OWN}/gifts/${privateHouse}`);
   check("browser: private item opens for its OWN child", detailA.includes(PRIVATE) && detailA.includes(HOUSE_STORE_NAME));
+  if ((await getSeasonState()).phase === "open") {
+    // S2 review regression through the REAL server action (addGiftAction): the kid's "Add" on its own private item
+    // is refused with "not available" and writes nothing (the request may still wait for the parent's Yes).
+    const form = a.locator("main:visible form").filter({ has: a.locator('input[name="itemId"]') });
+    const addBtn = form.locator("button[type=submit]");
+    await addBtn.waitFor({ timeout: 60_000 });
+    await a.waitForFunction(() => [...document.querySelectorAll("main form button[type=submit]")].some((x) => x.checkVisibility() && !(x as HTMLButtonElement).disabled), undefined, { timeout: 60_000 })
+      .catch(async (err: unknown) => {
+        console.log("DEBUG add form:", (await form.innerText()).slice(0, 300));
+        throw err;
+      });
+    await addBtn.click();
+    await form.getByText("This gift isn't available any more.").waitFor({ timeout: 60_000 });
+    check("browser: kid's Add on its own private item (addGiftAction) → 'not available', nothing on the list",
+      !(await WishListItem.exists({ kidId: OWN, itemId: privateHouse })));
+  } else {
+    console.log("SKIP  browser add check: the season is not open today");
+  }
   await open(a, `${familyBase}/kids/${OWN}/gifts?q=${tag}`);
   const gA = await grid(a);
   check("browser: own child's search doesn't list the private item either", gA.includes(PARTNER) && !gA.includes(PRIVATE));

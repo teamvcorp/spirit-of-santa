@@ -19,6 +19,8 @@
  *    = this kid). Spirit of Santa buys it with real money, so instead of "≥ 1 available point" it needs BACKED Magic
  *    (backing.ts: 7-day-old, not refunded/disputed money) covering the WHOLE price, respects the parent's optional
  *    max (Kid.photoGiftMaxCents), and is filled FIRST so it is fully funded (secured) the moment it is added.
+ *    ONLY addPhotoGift takes a private item, and only when its caller's PhotoGiftGate (request status, parent
+ *    opt-in, kill switch) passes inside the transaction; the plain no-PIN addToList refuses them (S2 review).
  */
 import "server-only";
 import { ownFamilyId, type Parent } from "@repo/auth/family-owner";
@@ -191,19 +193,50 @@ export type AddResult =
     };
 
 /**
- * A kid adds a store item to their list (family device, no PIN). The child's OWN private photo gift goes through
- * photo mode automatically (S5's "Put it on my list!" tile uses this same tap); anyone else's private item is refused.
+ * A kid adds a store item to their list (family device, no PIN). ORDINARY items only: a private photo gift is
+ * refused here (itemUnavailable), even the child's own (S2 review). Why: this is the public no-PIN tap, and the item
+ * alone can't say whether the add is allowed. Spirit of Santa may create the private item while its request still
+ * waits for the parent's Yes (pending_parent), or after the parent opted out / the admin kill switch went off.
+ * Every photo-gift add goes through addPhotoGift, whose caller MUST supply the request check (PhotoGiftGate).
  */
 export function addToList(parent: Parent, rawKidId: string, rawItemId: string, now = new Date()): Promise<AddResult> {
-  return addItem(parent, rawKidId, rawItemId, now, { surprise: false, photoOnly: false });
+  return addItem(parent, rawKidId, rawItemId, now, { surprise: false, photoGate: null });
 }
 
 /**
- * Add a child's own private photo gift (S5: admin auto-add / parent's OK). Same as addToList, but refuses anything
- * that is NOT this child's private item, so a caller meaning "the photo gift" can never add an ordinary item.
+ * The check a photo-gift add must pass, run INSIDE the add's transaction (after the kid write, so the kid's other
+ * changes conflict and retry) once the item is known to be this child's private house-store item. Returning false
+ * → itemUnavailable, nothing added. S5 supplies one per path, each reading with `session`:
+ *  - kid tap "Put it on my list!": PhotoGiftRequest { _id: photoRequestId, kidId, status: "ready_needs_magic" };
+ *  - parent's Yes (PIN checked by the caller): status "pending_parent";
+ *  - admin auto-add at approval: the request the admin just approved;
+ * and ALWAYS the parent's opt-in (Kid.photoGifts) + PlatformSettings.photoGiftsEnabled (kill switch).
+ * Keep it READ-ONLY: addItem may still return a refusal AFTER the gate (cap, money), and a returned refusal
+ * COMMITS the transaction, so a write here (e.g. request → "added") would stick on a failed add. The request status
+ * + `photo_gift.add` audit row belong after success (S5: add an in-transaction onAdded hook; CODEMAP gotcha 3).
  */
-export function addPhotoGift(parent: Parent, rawKidId: string, rawItemId: string, now = new Date()): Promise<AddResult> {
-  return addItem(parent, rawKidId, rawItemId, now, { surprise: false, photoOnly: true });
+export type PhotoGiftGate = (ctx: {
+  session: DbSession;
+  kidId: string;
+  itemId: string;
+  /** Item.photoRequestId (lowercase hex), or null if the item has none (the gate should then refuse). */
+  photoRequestId: string | null;
+  now: Date;
+}) => Promise<boolean>;
+
+/**
+ * Add a child's own private photo gift (S5: kid tap / parent's OK / admin auto-add). Refuses anything that is NOT
+ * this child's private item, so a caller meaning "the photo gift" can never add an ordinary item, and refuses
+ * unless `gate` (the request status + opt-in + kill-switch check, see PhotoGiftGate) passes inside the transaction.
+ */
+export function addPhotoGift(
+  parent: Parent,
+  rawKidId: string,
+  rawItemId: string,
+  gate: PhotoGiftGate,
+  now = new Date(),
+): Promise<AddResult> {
+  return addItem(parent, rawKidId, rawItemId, now, { surprise: false, photoGate: gate });
 }
 
 /**
@@ -214,19 +247,20 @@ export function addPhotoGift(parent: Parent, rawKidId: string, rawItemId: string
  * It still counts toward the child's gift cap and fills with Magic in the normal oldest-first order.
  */
 export function addSurprise(parent: Parent, rawKidId: string, rawItemId: string, now = new Date()): Promise<AddResult> {
-  return addItem(parent, rawKidId, rawItemId, now, { surprise: true, photoOnly: false });
+  return addItem(parent, rawKidId, rawItemId, now, { surprise: true, photoGate: null });
 }
 
 /**
  * The ONE add path (kid add + parent surprise + photo mode). Photo mode is decided by the ITEM (private to this kid),
- * never by the caller; `photoOnly` only narrows: refuse an item that isn't a photo gift.
+ * never by the caller. `photoGate` null = ordinary add: every private item is refused. A gate = photo-only add:
+ * every ordinary item is refused, and a private item is added only if the gate passes.
  */
 async function addItem(
   parent: Parent,
   rawKidId: string,
   rawItemId: string,
   now: Date,
-  { surprise, photoOnly }: { surprise: boolean; photoOnly: boolean },
+  { surprise, photoGate }: { surprise: boolean; photoGate: PhotoGiftGate | null },
 ): Promise<AddResult> {
   const kidId = normalizeObjectId(rawKidId);
   const itemId = normalizeObjectId(rawItemId);
@@ -257,23 +291,25 @@ async function addItem(
         status: "active",
         seasonYear: season.year,
       })
-        .select("storeId priceCents inventory privateForKidId")
+        .select("storeId priceCents inventory privateForKidId photoRequestId")
         .session(session)
         .lean<{
           storeId: unknown;
           priceCents?: number | null;
           inventory?: number | null;
           privateForKidId?: unknown;
+          photoRequestId?: unknown;
         }>();
-      // Snap a Gift: a PRIVATE item is a photo gift made for ONE child. Only that child's own add takes it, and then
-      // always in photo mode (backed Magic). Another child's (forged id) or a parent's surprise: same answer as a
-      // missing item, so nothing tells a stranger the item exists. `photoOnly` refuses every ordinary item.
+      // Snap a Gift: a PRIVATE item is a photo gift made for ONE child. Only a gated photo-only add for that child
+      // takes it, and then always in photo mode (backed Magic). The kid's plain tap, a parent's surprise, another
+      // child (forged id): same answer as a missing item, so nothing tells a stranger the item exists. A gated add
+      // refuses every ordinary item.
       const photo = !!item && item.privateForKidId != null;
       if (
         !item ||
         !item.priceCents ||
-        (photo && (surprise || !privateItemVisibleTo(item.privateForKidId, kidId))) ||
-        (photoOnly && !photo) ||
+        (photo && (surprise || !photoGate || !privateItemVisibleTo(item.privateForKidId, kidId))) ||
+        (photoGate && !photo) ||
         !(await Store.exists({
           _id: String(item.storeId),
           status: "approved",
@@ -281,6 +317,19 @@ async function addItem(
           // house PUBLIC items (Kids' favorites, S6) stay refused until that slice adds the backed-Magic path.
           ...(photo ? { kind: PLATFORM_STORE_KIND } : partnerStoreFilter()),
         }).session(session))
+      )
+        return { ok: false, error: "itemUnavailable" };
+      // The request / opt-in / kill-switch check (S2 review): read inside THIS transaction, after the kid write.
+      if (
+        photo &&
+        photoGate &&
+        !(await photoGate({
+          session,
+          kidId,
+          itemId,
+          photoRequestId: item.photoRequestId != null ? String(item.photoRequestId).toLowerCase() : null,
+          now,
+        }))
       )
         return { ok: false, error: "itemUnavailable" };
       if ((item.inventory ?? 0) <= 0) return { ok: false, error: "soldOut" };

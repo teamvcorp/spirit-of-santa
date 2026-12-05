@@ -3,8 +3,9 @@
  * Kid adds a gift to their wish list (family device, NO PIN by product decision 2026-11-06).
  * Still requires the signed-in parent session: the engine re-checks EVERYTHING (own registered
  * kid, season open, approved store, stock, duplicates, item cap, ≥1 spare point) inside one
- * transaction, so a forged POST can't do more than the button could. The child's OWN photo gift (Snap a Gift) goes
- * through the engine's photo mode on this same tap: 7-day-old backed Magic must cover the whole price.
+ * transaction, so a forged POST can't do more than the button could. A private photo gift (Snap a Gift) is refused
+ * here, even the child's own: its add needs the request-status / opt-in / kill-switch gate, so it goes only through
+ * the engine's addPhotoGift (S5 adds its own action for the "Put it on my list!" tile).
  */
 import { refresh } from "next/cache";
 import { z } from "zod";

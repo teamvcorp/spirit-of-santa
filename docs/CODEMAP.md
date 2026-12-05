@@ -1138,21 +1138,40 @@ bottom of the spec. Charity on receipts = The Von Der Becke Academy Corp (EIN 46
     child's own non-surprise add takes it (`privateItemVisibleTo`), store must be the house store (kind platform),
     then: dup/cap as before → `overParentMax` (price > Kid.photoGiftMaxCents) → `notEnoughMagic` (backed < cost; replaces
     the ≥1-point rule) → create → `allocateForKid(..., newWishId)` (filled FIRST) → must be fully_funded with
-    funded === cost, else PhotoNotFunded rolls the transaction back (returns notEnoughMagic + logs). `addToList`
-    (kid tap, S5 "Put it on my list!") routes a child's own private item into photo mode automatically;
-    `addPhotoGift` (S5 auto-add / parent OK) = same but refuses any non-photo item. Surprise + other kids: itemUnavailable.
-    House PUBLIC items still refused (S6). Copy: Gifts.why.notEnoughMagic / overParentMax (EN+ES).
+    funded === cost, else PhotoNotFunded rolls the transaction back (returns notEnoughMagic + logs).
+    **After the S2 review:** `addToList` (the public no-PIN kid tap = addGiftAction) REFUSES every private item, the
+    child's own too (itemUnavailable). The ONLY photo path is `addPhotoGift(parent, kidId, itemId, gate, now?)`:
+    refuses any non-photo item, and the REQUIRED `PhotoGiftGate` ({ session, kidId, itemId, photoRequestId, now } →
+    boolean) runs inside the transaction right after the item/store check (before stock/dup/cap/money); false →
+    itemUnavailable. S5 supplies one gate per path: kid tile "Put it on my list!" = request status ready_needs_magic;
+    parent's Yes = pending_parent; admin auto-add = the just-approved request; ALWAYS + Kid opt-in +
+    PlatformSettings.photoGiftsEnabled. Gate must be READ-ONLY (a refusal after it still commits the transaction).
+    Surprise + other kids: itemUnavailable. House PUBLIC items still refused (S6). Copy: Gifts.why.notEnoughMagic /
+    overParentMax (EN+ES).
   - E2E `scripts/e2e/snap-money.ts` (no dev server; opens the season in the *_dev DB and restores it): 15 PIN checks of
     the ordinary kid + surprise add written and passed BEFORE the engine change, then 15 photo-mode checks (backed
     3600 of 9000: young/refunded/disputed/adjustment/dirty split excluded; not covered; sibling/other family/partner
     refused; parent max; two parallel photo adds with backing for one → exactly one; fully funded at once + unit
-    reserved + filled before an older gift; cap; ledger). 30/30. browser-house-store.ts own-child check now expects
-    notEnoughMagic.
+    reserved + filled before an older gift; cap; ledger) + 4 review checks (plain kid tap on own COVERED private item
+    → itemUnavailable, gate not asked; gate says no → itemUnavailable, nothing written; gate ran in the transaction with
+    the item's own request id; gate never asked for ordinary/other-child items). Photo adds use a fake gate (a set of
+    "ready" request ids). 34/34. browser-house-store.ts: own-child addToList → itemUnavailable, plus a real browser
+    "Add" press on the own private item's page (addGiftAction) → "This gift isn't available any more.", no row
+    (both open-season only; the script now deletes its fake received house gift right after the payout checks).
   - Gotchas for later slices: (1) eager oldest-first allocation means available is usually 0 while ANY gift is still
     collecting, so a child with an unfunded gift can rarely add a photo gift (owner rule as written; S5 tile copy should
     say so). (2) The gift page's "blocked" hint still uses the ≥1-point rule for private items (engine is the truth;
-    S5 tiles replace it). (3) S5 must write the `photo_gift.add` audit row + request status in the SAME transaction:
-    addItem runs its own transaction today, so S5 needs a session/hook parameter or a wrapper.
+    S5 tiles replace it); the page's "Add" button on an own private item now answers itemUnavailable (S5 swaps it for
+    the tile + its own action calling addPhotoGift). (3) S5 must write the `photo_gift.add` audit row + request status
+    in the SAME transaction, but only on SUCCESS: add an `onAdded(session, wishListItemId)` hook to addPhotoGift (NOT
+    inside the gate, see above), with compare-and-set on the request status.
+  - S2 review (2026-12-05): 1 finding, FIXED. Medium, latent (no private items exist before S5): addToList put ANY
+    own private item into photo mode from the item alone, never checking the PhotoGiftRequest status
+    (pending_parent needs the parent's Yes), the parent opt-in or the kill switch, so once S5 creates items at Approve
+    the no-PIN tap / forged addGiftAction POST could skip the parent's confirmation. Fix above (addToList refuses
+    private items; addPhotoGift requires a gate). Verified: turbo 44/44; snap-money 34/34; browser-house-store frozen
+    38 + 2 SKIP, open 42/42; browser-family-wishlist (open) 23/23; browser-family-surprise (open) 29/29. Season
+    opened only in spiritofsanta_dev (Season doc inserted, deleted after; phase back to frozen, 0 leftover users).
 
 ## Open items / TODO
 

@@ -6,8 +6,10 @@
  *   node --conditions=react-server --env-file=apps/family/.env.local scripts/e2e/snap-money.ts
  *
  * Part 1 PINS the ordinary kid add + parent surprise add (written before photo mode existed, must keep passing).
- * Part 2 proves photo mode: a child's own private item is added only when 7-day-old, clean money covers it, and is
- * then fully funded at once.
+ * Part 2 proves photo mode: a child's own private item is added only through addPhotoGift with a passing gate (the
+ * S5 request-status / opt-in / kill-switch check, faked here as a set of "ready" request ids), only when 7-day-old,
+ * clean money covers it, and is then fully funded at once. The plain no-PIN kid tap (addToList = addGiftAction)
+ * refuses every private item, even the child's own with plenty of backed Magic (S2 review regression).
  *
  * The season is frozen in December, so the script OPENS it in the *_dev database only (Season doc for this year)
  * and restores the saved document in `finally`. Refuses any database whose name doesn't end in _dev. Removes all
@@ -21,7 +23,7 @@ import { DAY_MS } from "@repo/lib/time";
 import { ensureHouseStore, getHouseStoreId } from "@repo/stores/house-store";
 import { getSeasonState } from "@repo/stores/season";
 import { backedAvailableCentipoints } from "@repo/wishlists/backing";
-import { addPhotoGift, addSurprise, addToList } from "@repo/wishlists/engine";
+import { addPhotoGift, addSurprise, addToList, type PhotoGiftGate } from "@repo/wishlists/engine";
 import { ledgerProblems } from "@repo/wishlists/ledger-check";
 import { makeChecks } from "./lib.ts";
 
@@ -188,20 +190,50 @@ try {
   check("backed = only clean, 7-day-old money (3000 tip + 600 clean pooled share) out of 9000 available",
     (await kidOf(S)).availableCentipoints === 9000 && (await backedNow()) === 3600, String(await backedNow()));
 
-  const priv = { privateForKidId: new mongooseLib.Types.ObjectId(S), photoRequestId: oid(), inventory: 1 };
-  const big = await mkItem(houseId, "Snap Castle", 5000, priv);
-  const py = await mkItem(houseId, "Snap Train", 3000, { ...priv, photoRequestId: oid() });
-  const pz = await mkItem(houseId, "Snap Plane", 3000, { ...priv, photoRequestId: oid() });
+  // Stand-in for S5's PhotoGiftGate: a request id in `ready` = request in an addable status (ready_needs_magic, or
+  // pending_parent + the parent's Yes), opted in, switch on. Records what the engine hands it.
+  const ready = new Set<string>();
+  const gateSaw: { kidId: string; itemId: string; photoRequestId: string | null; session: boolean }[] = [];
+  const gate: PhotoGiftGate = async ({ session, kidId, itemId, photoRequestId }) => {
+    gateSaw.push({ kidId, itemId, photoRequestId, session: session.inTransaction() });
+    return photoRequestId != null && ready.has(photoRequestId);
+  };
+  const reqBig = oid();
+  const reqY = oid();
+  const reqZ = oid();
+  const priv = { privateForKidId: new mongooseLib.Types.ObjectId(S), inventory: 1 };
+  const big = await mkItem(houseId, "Snap Castle", 5000, { ...priv, photoRequestId: reqBig });
+  const py = await mkItem(houseId, "Snap Train", 3000, { ...priv, photoRequestId: reqY });
+  const pz = await mkItem(houseId, "Snap Plane", 3000, { ...priv, photoRequestId: reqZ });
+  ready.add(String(reqBig));
 
   check("photo: available (9000) covers the price but BACKED (3600) doesn't → notEnoughMagic, nothing written",
-    same(await addToList(A.parent, S, big), { ok: false, error: "notEnoughMagic" }) && !(await rowOf(S, big)) && (await kidOf(S)).escrowedCentipoints === 0);
-  check("photo-only add refuses an ordinary partner item", same(await addPhotoGift(A.parent, S, ball), { ok: false, error: "itemUnavailable" }));
-  check("photo-only add refuses a SIBLING's private item (same family, other child)", same(await addPhotoGift(A.parent, S, pinPrivate), { ok: false, error: "itemUnavailable" }));
-  check("photo-only add refuses another family's child adding this child's private item", same(await addPhotoGift(B.parent, Q, py), { ok: false, error: "itemUnavailable" }));
+    same(await addPhotoGift(A.parent, S, big, gate), { ok: false, error: "notEnoughMagic" }) && !(await rowOf(S, big)) && (await kidOf(S)).escrowedCentipoints === 0);
+  check("photo-only add refuses an ordinary partner item", same(await addPhotoGift(A.parent, S, ball, gate), { ok: false, error: "itemUnavailable" }));
+  check("photo-only add refuses a SIBLING's private item (same family, other child)", same(await addPhotoGift(A.parent, S, pinPrivate, gate), { ok: false, error: "itemUnavailable" }));
+  check("photo-only add refuses another family's child adding this child's private item", same(await addPhotoGift(B.parent, Q, py, gate), { ok: false, error: "itemUnavailable" }));
 
   await Kid.updateOne({ _id: S }, { $set: { photoGiftMaxCents: 2500 } });
-  check("parent max ($25) below the price ($30) → overParentMax", same(await addToList(A.parent, S, py), { ok: false, error: "overParentMax" }));
+  ready.add(String(reqY));
+  check("parent max ($25) below the price ($30) → overParentMax", same(await addPhotoGift(A.parent, S, py, gate), { ok: false, error: "overParentMax" }));
   await Kid.updateOne({ _id: S }, { $set: { photoGiftMaxCents: 3000 } }); // equal to the price = allowed
+  ready.delete(String(reqY));
+
+  // ── S2 review regression: backed Magic (3600) now COVERS py (3000) and the max allows it; still refused unless
+  // the gated photo path says yes (e.g. the request is still pending_parent).
+  gateSaw.length = 0;
+  check("review: plain kid tap (addToList = addGiftAction, no PIN) on the child's OWN covered private item → itemUnavailable, nothing written, gate never asked",
+    same(await addToList(A.parent, S, py), { ok: false, error: "itemUnavailable" }) && !(await rowOf(S, py)) && (await kidOf(S)).escrowedCentipoints === 0 && gateSaw.length === 0);
+  check("review: request not addable (pending_parent / opted out / switch off: the gate says no) → itemUnavailable, nothing written",
+    same(await addPhotoGift(A.parent, S, py, gate), { ok: false, error: "itemUnavailable" }) && !(await rowOf(S, py)) && (await kidOf(S)).escrowedCentipoints === 0);
+  check("review: the gate ran INSIDE the add transaction with this kid, this item and the item's own request id",
+    gateSaw.length === 1 && same(gateSaw[0], { kidId: S, itemId: py, photoRequestId: String(reqY), session: true }), JSON.stringify(gateSaw));
+  gateSaw.length = 0;
+  await addPhotoGift(A.parent, S, ball, gate);
+  await addPhotoGift(B.parent, Q, py, gate);
+  check("review: the gate is never asked about an ordinary item or another child's private item", gateSaw.length === 0, JSON.stringify(gateSaw));
+  ready.add(String(reqY));
+  ready.add(String(reqZ));
 
   // An OLDER gift still collecting (raw: eager allocation normally leaves no spare Magic beside it). The photo gift
   // must still be filled FIRST; the rest then flows to the old gift.
@@ -209,7 +241,7 @@ try {
   await WishListItem.collection.insertOne({ _id: oldGift, kidId: new mongooseLib.Types.ObjectId(S), familyId: A.family._id, itemId: new mongooseLib.Types.ObjectId(robot), storeId: partnerId, seasonYear: year, costCentipoints: 100_000, fundedCentipoints: 0, status: "active", surprise: false, createdAt: new Date(Date.now() - 10 * DAY_MS), updatedAt: new Date() });
 
   // Two photo gifts at once, backed Magic for ONE: exactly one wins (the kid write makes them conflict + retry).
-  const [ry, rz] = await Promise.all([addToList(A.parent, S, py), addPhotoGift(A.parent, S, pz)]);
+  const [ry, rz] = await Promise.all([addPhotoGift(A.parent, S, py, gate), addPhotoGift(A.parent, S, pz, gate)]);
   const winner = ry.ok ? py : pz;
   const loser = ry.ok ? pz : py;
   check("two photo adds at once, backing for one: exactly one succeeds, the other → notEnoughMagic",
@@ -222,12 +254,12 @@ try {
   const ks = await kidOf(S);
   check("balances: all Magic now on gifts (available 0, escrowed 9000); backed is 0", ks.availableCentipoints === 0 && ks.escrowedCentipoints === 9000 && (await backedNow()) === 0);
   // Its ONE unit is now set aside, so the engine's stock check (before the duplicate check, unchanged order) answers.
-  check("photo gift twice → refused (soldOut: its single unit is reserved)", same(await addToList(A.parent, S, winner), { ok: false, error: "soldOut" }));
+  check("photo gift twice → refused (soldOut: its single unit is reserved)", same(await addPhotoGift(A.parent, S, winner, gate), { ok: false, error: "soldOut" }));
   await Item.updateOne({ _id: winner }, { $set: { inventory: 1 } });
-  check("...and with stock back, the duplicate rule still refuses it (alreadyListed)", same(await addToList(A.parent, S, winner), { ok: false, error: "alreadyListed" }));
+  check("...and with stock back, the duplicate rule still refuses it (alreadyListed)", same(await addPhotoGift(A.parent, S, winner, gate), { ok: false, error: "alreadyListed" }));
   await Item.updateOne({ _id: winner }, { $set: { inventory: 0 } });
   await Kid.updateOne({ _id: S }, { $set: { itemCap: 2 } }); // old gift + photo gift = full
-  check("cap full → photo add refused with cap (cap is checked before money)", same(await addPhotoGift(A.parent, S, loser), { ok: false, error: "cap" }));
+  check("cap full → photo add refused with cap (cap is checked before money)", same(await addPhotoGift(A.parent, S, loser, gate), { ok: false, error: "cap" }));
   check("ledger adds up for the photo child", (await ledgerOk(S)).length === 0, (await ledgerOk(S)).join("; "));
 } catch (err) {
   report();

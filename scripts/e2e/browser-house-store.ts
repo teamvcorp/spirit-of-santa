@@ -9,7 +9,8 @@
  *   - Gift browser/search/categories (another child, AND the private item's own child): no house items; the
  *     ?store=<house slug> filter is ignored. The partner item IS there (so "absent" means something).
  *   - Private item's gift page: "not found" for another child, opens for its own child; never via the surprise page.
- *   - Ordinary add (kid + surprise) refuses house/private items (only when the season is open; skipped otherwise).
+ *   - Ordinary add (kid + surprise) refuses house/private items (only when the season is open; skipped otherwise);
+ *     the own child's add of its private item is photo mode (S2) and refused without backed Magic.
  *   - Admin: store queue (every page) + tab count exclude it; its store page is "not found"; approve/suspend/discount/
  *     payout/gift link all answer notFound; dashboard "Approved stores" tile = partner stores only.
  *   - Payouts: a RECEIVED house gift changes neither seasonMoney nor owedByStore; digests filter skips it.
@@ -76,7 +77,7 @@ const mkFamily = async (name: string) => {
 };
 const A = await mkFamily("a"); // the private item's own child lives here
 const B = await mkFamily("b"); // another child
-const registered = { status: "registered", registeredAt: new Date(), method: "card" };
+const registered = { status: "registered", registeredAt: new Date(), method: "card" } as const;
 const ownKid = await Kid.create({ familyId: A.family._id, firstName: "Snappy", birthYear: 2017, displayName: "S.", availableCentipoints: 100_000, registration: registered });
 const otherKid = await Kid.create({ familyId: B.family._id, firstName: "Otto", birthYear: 2016, displayName: "O.", availableCentipoints: 100_000, registration: registered });
 const OWN = String(ownKid._id);
@@ -126,7 +127,10 @@ try {
 
   if ((await getSeasonState()).phase === "open") {
     check("addToList: another child can't add the private item", (await addToList(B.parent, OTHER, privateHouse)).ok === false);
-    check("addToList: own child's ordinary add refuses the private item (S2 photo mode only)", (await addToList(A.parent, OWN, privateHouse)).ok === false);
+    // S2: the own child's add now goes through photo mode; its 100,000 seeded centipoints have NO money behind them
+    // (raw balance, no earn rows), so backed Magic is 0 and it is refused. Full photo-mode checks: snap-money.ts.
+    const own = await addToList(A.parent, OWN, privateHouse);
+    check("addToList: own child's private item without backed Magic → notEnoughMagic (photo mode)", !own.ok && own.error === "notEnoughMagic", JSON.stringify(own));
     check("addSurprise: house public item refused", (await addSurprise(B.parent, OTHER, publicHouse)).ok === false);
   } else {
     console.log("SKIP  add checks: the season is not open today (the engine refuses every add first)");

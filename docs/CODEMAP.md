@@ -1117,6 +1117,42 @@ bottom of the spec. Charity on receipts = The Von Der Becke Academy Corp (EIN 46
     admin-stores 36/36. browser-family-wishlist.ts (needs an enabled "Add") and browser-store-gifts.ts (needs the
     /donate form, open only until Dec 1) crash mid-run while the season is frozen; every check before the crash passed
     (catalog + peekStoreGift paths S1 touched). RE-RUN BOTH after Jan 1, plus the 3 open-season house-store add checks.
+- **S2 money rules + engine photo mode (DONE, branch snap-a-gift):**
+  - Constants @repo/lib/limits: PHOTO_GIFT_CREDIT_HOLD_DAYS 7, _BUFFER_BPS 1000, _ABSORB_CENTS 1000, _MAX_OPEN_PER_KID 2,
+    _PER_KID_DAY 3, _PER_FAMILY_DAY 10, _PER_IP_DAY 20, _AI_CALLS_PER_DAY 200, _MAX_BYTES 2 MB, _MAX_EDGE_PX 1568,
+    _LISTING_DAYS 14, _RETENTION_DAYS 30. NO platform max price (owner): `Kid.photoGiftMaxCents` (optional, ≥1 cent,
+    parent sets it in S4).
+  - `@repo/wishlists/backing`: `backedAvailableCentipoints(kidId, session, now)` (DB, inside the add transaction) over
+    the PURE `backedFromLedger` / `paymentCleared` / `splitIdOf` (unit tests packages/wishlists/test/backing.test.ts).
+    backed = max(0, min(available, cleared − outflows)), THIS season's rows only.
+    cleared = earn_* rows with a PaymentIntent + cents>0 whose Payment is succeeded, refundedCents 0, dispute none or
+    "won", and succeededAt (else createdAt) ≥ 7 days ago; adjustment_credit never; rows with no traceable money never.
+    outflows = escrow − release + forfeit WITHOUT a gift (deletion) + season_reset + adjustment_debit.
+    **Deviation from the plan text:** spend and a gift's forfeit are NOT outflows (they leave ESCROW, already counted at
+    escrow time; same rule as expectedBalances). The plan's "+ spend" would double-count every locked gift.
+    **Pooled /donate shares** have no PaymentIntent (key `donation-split:<splitId>:<zip|all>:<kidId>`, source Payments
+    carry splitId): a share counts only if EVERY source payment of that split run is clean and the newest is past the
+    hold (one refund/dispute in the run blocks the run's shares). Splits run only after the freeze, when adds are
+    closed, so this is defence in depth. Query uses the { seasonYear, purpose } index (splitId has none).
+  - Engine `addItem` photo mode (in place, no refactor): decided by the ITEM: `privateForKidId` set → only that
+    child's own non-surprise add takes it (`privateItemVisibleTo`), store must be the house store (kind platform),
+    then: dup/cap as before → `overParentMax` (price > Kid.photoGiftMaxCents) → `notEnoughMagic` (backed < cost; replaces
+    the ≥1-point rule) → create → `allocateForKid(..., newWishId)` (filled FIRST) → must be fully_funded with
+    funded === cost, else PhotoNotFunded rolls the transaction back (returns notEnoughMagic + logs). `addToList`
+    (kid tap, S5 "Put it on my list!") routes a child's own private item into photo mode automatically;
+    `addPhotoGift` (S5 auto-add / parent OK) = same but refuses any non-photo item. Surprise + other kids: itemUnavailable.
+    House PUBLIC items still refused (S6). Copy: Gifts.why.notEnoughMagic / overParentMax (EN+ES).
+  - E2E `scripts/e2e/snap-money.ts` (no dev server; opens the season in the *_dev DB and restores it): 15 PIN checks of
+    the ordinary kid + surprise add written and passed BEFORE the engine change, then 15 photo-mode checks (backed
+    3600 of 9000: young/refunded/disputed/adjustment/dirty split excluded; not covered; sibling/other family/partner
+    refused; parent max; two parallel photo adds with backing for one → exactly one; fully funded at once + unit
+    reserved + filled before an older gift; cap; ledger). 30/30. browser-house-store.ts own-child check now expects
+    notEnoughMagic.
+  - Gotchas for later slices: (1) eager oldest-first allocation means available is usually 0 while ANY gift is still
+    collecting, so a child with an unfunded gift can rarely add a photo gift (owner rule as written; S5 tile copy should
+    say so). (2) The gift page's "blocked" hint still uses the ≥1-point rule for private items (engine is the truth;
+    S5 tiles replace it). (3) S5 must write the `photo_gift.add` audit row + request status in the SAME transaction:
+    addItem runs its own transaction today, so S5 needs a session/hook parameter or a wrapper.
 
 ## Open items / TODO
 

@@ -15,7 +15,7 @@
 // Default import: mongoose is CommonJS, so named runtime imports fail under plain Node ESM.
 import mongoose, { type InferSchemaType, type Model } from "mongoose";
 const { Schema, model, models } = mongoose;
-import { centipointsField, objectId } from "./_shared.ts";
+import { centipointsField, centsField, objectId } from "./_shared.ts";
 
 const kidSchema = new Schema(
   {
@@ -36,6 +36,12 @@ const kidSchema = new Schema(
     itemCap: { type: Number, default: 5, min: 0, max: 50 },
     /** Last wish-list add: written by EVERY add so concurrent adds conflict (cap/duplicate race, 2026-11-08). */
     wishListChangedAt: Date,
+    /**
+     * Snap a Gift (owner 2026-12-05): OPTIONAL parent-set highest price (cents, the gift's all-in price) for this
+     * child's photo gifts. There is no platform maximum; unset = no cap. Set from the parent area (S4); the engine's
+     * photo mode refuses a pricier gift ("overParentMax").
+     */
+    photoGiftMaxCents: { ...centsField(false), min: 1 },
 
     /**
      * Shareable donation link (Phase 4 slice 6): token = HMAC(DEED_QR_KEY, "donate|kidId|version");

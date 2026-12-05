@@ -95,3 +95,32 @@ export const MAX_CHECKOUT_MS = 23.5 * 3_600_000;
 
 /** Send the "full funding needed" push when an item reaches this funding percentage. */
 export const FULL_FUNDING_ALERT_PERCENT = 90;
+
+// ── Snap a Gift (owner 2026-12-05, docs/plans/photo-gifts.md) ─────────────────────────────────────────────────────
+// No platform MAXIMUM price on purpose (owner): a parent may set an optional per-child cap (Kid.photoGiftMaxCents).
+/**
+ * Money behind Christmas Magic counts toward a photo gift only once its payment is this many days old (and was not
+ * refunded or disputed): Spirit of Santa BUYS photo gifts itself, so it must never spend money a card can still
+ * claw back in the first days (owner rule "money already received").
+ */
+export const PHOTO_GIFT_CREDIT_HOLD_DAYS = 7;
+/** Added on top of the retailer's price + tax/shipping (basis points: 1000 = 10%), so small price rises are covered. */
+export const PHOTO_GIFT_BUFFER_BPS = 1000;
+/** On order day, Spirit of Santa absorbs a price rise up to this much (cents); above it → substitute / restore. */
+export const PHOTO_GIFT_ABSORB_CENTS = 1000;
+/** A child may have at most this many photo requests waiting at once (each also takes a wish-list slot). */
+export const PHOTO_GIFT_MAX_OPEN_PER_KID = 2;
+/** Daily snap limits (abuse + AI cost), all checked BEFORE the AI call. */
+export const PHOTO_GIFT_PER_KID_DAY = 3;
+export const PHOTO_GIFT_PER_FAMILY_DAY = 10;
+export const PHOTO_GIFT_PER_IP_DAY = 20;
+/** Whole-site daily circuit breaker on AI calls (runaway cost guard; the admin kill switch is the other). */
+export const PHOTO_GIFT_AI_CALLS_PER_DAY = 200;
+/** Largest photo upload (bytes) after the browser shrinks it: 2 MB. */
+export const PHOTO_GIFT_MAX_BYTES = 2 * 1024 * 1024;
+/** Longest photo edge sent to the AI (pixels): the vision model's recommended maximum. */
+export const PHOTO_GIFT_MAX_EDGE_PX = 1568;
+/** A retailer listing (price) older than this goes back to the admin to re-price before it is added. */
+export const PHOTO_GIFT_LISTING_DAYS = 14;
+/** Rejected / expired requests are purged this many days after they close. */
+export const PHOTO_GIFT_RETENTION_DAYS = 30;

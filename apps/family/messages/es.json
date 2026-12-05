@@ -305,6 +305,8 @@
       "alreadyListed": "Este regalo ya está en la lista de deseos.",
       "cap": "La lista de deseos está llena ({cap} regalos). Un padre o madre puede cambiar el límite.",
       "noPoints": "Necesitas al menos 1 de Magia Navideña libre para agregar un regalo. ¡Las buenas acciones dan más!",
+      "notEnoughMagic": "Este regalo necesita más Magia Navideña lista para usar. La Magia Navideña nueva tarda unos días en estar lista.",
+      "overParentMax": "Este regalo cuesta más que el límite que puso un padre o una madre.",
       "soldOut": "Agotado: a esta tienda no le quedan.",
       "seasonNotOpen": "La lista de deseos se puede cambiar mientras la temporada está abierta (del 1 de enero al 30 de noviembre).",
       "notRegistered": "Primero registra a este niño o niña (área de padres).",

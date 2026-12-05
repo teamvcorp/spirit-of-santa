@@ -305,6 +305,8 @@
       "alreadyListed": "This gift is already on the wish list.",
       "cap": "The wish list is full ({cap} gifts). A parent can change the limit.",
       "noPoints": "You need at least 1 spare Christmas Magic to add a gift. Good deeds earn more!",
+      "notEnoughMagic": "This gift needs more Christmas Magic that is ready to use. New Christmas Magic takes a few days to get ready.",
+      "overParentMax": "This gift costs more than the limit a parent set.",
       "soldOut": "Sold out: this store has none left.",
       "seasonNotOpen": "Wish lists can be changed while the season is open (January 1 to November 30).",
       "notRegistered": "Register this child first (parent area).",

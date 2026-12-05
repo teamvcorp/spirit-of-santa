@@ -15,6 +15,10 @@
  *    is open; escrow comes back and flows on to the next item; a reserved unit goes back to stock.
  *  - Concurrency: every change writes the kid document inside a transaction, so two changes to
  *    one kid conflict and one is retried (MongoDB write conflict) instead of double-spending.
+ *  - PHOTO MODE (Snap a Gift S2, owner 2026-12-05): a child's OWN private photo gift (house store, Item.privateForKidId
+ *    = this kid). Spirit of Santa buys it with real money, so instead of "≥ 1 available point" it needs BACKED Magic
+ *    (backing.ts: 7-day-old, not refunded/disputed money) covering the WHOLE price, respects the parent's optional
+ *    max (Kid.photoGiftMaxCents), and is filled FIRST so it is fully funded (secured) the moment it is added.
  */
 import "server-only";
 import { ownFamilyId, type Parent } from "@repo/auth/family-owner";
@@ -32,8 +36,10 @@ import {
 import { normalizeObjectId } from "@repo/lib/ids";
 import { MIN_CENTIPOINTS_TO_ADD_ITEM } from "@repo/lib/limits";
 import { itemPriceCentsToCentipoints } from "@repo/lib/points";
+import { PLATFORM_STORE_KIND, privateItemVisibleTo } from "@repo/lib/store";
 import { getSeasonState } from "@repo/stores/season";
 import { partnerStoreFilter } from "@repo/stores/house-store";
+import { backedAvailableCentipoints } from "./backing.ts";
 import { planAllocation } from "./plan.ts";
 import { CAP_STATUSES, isRemovable } from "./rules.ts";
 import { classifyFailure, LedgerDataError, RowChangedError } from "./ledger-errors.ts";
@@ -154,6 +160,12 @@ export async function allocateForKid(
 
 /** Thrown inside a transaction to roll it back when the season froze mid-request. */
 class SeasonChanged extends Error {}
+/**
+ * Thrown inside a photo-mode add to roll it back if the new gift did NOT end up fully funded. Can't happen when the
+ * backed check passed (backed ≤ available and the gift is filled first), so reaching it means a bug: nothing is
+ * written, the child is told "not enough Magic", and the error is logged.
+ */
+class PhotoNotFunded extends Error {}
 
 export type AddResult =
   | {
@@ -171,12 +183,27 @@ export type AddResult =
         | "soldOut"
         | "alreadyListed"
         | "cap"
-        | "noPoints";
+        | "noPoints"
+        /** Photo mode: backed Christmas Magic (7-day-old, clean money) doesn't cover the whole price. */
+        | "notEnoughMagic"
+        /** Photo mode: the gift costs more than the parent's optional max for this child. */
+        | "overParentMax";
     };
 
-/** A kid adds a store item to their list (family device, no PIN). */
+/**
+ * A kid adds a store item to their list (family device, no PIN). The child's OWN private photo gift goes through
+ * photo mode automatically (S5's "Put it on my list!" tile uses this same tap); anyone else's private item is refused.
+ */
 export function addToList(parent: Parent, rawKidId: string, rawItemId: string, now = new Date()): Promise<AddResult> {
-  return addItem(parent, rawKidId, rawItemId, now, { surprise: false });
+  return addItem(parent, rawKidId, rawItemId, now, { surprise: false, photoOnly: false });
+}
+
+/**
+ * Add a child's own private photo gift (S5: admin auto-add / parent's OK). Same as addToList, but refuses anything
+ * that is NOT this child's private item, so a caller meaning "the photo gift" can never add an ordinary item.
+ */
+export function addPhotoGift(parent: Parent, rawKidId: string, rawItemId: string, now = new Date()): Promise<AddResult> {
+  return addItem(parent, rawKidId, rawItemId, now, { surprise: false, photoOnly: true });
 }
 
 /**
@@ -187,16 +214,19 @@ export function addToList(parent: Parent, rawKidId: string, rawItemId: string, n
  * It still counts toward the child's gift cap and fills with Magic in the normal oldest-first order.
  */
 export function addSurprise(parent: Parent, rawKidId: string, rawItemId: string, now = new Date()): Promise<AddResult> {
-  return addItem(parent, rawKidId, rawItemId, now, { surprise: true });
+  return addItem(parent, rawKidId, rawItemId, now, { surprise: true, photoOnly: false });
 }
 
-/** The ONE add path (kid add + parent surprise). */
+/**
+ * The ONE add path (kid add + parent surprise + photo mode). Photo mode is decided by the ITEM (private to this kid),
+ * never by the caller; `photoOnly` only narrows: refuse an item that isn't a photo gift.
+ */
 async function addItem(
   parent: Parent,
   rawKidId: string,
   rawItemId: string,
   now: Date,
-  { surprise }: { surprise: boolean },
+  { surprise, photoOnly }: { surprise: boolean; photoOnly: boolean },
 ): Promise<AddResult> {
   const kidId = normalizeObjectId(rawKidId);
   const itemId = normalizeObjectId(rawItemId);
@@ -214,9 +244,9 @@ async function addItem(
         archivedAt: null,
         "registration.status": "registered",
       })
-        .select("availableCentipoints itemCap")
+        .select("availableCentipoints itemCap photoGiftMaxCents")
         .session(session)
-        .lean<{ availableCentipoints: number; itemCap?: number | null }>();
+        .lean<{ availableCentipoints: number; itemCap?: number | null; photoGiftMaxCents?: number | null }>();
       if (!kid) return { ok: false, error: "notFound" };
       // ALWAYS write the kid document first (review of 38e9eab): two adds for one kid at the same moment then
       // conflict and one retries, so the cap and duplicate checks below can't both pass. A kid's add used to get
@@ -226,26 +256,30 @@ async function addItem(
         _id: itemId,
         status: "active",
         seasonYear: season.year,
-        // Snap a Gift S1: a child's PRIVATE photo-gift item never goes through the ordinary add (another child's
-        // forged id, or a parent's surprise). Its own add (S2 "photo mode") checks backed Magic first.
-        privateForKidId: null,
       })
-        .select("storeId priceCents inventory")
+        .select("storeId priceCents inventory privateForKidId")
         .session(session)
         .lean<{
           storeId: unknown;
           priceCents?: number | null;
           inventory?: number | null;
+          privateForKidId?: unknown;
         }>();
+      // Snap a Gift: a PRIVATE item is a photo gift made for ONE child. Only that child's own add takes it, and then
+      // always in photo mode (backed Magic). Another child's (forged id) or a parent's surprise: same answer as a
+      // missing item, so nothing tells a stranger the item exists. `photoOnly` refuses every ordinary item.
+      const photo = !!item && item.privateForKidId != null;
       if (
         !item ||
         !item.priceCents ||
+        (photo && (surprise || !privateItemVisibleTo(item.privateForKidId, kidId))) ||
+        (photoOnly && !photo) ||
         !(await Store.exists({
           _id: String(item.storeId),
           status: "approved",
-          // The house store's items are bought by Spirit of Santa with money that must be 7 days old (owner rule):
-          // the ordinary add doesn't check that, so it refuses them until S2/S6 add the checked path.
-          ...partnerStoreFilter(),
+          // Photo gift: must sit in the house store (Spirit of Santa buys it). Ordinary add: partner stores only;
+          // house PUBLIC items (Kids' favorites, S6) stay refused until that slice adds the backed-Magic path.
+          ...(photo ? { kind: PLATFORM_STORE_KIND } : partnerStoreFilter()),
         }).session(session))
       )
         return { ok: false, error: "itemUnavailable" };
@@ -269,10 +303,16 @@ async function addItem(
         status: trusted({ $in: [...CAP_STATUSES] }),
       }).session(session);
       if (onList >= (kid.itemCap ?? 5)) return { ok: false, error: "cap" };
-      if (!surprise && kid.availableCentipoints < MIN_CENTIPOINTS_TO_ADD_ITEM)
+      const cost = itemPriceCentsToCentipoints(item.priceCents);
+      if (photo) {
+        // Owner rules (2026-12-05): no platform max price, but a parent may set one per child.
+        if (kid.photoGiftMaxCents != null && item.priceCents > kid.photoGiftMaxCents) return { ok: false, error: "overParentMax" };
+        // The WHOLE price must be covered by backed Magic right now (replaces the ≥1-point rule). Read inside this
+        // transaction AFTER the kid write above: a tip or another add landing meanwhile conflicts and retries.
+        if ((await backedAvailableCentipoints(kidId, session, now)) < cost) return { ok: false, error: "notEnoughMagic" };
+      } else if (!surprise && kid.availableCentipoints < MIN_CENTIPOINTS_TO_ADD_ITEM)
         return { ok: false, error: "noPoints" };
 
-      const cost = itemPriceCentsToCentipoints(item.priceCents);
       const [w] = await WishListItem.create(
         [
           {
@@ -287,13 +327,17 @@ async function addItem(
         ],
         { session },
       );
-      await allocateForKid(kidId, session, now); // writes the kid document → concurrent adds conflict + retry
+      // writes the kid document → concurrent adds conflict + retry. A photo gift is filled FIRST (firstId), so it
+      // is secured at once even if an older gift is still collecting (owner: "fully funded at once").
+      await allocateForKid(kidId, session, now, photo ? String(w!._id) : undefined);
       if ((await getSeasonState(new Date())).phase !== "open")
         throw new SeasonChanged(); // freeze landed mid-request: undo
       const after = await WishListItem.findById(w!._id)
-        .select("fundedCentipoints")
+        .select("fundedCentipoints status")
         .session(session)
         .lean();
+      // A photo gift must never sit half-funded (Spirit of Santa can't half-buy it): otherwise undo everything.
+      if (photo && (after?.status !== "fully_funded" || after.fundedCentipoints !== cost)) throw new PhotoNotFunded();
       return {
         ok: true,
         wishListItemId: String(w!._id),
@@ -304,6 +348,10 @@ async function addItem(
   } catch (err) {
     if (err instanceof SeasonChanged)
       return { ok: false, error: "seasonNotOpen" };
+    if (err instanceof PhotoNotFunded) {
+      console.error("[wishlists] photo gift not fully funded after a passing backed check: add rolled back");
+      return { ok: false, error: "notEnoughMagic" };
+    }
     throw err;
   }
 }

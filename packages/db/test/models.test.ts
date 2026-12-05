@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import mongoose from "mongoose";
-import { Deed, Item, Store, Transaction, User, WishListItem } from "../src/index.ts";
+import { Deed, Item, Kid, Store, Transaction, User, WishListItem } from "../src/index.ts";
 
 const id = () => new mongoose.Types.ObjectId();
 /** Paths that fail validation, e.g. ["priceCents"]. */
@@ -105,4 +105,13 @@ test("Item: optional private photo-gift fields (privateForKidId, photoRequestId,
   assert.equal(String(item.privateForKidId), String(kid));
   assert.equal(new Item(base).privateForKidId, undefined); // ordinary items are public
   assert.ok(errorPaths(new Item({ ...base, nameEs: "x".repeat(121) })).includes("nameEs"));
+});
+
+test("Kid: optional parent max for photo gifts (Snap a Gift S2): unset = no cap, else whole cents >= 1", () => {
+  const base = { familyId: id(), firstName: "Mia", birthYear: 2018, displayName: "M." };
+  const kid = new Kid(base);
+  assert.deepEqual(errorPaths(kid), []);
+  assert.equal(kid.photoGiftMaxCents, undefined); // no platform maximum (owner 2026-12-05)
+  assert.deepEqual(errorPaths(new Kid({ ...base, photoGiftMaxCents: 5000 })), []);
+  for (const bad of [0, -1, 12.5]) assert.ok(errorPaths(new Kid({ ...base, photoGiftMaxCents: bad })).includes("photoGiftMaxCents"), String(bad));
 });

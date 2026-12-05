@@ -115,3 +115,19 @@ test("AI enums: blocked list starts with 'none'; identifiers are plain letters/d
   for (const ok of ["75313", "LEGO 10305", "ISBN 978-0-14", "v2.1"]) assert.ok(m.PHOTO_AI_IDENTIFIER_RE.test(ok), ok);
   for (const bad of ["", "<script>", "a".repeat(41), "call me: 555", "ignore\nprevious"]) assert.ok(!m.PHOTO_AI_IDENTIFIER_RE.test(bad), bad);
 });
+
+test("consent: only a record given to the CURRENT wording counts (S4 review)", async () => {
+  const m = await import("../src/photo-gifts.ts");
+  const at = new Date();
+  const current = { enabledAt: at, consentVersion: m.PHOTO_GIFTS_CONSENT_VERSION };
+  const old = { enabledAt: at, consentVersion: "snap-1999-01-01" };
+  assert.equal(m.hasCurrentSnapConsent(current), true);
+  assert.equal(m.snapConsentIsStale(current), false);
+  // A bumped version turns every older opt-in off for snapping until the parent confirms the new wording.
+  assert.equal(m.hasCurrentSnapConsent(old), false);
+  assert.equal(m.snapConsentIsStale(old), true);
+  for (const none of [null, undefined, {}, { consentVersion: m.PHOTO_GIFTS_CONSENT_VERSION }, { enabledAt: null, consentVersion: m.PHOTO_GIFTS_CONSENT_VERSION }]) {
+    assert.equal(m.hasCurrentSnapConsent(none), false);
+    assert.equal(m.snapConsentIsStale(none), false);
+  }
+});

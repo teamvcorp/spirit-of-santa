@@ -6,8 +6,19 @@ Saved 2026-12-05 from the Claude API reference (claude-api skill, cached 2026-11
 ## Package + credentials
 - `npm install @anthropic-ai/sdk` (TypeScript SDK). Pin an EXACT version in `packages/vision/package.json`.
 - Server-only env `ANTHROPIC_API_KEY` (family + admin Vercel projects; turbo.json; .env.example). Never `NEXT_PUBLIC_`.
-  Locally: `ant auth login` also works (the zero-arg client picks it up), or set the key.
-- `new Anthropic({ timeout: 30_000, maxRetries: 1 })`. Timeout is in MILLISECONDS in TypeScript.
+  Locally: set the key in `apps/<app>/.env.local` (`ant auth login` is NOT used: we pass the key explicitly, see below).
+- Timeout is in MILLISECONDS in TypeScript. Our client: `VISION_CLIENT_OPTIONS` in packages/vision/src/index.ts.
+
+## Pinned client options (S4 review, checked in SDK 1.17.0 source)
+The zero-arg `new Anthropic()` reads several ENVIRONMENT variables that could leak or reroute a child's photo, so every
+one is pinned in code (`VISION_CLIENT_OPTIONS`; unit test "options are pinned" sets hostile env vars and checks):
+| Env var the SDK would read | Risk | Pinned to |
+|---|---|---|
+| `ANTHROPIC_BASE_URL` (client.js ~104), or a credentials profile's `base_url` when no key is given | photo sent to a proxy/gateway | `baseURL: "https://api.anthropic.com"`; key passed explicitly; blank key → "busy", client never built |
+| `ANTHROPIC_LOG` (client.js ~163); `debug` logs request options INCLUDING the body (client.js ~873) | base64 photo in Vercel logs / drains | `logLevel: "warn"` (no warn/error message in the SDK contains a request body) |
+| `ANTHROPIC_OPEN_TELEMETRY*` (internal/tracing.js ~94); content mode `content` puts message content in spans | photo in a tracing backend | `openTelemetry: { propagation: false, traces: false }` (a GIVEN option is complete; env ignored) |
+| (default `maxRetries` 2) | photo resent on timeout/408/429/5xx; notice says "sent once" | `maxRetries: 0`; one attempt, 30 s timeout; outage → "busy" (owner rule) |
+When upgrading the SDK: re-check these variables (grep `readEnv(` in client.js and internal/tracing.js).
 
 ## Model
 - `claude-opus-5-5` (the default; exact id, no date suffix). Thinking is always on (never send `{type:"disabled"}` or
@@ -52,7 +63,7 @@ Server tools (run on Anthropic's side, no client loop):
 
 ## Errors
 Typed classes: `Anthropic.RateLimitError` (429), `Anthropic.InternalServerError`/529 overloaded, `Anthropic.APIConnectionError`,
-`Anthropic.APIError` (base, `.status`). On 429/529/timeout after the SDK's retry: tell the child "the elves are busy", keep
+`Anthropic.APIError` (base, `.status`). On 429/529/timeout (one attempt, no SDK retry): tell the child "the elves are busy", keep
 nothing, don't count it against their daily limit.
 
 ## Data / privacy

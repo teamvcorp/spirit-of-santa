@@ -36,6 +36,8 @@ async function Content() {
   // Snap a Gift (S4): who has it on, and requests the elves couldn't get (the child sees nothing about these).
   const [snap, snapT] = [await parentSnapView(parent), await getTranslations("Snap.parent")];
   const snapOn = new Set(snap.kids.filter((k) => k.optedIn).map((k) => k.id));
+  // Opted in to OLDER wording (S4 review): snapping is paused until the parent confirms the new notice.
+  const snapStale = new Set(snap.kids.filter((k) => k.needsReconsent).map((k) => k.id));
   return (
     <>
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
@@ -109,6 +111,7 @@ async function Content() {
                     {tallies.has(k.id) && <>{t("tally", { nice: tallies.get(k.id)!.nice, naughty: tallies.get(k.id)!.naughty, year: tallies.get(k.id)!.listYear })} · </>}
                     {t("capLine", { cap: k.itemCap })}
                     {snap.switchOn && snapOn.has(k.id) && <> · {snapT("dashboardOn")}</>}
+                    {snap.switchOn && snapStale.has(k.id) && <> · <span data-testid={`snap-stale-${k.id}`}>{snapT("dashboardConfirm")}</span></>}
                   </p>
                   {k.registered && (
                     <div className="mt-2 flex flex-wrap items-center gap-3">

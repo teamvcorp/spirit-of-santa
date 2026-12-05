@@ -50,7 +50,7 @@ async function Content({ params }: Pick<Props, "params">) {
         ? "soldOut"
         : list.rows.some((r) => r.itemId === gift.id && countsTowardCap(r.status))
           ? "alreadyListed"
-          : list.onList >= kid.itemCap
+          : list.onList + list.waiting >= kid.itemCap // waiting snap requests hold slots too (engine/slots.ts)
             ? "cap"
             : null;
   // What paying it off in one go would cost: the SAME rule as the checkout (payUpCents, $1.50 per Christmas Magic).

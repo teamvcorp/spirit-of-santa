@@ -17,7 +17,7 @@ import "server-only";
 import { z } from "zod";
 import { ownFamilyId, type Parent } from "@repo/auth/family-owner";
 import { ipKey, takeRateLimit } from "@repo/auth/rate-limit";
-import { AuditLog, connectDb, Kid, PhotoGiftRequest, trusted, WishListItem, withTransaction, type DbSession } from "@repo/db";
+import { AuditLog, connectDb, Kid, PhotoGiftRequest, trusted, withTransaction, type DbSession } from "@repo/db";
 import { normalizeObjectId } from "@repo/lib/ids";
 import {
   PHOTO_GIFT_AI_CALLS_PER_DAY,
@@ -29,7 +29,16 @@ import {
   PHOTO_GIFT_PER_KID_DAY,
   PHOTO_GIFT_RETENTION_DAYS,
 } from "@repo/lib/limits";
-import { MAX_ONLINE_COST_CENTS, PHOTO_GIFT_OPEN_STATUSES, PHOTO_GIFTS_CONSENT_VERSION, snapWindow, type SnapRejectReason } from "@repo/lib/photo-gifts";
+import {
+  hasCurrentSnapConsent,
+  MAX_ONLINE_COST_CENTS,
+  PHOTO_GIFT_OPEN_STATUSES,
+  PHOTO_GIFTS_CONSENT_VERSION,
+  snapConsentIsStale,
+  snapWindow,
+  type SnapConsentRecord,
+  type SnapRejectReason,
+} from "@repo/lib/photo-gifts";
 import { itemPriceCentsToCentipoints } from "@repo/lib/points";
 import { DAY_MS } from "@repo/lib/time";
 import { photoGiftsSwitchOn } from "@repo/payments/settings";
@@ -37,12 +46,12 @@ import { ImageUploadError, processVisionPhoto } from "@repo/storage/images";
 import { getSeasonState } from "@repo/stores/season";
 import { identifyProduct, type VisionMessagesClient } from "@repo/vision";
 import { backedAvailableCentipoints } from "@repo/wishlists/backing";
-import { CAP_STATUSES } from "@repo/wishlists/rules";
+import { slotUse } from "@repo/wishlists/slots";
 
 const DAY_SECONDS = 24 * 3600;
 const OPEN = () => trusted({ $in: [...PHOTO_GIFT_OPEN_STATUSES] });
 
-type KidLite = { _id: unknown; firstName: string; itemCap?: number | null; photoGifts?: { enabledAt?: Date } | null; photoGiftMaxCents?: number | null };
+type KidLite = { _id: unknown; firstName: string; itemCap?: number | null; photoGifts?: SnapConsentRecord; photoGiftMaxCents?: number | null };
 
 /** The parent's own REGISTERED, not archived child (other families' children look missing). */
 async function ownKid(parent: Parent, rawKidId: string, session?: DbSession): Promise<{ kid: KidLite; fid: string; kidId: string } | null> {
@@ -53,16 +62,6 @@ async function ownKid(parent: Parent, rawKidId: string, session?: DbSession): Pr
   const q = Kid.findOne({ _id: kidId, familyId: fid, archivedAt: null, "registration.status": "registered" }).select("firstName itemCap photoGifts photoGiftMaxCents");
   const kid = await (session ? q.session(session) : q).lean<KidLite>();
   return kid ? { kid, fid, kidId } : null;
-}
-
-/** Gifts on the list + requests still waiting (each holds a slot), this season. */
-async function slotUse(kidId: string, seasonYear: number, session?: DbSession) {
-  const gifts = WishListItem.countDocuments({ kidId, seasonYear, status: trusted({ $in: [...CAP_STATUSES] }) });
-  const waiting = PhotoGiftRequest.countDocuments({ kidId, seasonYear, status: OPEN() });
-  // Sequential on purpose: never two operations at once on one transaction session (reuse map rule).
-  const g = await (session ? gifts.session(session) : gifts);
-  const w = await (session ? waiting.session(session) : waiting);
-  return { gifts: g, waiting: w };
 }
 
 export type SnapBlock = "off" | "closed" | "full" | "tooMany";
@@ -91,7 +90,8 @@ export async function snapStatus(parent: Parent, rawKidId: string, now = new Dat
   const [switchOn, season] = [await photoGiftsSwitchOn(), await getSeasonState(now)];
   const win = snapWindow(season, now);
   const { gifts, waiting } = await slotUse(own.kidId, season.year);
-  const optedIn = Boolean(own.kid.photoGifts?.enabledAt);
+  // Only consent to the CURRENT wording counts (S4 review): a bumped PHOTO_GIFTS_CONSENT_VERSION hides the link.
+  const optedIn = hasCurrentSnapConsent(own.kid.photoGifts);
   return {
     linkVisible: switchOn && optedIn && win.open,
     block: blockFor({ switchOn, optedIn, windowOpen: win.open, used: gifts + waiting, cap: own.kid.itemCap ?? 5, waiting }),
@@ -127,7 +127,11 @@ export async function kidSnapTiles(parent: Parent, rawKidId: string, now = new D
   return tiles;
 }
 
-export type ParentSnapKid = { id: string; firstName: string; optedIn: boolean; since: Date | null; maxCents: number | null };
+/**
+ * `optedIn` = consent to the CURRENT wording (snapping works). `needsReconsent` = an opt-in to OLDER wording exists:
+ * snapping is off until the parent reads the new notice and confirms; turning it off still works (S4 review).
+ */
+export type ParentSnapKid = { id: string; firstName: string; optedIn: boolean; needsReconsent: boolean; since: Date | null; maxCents: number | null };
 export type ParentSnapNote = { id: string; kidName: string; brand: string; productName: string; at: Date };
 
 /**
@@ -151,7 +155,14 @@ export async function parentSnapView(parent: Parent): Promise<{ switchOn: boolea
     .lean<{ _id: unknown; kidId: unknown; ai?: { brand?: string; productName?: string }; closedAt?: Date; updatedAt?: Date }[]>();
   return {
     switchOn,
-    kids: kids.map((k) => ({ id: String(k._id), firstName: k.firstName, optedIn: Boolean(k.photoGifts?.enabledAt), since: k.photoGifts?.enabledAt ?? null, maxCents: k.photoGiftMaxCents ?? null })),
+    kids: kids.map((k) => ({
+      id: String(k._id),
+      firstName: k.firstName,
+      optedIn: hasCurrentSnapConsent(k.photoGifts),
+      needsReconsent: snapConsentIsStale(k.photoGifts),
+      since: k.photoGifts?.enabledAt ?? null,
+      maxCents: k.photoGiftMaxCents ?? null,
+    })),
     notes: rejected
       .filter((r) => names.has(String(r.kidId)))
       .map((r) => ({ id: String(r._id), kidName: names.get(String(r.kidId))!, brand: r.ai?.brand ?? "", productName: r.ai?.productName ?? "", at: r.closedAt ?? r.updatedAt ?? new Date(0) })),
@@ -162,7 +173,8 @@ export type ParentSnapResult = { ok: true } | { ok: false; error: "notFound" | "
 
 /**
  * Parent turns Snap a Gift on/off for one child (CALLER checks the PIN). ON = the consent record: when, which parent,
- * which wording (PHOTO_GIFTS_CONSENT_VERSION); only while the kill switch is on. OFF always works: it removes the
+ * which wording (PHOTO_GIFTS_CONSENT_VERSION); only while the kill switch is on. ON also REPLACES an opt-in to older
+ * wording (re-consent; waiting requests stay), audited with the version it replaces. OFF always works: it removes the
  * record and CANCELS the child's waiting requests (they close and are purged later), in one audited transaction.
  * Compare-and-set on the current state, so a double click or two tabs can't write twice.
  */
@@ -173,13 +185,28 @@ export async function setSnapOptIn(parent: Parent, rawKidId: string, on: boolean
   const { kidId, fid } = own;
   return withTransaction(async (session): Promise<ParentSnapResult> => {
     if (on) {
-      const r = await Kid.updateOne(
-        { _id: kidId, familyId: fid, archivedAt: null, photoGifts: null },
+      // Compare-and-set: write ONLY if there is no consent to the CURRENT wording. `$ne` on the nested field matches
+      // "no record at all" (missing/null) AND "record for older wording" (S4 review: a bumped version must be
+      // re-consentable without turning off first, which would cancel the child's waiting requests).
+      // returnDocument "before" gives the replaced wording for the audit row.
+      const before = await Kid.findOneAndUpdate(
+        { _id: kidId, familyId: fid, archivedAt: null, "photoGifts.consentVersion": trusted({ $ne: PHOTO_GIFTS_CONSENT_VERSION }) },
         { $set: { photoGifts: { enabledAt: now, consentVersion: PHOTO_GIFTS_CONSENT_VERSION, byUserId: parent.id } } },
-        { session, runValidators: true },
+        { session, runValidators: true, returnDocument: "before", projection: { "photoGifts.consentVersion": 1 } },
+      ).lean<{ photoGifts?: { consentVersion?: string } | null }>();
+      if (!before) return { ok: true }; // already on for this wording (another tab): nothing to record twice
+      await AuditLog.create(
+        [
+          {
+            actorUserId: parent.id,
+            action: "photo_gift.optin",
+            targetType: "kid",
+            targetId: kidId,
+            details: { consentVersion: PHOTO_GIFTS_CONSENT_VERSION, replaces: before.photoGifts?.consentVersion ?? null },
+          },
+        ],
+        { session },
       );
-      if (r.modifiedCount !== 1) return { ok: true }; // already on (another tab): nothing to record twice
-      await AuditLog.create([{ actorUserId: parent.id, action: "photo_gift.optin", targetType: "kid", targetId: kidId, details: { consentVersion: PHOTO_GIFTS_CONSENT_VERSION } }], { session });
       return { ok: true };
     }
     const r = await Kid.updateOne({ _id: kidId, familyId: fid, photoGifts: trusted({ $ne: null }) }, { $unset: { photoGifts: 1 } }, { session });
@@ -295,10 +322,10 @@ export async function submitSnap(
     if (!again) return { ok: false, error: "notFound" };
     await Kid.updateOne({ _id: kidId }, { $set: { wishListChangedAt: now } }, { session });
     const season = await getSeasonState(now);
-    const { gifts, waiting } = await slotUse(kidId, season.year, session);
+    const { gifts, waiting } = await slotUse(kidId, season.year, { session });
     const block = blockFor({
       switchOn: await photoGiftsSwitchOn(session),
-      optedIn: Boolean(again.kid.photoGifts?.enabledAt),
+      optedIn: hasCurrentSnapConsent(again.kid.photoGifts),
       windowOpen: snapWindow(season, now).open,
       used: gifts + waiting,
       cap: again.kid.itemCap ?? 5,
@@ -309,8 +336,11 @@ export async function submitSnap(
     await AuditLog.create([{ actorUserId: parent.id, action: "photo_gift.submit", targetType: "photo_gift_request", targetId: String(req!._id), details: { kidId, category: result.fields.category } }], { session });
     return { ok: true };
   });
-  // Something changed during the AI call (switched off, opted out, list filled): nothing was saved, so it isn't the
-  // child's (or family's) daily try either. The IP + whole-site counters keep it (the AI call did happen).
-  if (!saved.ok) await undoAll([kidHit!, familyHit!]);
+  // Something changed during the AI call, so nothing was saved. A REAL, PAID AI call happened, so the FAMILY counter
+  // always keeps the hit (S4 review): otherwise a parent could opt out (or fill the list) mid-call on purpose, get
+  // the family's daily snaps back and push one family past PHOTO_GIFT_PER_FAMILY_DAY toward the site-wide budget.
+  // The CHILD's own try comes back only when their list filled up meanwhile (full / tooMany: not their doing); never
+  // for off / notFound / closed, which a parent (or the calendar) controls. The family cap still bounds any race.
+  if (!saved.ok && (saved.error === "full" || saved.error === "tooMany")) await undoAll([kidHit!]);
   return saved;
 }

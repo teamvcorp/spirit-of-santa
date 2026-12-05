@@ -241,7 +241,7 @@ So the "backed money" check can be built on fields that already exist. One catch
 - **Stored:** only the Zod-parsed, length-capped fields (verdict, category, brand ≤60, name ≤80, identifiers ≤5×40, age grade, confidence, token counts). The child only ever sees fixed copy or the admin-set name and stock image. The child's own photo is never shown back to anyone.
 
 ### 3. The AI call (new package `packages/vision`, `import "server-only"`, the only importer of `@anthropic-ai/sdk`, version pinned)
-- `identifyGiftPhoto(jpeg)`: `new Anthropic({timeout:30_000, maxRetries:1}).messages.create({model:"claude-opus-5-5", max_tokens:600, system, messages:[image(base64)+text], structured output json_schema})`. Fallback: a single forced strict tool. Confirm which one works in `docs/vendor/anthropic.md` **before** writing code.
+- `identifyGiftPhoto(jpeg)`: `new Anthropic({timeout:30_000, maxRetries:0, ...pinned options; S4 review: see docs/vendor/anthropic.md}).messages.create({model:"claude-opus-5-5", max_tokens:600, system, messages:[image(base64)+text], structured output json_schema})`. Fallback: a single forced strict tool. Confirm which one works in `docs/vendor/anthropic.md` **before** writing code.
 - Schema rules: `additionalProperties:false`, every field required, **no price, approve, URL or prose field**.
   - verdict enum
   - contains_person

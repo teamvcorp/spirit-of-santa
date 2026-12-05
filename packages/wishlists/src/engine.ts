@@ -28,7 +28,6 @@ import {
   connectDb,
   Item,
   Kid,
-  PhotoGiftRequest,
   Store,
   Transaction,
   trusted,
@@ -37,7 +36,6 @@ import {
   type DbSession,
 } from "@repo/db";
 import { normalizeObjectId } from "@repo/lib/ids";
-import { PHOTO_GIFT_OPEN_STATUSES } from "@repo/lib/photo-gifts";
 import { MIN_CENTIPOINTS_TO_ADD_ITEM } from "@repo/lib/limits";
 import { itemPriceCentsToCentipoints } from "@repo/lib/points";
 import { PLATFORM_STORE_KIND, privateItemVisibleTo } from "@repo/lib/store";
@@ -46,6 +44,7 @@ import { partnerStoreFilter } from "@repo/stores/house-store";
 import { backedAvailableCentipoints } from "./backing.ts";
 import { planAllocation } from "./plan.ts";
 import { CAP_STATUSES, isRemovable } from "./rules.ts";
+import { listFull, slotUse } from "./slots.ts";
 import { classifyFailure, LedgerDataError, RowChangedError } from "./ledger-errors.ts";
 
 
@@ -212,7 +211,8 @@ export function addToList(parent: Parent, rawKidId: string, rawItemId: string, n
  *  - kid tap "Put it on my list!": PhotoGiftRequest { _id: photoRequestId, kidId, status: "ready_needs_magic" };
  *  - parent's Yes (PIN checked by the caller): status "pending_parent";
  *  - admin auto-add at approval: the request the admin just approved;
- * and ALWAYS the parent's opt-in (Kid.photoGifts) + PlatformSettings.photoGiftsEnabled (kill switch).
+ * and ALWAYS the parent's CURRENT opt-in (hasCurrentSnapConsent(Kid.photoGifts) from @repo/lib/photo-gifts: an
+ * opt-in to older wording does NOT count, S4 review) + PlatformSettings.photoGiftsEnabled (kill switch).
  * Keep it READ-ONLY: addItem may still return a refusal AFTER the gate (cap, money), and a returned refusal
  * COMMITS the transaction, so a write here (e.g. request → "added") would stick on a failed add. The request status
  * + `photo_gift.add` audit row belong after success (S5: add an in-transaction onAdded hook; CODEMAP gotcha 3).
@@ -348,21 +348,12 @@ async function addItem(
       )
         return { ok: false, error: "alreadyListed" };
       // The cap counts EVERY gift, surprises included (owner): the child sees a wrapped gift in that slot.
-      const onList = await WishListItem.countDocuments({
-        kidId,
-        seasonYear: season.year,
-        status: trusted({ $in: [...CAP_STATUSES] }),
-      }).session(session);
       // Snap a Gift (owner 2026-12-05): a photo request still waiting HOLDS a slot too, so the child is never told
       // "list full" after the elves found their gift. The request being added right now (photo mode) is not counted:
       // it is turning into this very wish row. (The snap writes the kid document too, so it conflicts with this add.)
-      const waiting = await PhotoGiftRequest.countDocuments({
-        kidId,
-        seasonYear: season.year,
-        status: trusted({ $in: [...PHOTO_GIFT_OPEN_STATUSES] }),
-        ...(photo && item.photoRequestId != null ? { _id: trusted({ $ne: String(item.photoRequestId) }) } : {}),
-      }).session(session);
-      if (onList + waiting >= (kid.itemCap ?? 5)) return { ok: false, error: "cap" };
+      // ONE slot rule for engine + pages (slots.ts, S4 review).
+      const used = await slotUse(kidId, season.year, { session, excludeRequestId: photo && item.photoRequestId != null ? String(item.photoRequestId) : null });
+      if (listFull(used, kid.itemCap)) return { ok: false, error: "cap" };
       const cost = itemPriceCentsToCentipoints(item.priceCents);
       if (photo) {
         // Owner rules (2026-12-05): no platform max price, but a parent may set one per child.

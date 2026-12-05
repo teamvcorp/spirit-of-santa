@@ -14,8 +14,11 @@ import {
   identifyProduct,
   isBusyError,
   jpegSize,
+  VISION_BASE_URL,
+  VISION_CLIENT_OPTIONS,
   VISION_MAX_TOKENS,
   VISION_MODEL,
+  visionClient,
   type VisionMessagesClient,
 } from "../src/index.ts";
 
@@ -153,7 +156,7 @@ test("our Zod mirror: unknown keys or enums → unusable; long text cut; odd ide
   assert.deepEqual(await identifyProduct(jpeg(500), { client }), { kind: "reject", reason: "unsure" });
 });
 
-test("API trouble → busy (after the SDK's retry): 429, 529, 500, timeout, connection; config errors → busy too", async () => {
+test("API trouble → busy (one attempt, no SDK retry): 429, 529, 500, timeout, connection; config errors → busy too", async () => {
   const errors: Error[] = [
     new Anthropic.RateLimitError(429, undefined, "rate", new Headers()),
     new Anthropic.InternalServerError(529, undefined, "overloaded", new Headers()),
@@ -188,4 +191,35 @@ test("the fake is impossible in production: needs NODE_ENV != production, not Ve
   assert.equal(fakeVisionAllowed({ NODE_ENV: "development", SOS_FAKE_VISION: "1", VERCEL: "1" }), false);
   assert.equal(fakeVisionAllowed({ NODE_ENV: "development" }), false);
   assert.equal(fakeVisionAllowed({ NODE_ENV: "development", SOS_FAKE_VISION: "true" }), false);
+});
+
+test("the real client's options are pinned in code: no env var can reroute, log or trace the photo (S4 review)", () => {
+  // No key → no client at all (the SDK's credential chain / profiles are never consulted); the caller says "busy".
+  assert.equal(visionClient({ NODE_ENV: "test" }), null);
+  assert.equal(visionClient({ NODE_ENV: "test", ANTHROPIC_API_KEY: "   " }), null);
+  // Hostile environment: every variable the SDK would otherwise read for these settings.
+  const hostile = {
+    ANTHROPIC_BASE_URL: "https://gateway.example.invalid",
+    ANTHROPIC_LOG: "debug",
+    ANTHROPIC_OPEN_TELEMETRY: "true",
+    ANTHROPIC_OPEN_TELEMETRY_TRACES_CONTENT_MODE: "content",
+  } as const;
+  const saved = Object.fromEntries(Object.keys(hostile).map((k) => [k, process.env[k]]));
+  Object.assign(process.env, hostile);
+  try {
+    const c = visionClient({ NODE_ENV: "test", ANTHROPIC_API_KEY: "sk-ant-test-not-real" }) as unknown as Anthropic;
+    assert.ok(c instanceof Anthropic);
+    assert.equal(c.baseURL, VISION_BASE_URL);
+    assert.equal(c.logLevel, "warn");
+    assert.equal(c.maxRetries, 0); // "sent once" (parent notice): no hidden resend of the photo
+    assert.equal(c.timeout, VISION_CLIENT_OPTIONS.timeout);
+    assert.equal(c.openTelemetry.traces.enabled, false);
+    assert.equal(c.openTelemetry.traces.contentMode, "metadata_only");
+    assert.equal(c.openTelemetry.propagation, false);
+  } finally {
+    for (const [k, v] of Object.entries(saved)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
 });

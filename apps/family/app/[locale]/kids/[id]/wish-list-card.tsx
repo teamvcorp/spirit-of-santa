@@ -28,7 +28,7 @@ export async function WishListCard({ kidId, registered, cap, list, snap }: { kid
       <div id="wishlist" className="mb-3 flex flex-wrap items-center justify-between gap-3 scroll-mt-6">
         <div>
           <h2 className="text-lg font-semibold">{t("listTitle")}</h2>
-          <p className="text-sm text-muted" data-testid="wish-count">{t("listCount", { count: list.onList + snap.tiles.length, cap })}</p>
+          <p className="text-sm text-muted" data-testid="wish-count">{t("listCount", { count: list.onList + list.waiting, cap })}</p>
         </div>
         {registered && list.seasonOpen && (
           <Link href={`/kids/${kidId}/gifts`} className={buttonClass()}>

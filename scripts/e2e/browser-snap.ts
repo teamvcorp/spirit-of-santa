@@ -13,15 +13,16 @@
 import { randomBytes } from "node:crypto";
 import sharp from "sharp";
 import { chromium, type Page } from "playwright-core";
-import { AuditLog, connectDb, Family, Kid, PhotoGiftRequest, PlatformSettings, RateLimit, Season, User } from "@repo/db";
+import { AuditLog, connectDb, Family, Item, Kid, PhotoGiftRequest, PlatformSettings, RateLimit, Season, User } from "@repo/db";
 import { hashSecret } from "@repo/auth/password";
-import { submitSnap } from "@repo/families/photo-gifts";
+import { setSnapOptIn, submitSnap } from "@repo/families/photo-gifts";
+import { giftDetail } from "@repo/wishlists/catalog";
 import { DAY_MS } from "@repo/lib/time";
 import { PHOTO_GIFTS_CONSENT_VERSION, snapWindow } from "@repo/lib/photo-gifts";
 import { calendarDateIn, getSeasonYear, isoDay } from "@repo/lib/season";
 import { setPhotoGiftsEnabled } from "@repo/payments/settings";
 import { getSeasonState } from "@repo/stores/season";
-import { fakeVisionClient, FAKE_VISION_WIDTHS as W } from "@repo/vision";
+import { fakeVisionClient, FAKE_VISION_WIDTHS as W, type VisionMessagesClient } from "@repo/vision";
 import { makeChecks } from "./lib.ts";
 
 const [base] = process.argv.slice(2);
@@ -75,6 +76,11 @@ const kidKey = `snap:kid:${K}`;
 const famKey = `snap:family:${F}`;
 const resetKidCounters = () => RateLimit.collection.deleteMany({ key: { $in: [kidKey, famKey] } });
 const kidCount = async () => (await RateLimit.collection.find({ key: kidKey }).toArray()).reduce((n, d) => n + (d.count as number), 0);
+const famCount = async () => (await RateLimit.collection.find({ key: famKey }).toArray()).reduce((n, d) => n + (d.count as number), 0);
+/** The fake, but `during()` runs WHILE the "AI call" is in flight (a parent acting in another tab meanwhile). */
+const racing = (during: () => Promise<unknown>): VisionMessagesClient => ({
+  beta: { messages: { create: async (body) => (await during(), fake.beta.messages.create(body)) } },
+});
 const requests = () => PhotoGiftRequest.countDocuments({ kidId: K });
 
 // A plain JPEG of the given WIDTH (the fake reads the width to pick its answer).
@@ -227,6 +233,32 @@ try {
   const third = await snapNow(W.ok);
   check("…and the server refuses a third", !third.ok && third.error === "tooMany");
 
+  // 7b. S4 review: the add pages count WAITING requests like the engine does. 0 gifts + 2 waiting with a cap of 2 =
+  // full: the kid's gift page and the parent's surprise page both say so and disable Add (before: Add was offered).
+  let giftId: string | null = null;
+  for (const c of await Item.find({ status: "active", privateForKidId: null }).select("_id").limit(60).lean<{ _id: unknown }[]>()) {
+    const d = await giftDetail(String(c._id));
+    if (d && !d.soldOut) {
+      giftId = d.id;
+      break;
+    }
+  }
+  if (!giftId) check("found an active gift in the dev DB for the 'list full' page checks", false);
+  else {
+    await Kid.updateOne({ _id: K }, { $set: { itemCap: 2 } });
+    await page.goto(`${base}/kids/${K}`);
+    await page.locator('main:visible [data-testid="wish-count"]').waitFor({ timeout: 60_000 });
+    check("kid's 'N of cap' counts the 2 waiting requests", (await page.locator('main:visible [data-testid="wish-count"]').innerText()).includes("2"));
+    for (const [label, path] of [["kid gift page", `/kids/${K}/gifts/${giftId}`], ["parent surprise page", `/kids/${K}/surprise/${giftId}`]] as const) {
+      await page.goto(`${base}${path}`);
+      await page.locator('main:visible [data-testid="gift-cost"]').waitFor({ timeout: 60_000 });
+      const main = await page.locator("main:visible").innerText();
+      const add = page.locator("main:visible form button[type=submit]").last();
+      check(`${label}: 2 waiting + cap 2 → 'The wish list is full (2 gifts)' and Add disabled`, main.includes("The wish list is full (2 gifts)") && (await add.isDisabled()), page.url());
+    }
+    await Kid.updateOne({ _id: K }, { $set: { itemCap: 5 } });
+  }
+
   // 8. A request the elves couldn't get: the PARENT sees a note, the child sees nothing about it.
   const BRAND = `Brand${tag}`;
   await PhotoGiftRequest.create({
@@ -253,6 +285,54 @@ try {
   await page.goto(`${base}/kids/${K}`);
   await page.locator('main:visible [data-testid="wish-count"]').waitFor({ timeout: 60_000 });
   check("after opt-out: no link and no tiles for the child", (await page.locator('main:visible [data-testid="snap-link"]').count()) === 0 && (await page.locator('main:visible [data-testid="snap-tile"]').count()) === 0);
+
+  // 10. S4 review: a REAL AI call always keeps the FAMILY's daily hit. (a) The parent opts out DURING the call →
+  // "off", nothing saved, kid + family counters both keep it (no refund loop past the family cap).
+  check("re-opt-in (service)", (await setSnapOptIn(parent, K, true)).ok);
+  await resetKidCounters();
+  const before10 = await requests();
+  const optOutRace = await submitSnap(parent, K, await blobOf(W.ok), { ip: IP, client: racing(() => setSnapOptIn(parent, K, false)) });
+  check("opt-out during the AI call: 'off', nothing saved", !optOutRace.ok && optOutRace.error === "off" && (await requests()) === before10, JSON.stringify(optOutRace));
+  check("…and the kid + family counters KEEP the hit (a paid AI call happened)", (await kidCount()) === 1 && (await famCount()) === 1, `kid ${await kidCount()} family ${await famCount()}`);
+  // (b) The list fills DURING the call → "full": only the child's own try comes back; the family hit stays.
+  check("re-opt-in again (service)", (await setSnapOptIn(parent, K, true)).ok);
+  await resetKidCounters();
+  await Kid.updateOne({ _id: K }, { $set: { itemCap: 1 } });
+  const fillRace = await submitSnap(parent, K, await blobOf(W.ok), {
+    ip: IP,
+    client: racing(() => PhotoGiftRequest.create({ familyId: F, kidId: K, seasonYear: state.year, status: "pending_admin", ai: { category: "toy", screenPhoto: false, brand: "B", productName: "Filler", visibleIdentifiers: [], ageGrade: "6_8", confidence: "high", model: "claude-opus-5-5" } })),
+  });
+  check("list filled during the AI call: 'full', nothing extra saved", !fillRace.ok && fillRace.error === "full" && (await PhotoGiftRequest.countDocuments({ kidId: K, status: "pending_admin" })) === 1, JSON.stringify(fillRace));
+  check("…the child's try comes back, the family hit stays", (await kidCount()) === 0 && (await famCount()) === 1, `kid ${await kidCount()} family ${await famCount()}`);
+  await Kid.updateOne({ _id: K }, { $set: { itemCap: 5 } });
+
+  // 11. S4 review: consent to OLDER wording does not count. Simulate a bumped PHOTO_GIFTS_CONSENT_VERSION by making
+  // the stored record older; one request is still waiting (from 10b) and must survive the re-consent.
+  const OLD = "snap-e2e-older";
+  await Kid.updateOne({ _id: K }, { $set: { "photoGifts.consentVersion": OLD } });
+  await resetKidCounters();
+  const staleTry = await snapNow(W.ok);
+  check("stale consent: the server refuses a snap ('off'), nothing counted", !staleTry.ok && staleTry.error === "off" && (await kidCount()) === 0, JSON.stringify(staleTry));
+  await page.goto(`${base}/kids/${K}`);
+  await page.locator('main:visible [data-testid="wish-count"]').waitFor({ timeout: 60_000 });
+  check("stale consent: no 'Snap a gift' link for the child", (await page.locator('main:visible [data-testid="snap-link"]').count()) === 0);
+  await page.goto(`${base}/parent`);
+  await page.locator("main:visible h1").first().waitFor({ timeout: 60_000 });
+  check("parent dashboard: 'paused, please confirm the new notice'", (await page.locator(`main:visible [data-testid="snap-stale-${K}"]`).count()) === 1 && !(await page.locator("main:visible").innerText()).includes("Snap a Gift: on"));
+  await page.goto(`${base}/parent/kids/${K}`);
+  const card3 = page.locator('main:visible [data-testid="snap-card"]');
+  await card3.waitFor({ timeout: 60_000 });
+  if (page.url().includes("/parent/pin")) throw new Error("PIN expired mid-test");
+  check("parent card: asks to confirm the new notice (not 'On since')", (await card3.locator('[data-testid="snap-state"]').getAttribute("data-on")) === "stale" && (await card3.locator('[data-testid="snap-optout"]').count()) === 1);
+  await hydrated(page);
+  await card3.locator('[data-testid="snap-optin"] button[type=submit]').click();
+  await card3.locator('[data-testid="snap-state"][data-on="true"]').waitFor({ timeout: 60_000 });
+  const reconsented = await Kid.findById(K).lean();
+  const reAudit = await AuditLog.findOne({ action: "photo_gift.optin", targetId: K, "details.replaces": OLD }).lean();
+  check("confirming replaces the record with the current wording, audited with the replaced version", reconsented?.photoGifts?.consentVersion === PHOTO_GIFTS_CONSENT_VERSION && reAudit?.details?.consentVersion === PHOTO_GIFTS_CONSENT_VERSION);
+  check("re-consent does NOT cancel the waiting request", (await PhotoGiftRequest.countDocuments({ kidId: K, status: "pending_admin" })) === 1);
+  const afterConfirm = await snapNow(W.ok);
+  check("after confirming: snapping works again", afterConfirm.ok, JSON.stringify(afterConfirm));
 
   check("no browser errors", errors.length === 0);
   if (errors.length) console.log(errors);

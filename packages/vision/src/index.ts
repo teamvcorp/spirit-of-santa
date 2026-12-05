@@ -28,8 +28,31 @@ export const VISION_MODEL = "claude-opus-5-5";
 export const VISION_MAX_TOKENS = 600;
 /** Server-side refusal fallback (plan "AI backup" 1): a safety decline is retried on a fallback model in the SAME call. */
 export const VISION_FALLBACK_BETA = "server-side-fallback-2026-07-01";
-/** Milliseconds (TypeScript SDK unit). With maxRetries 1 the worst case is about 2 × 30 s. */
+/** Milliseconds (TypeScript SDK unit). One attempt only (VISION_CLIENT_OPTIONS.maxRetries 0), so at most 30 s. */
 export const VISION_TIMEOUT_MS = 30_000;
+/** The ONLY host a child's photo may go to (plan: no gateway or proxy). Pinned in code, never from the environment. */
+export const VISION_BASE_URL = "https://api.anthropic.com";
+
+/**
+ * Every SDK client option that could otherwise come from an ENVIRONMENT variable, pinned in code (S4 review). Checked
+ * against SDK 1.17.0 (docs/vendor/anthropic.md "Pinned client options"):
+ *  - baseURL: ANTHROPIC_BASE_URL (or a credentials profile's base_url) could reroute the photo to a proxy/gateway.
+ *  - logLevel "warn": ANTHROPIC_LOG=debug logs the full request options INCLUDING the body (the base64 photo). No
+ *    warn/error message in the SDK contains a request body; our own logFailure() reports errors (class + status only).
+ *  - openTelemetry: traces OFF and no trace headers. ANTHROPIC_OPEN_TELEMETRY_TRACES_CONTENT_MODE=content would put
+ *    message content (the photo) into spans. A GIVEN option is complete: the SDK then ignores those variables.
+ *  - maxRetries 0: the parent's notice says the picture is "sent once". The SDK would otherwise resend the whole photo
+ *    on a timeout / 408 / 429 / 5xx, and the owner's rule already handles an outage ("elves are busy", try later,
+ *    the child's snaps are given back), so a hidden retry adds little.
+ * The API key is passed explicitly too, so the SDK never falls back to its credential chain / profiles (see visionClient).
+ */
+export const VISION_CLIENT_OPTIONS = Object.freeze({
+  baseURL: VISION_BASE_URL,
+  timeout: VISION_TIMEOUT_MS,
+  maxRetries: 0,
+  logLevel: "warn",
+  openTelemetry: Object.freeze({ propagation: false, traces: false }),
+} as const);
 
 type CreateParams = Anthropic.Beta.Messages.MessageCreateParamsNonStreaming;
 type Message = Anthropic.Beta.Messages.BetaMessage;
@@ -95,8 +118,9 @@ export function decide(a: IdentifyAnswer, model: string): IdentifyResult {
 }
 
 /**
- * Our outage cases (plan "AI backup" 2): connection problems and timeouts, 408, 429, 5xx and 529 overloaded, AFTER the
- * SDK's own single retry. The child sees "the elves are busy" and it doesn't count against their daily limit.
+ * Our outage cases (plan "AI backup" 2): connection problems and timeouts, 408, 429, 5xx and 529 overloaded (ONE
+ * attempt, no SDK retry: the photo is sent once). The child sees "the elves are busy" and it doesn't count against
+ * their daily limit.
  */
 export function isBusyError(e: unknown): boolean {
   return (
@@ -120,14 +144,18 @@ export function fakeVisionAllowed(env: Record<string, string | undefined> = proc
 let realClient: Anthropic | null = null;
 /**
  * The client a server action should use: the fake (dev E2E only, see fakeVisionAllowed) or the real SDK client,
- * created lazily on first use. The zero-arg constructor reads ANTHROPIC_API_KEY (locally, `ant auth login` works too).
+ * created lazily on first use with VISION_CLIENT_OPTIONS + the key from ANTHROPIC_API_KEY. null = no key set: the
+ * caller answers "busy" and the SDK is never built, so its credential chain (profiles that may bring their own
+ * base_url) is never consulted. (Locally: put the key in apps/<app>/.env.local; `ant auth login` is NOT used.)
  */
-export function visionClient(): VisionMessagesClient {
-  if (fakeVisionAllowed()) {
+export function visionClient(env: Record<string, string | undefined> = process.env): VisionMessagesClient | null {
+  if (fakeVisionAllowed(env)) {
     console.warn("[vision] SOS_FAKE_VISION=1: using the FAKE vision client (development only)");
     return fakeVisionClient();
   }
-  realClient ??= new Anthropic({ timeout: VISION_TIMEOUT_MS, maxRetries: 1 });
+  const apiKey = env.ANTHROPIC_API_KEY?.trim();
+  if (!apiKey) return null;
+  realClient ??= new Anthropic({ ...VISION_CLIENT_OPTIONS, openTelemetry: { ...VISION_CLIENT_OPTIONS.openTelemetry }, apiKey });
   return realClient;
 }
 
@@ -135,7 +163,7 @@ export function visionClient(): VisionMessagesClient {
 function logFailure(what: string, e?: unknown) {
   const name = e instanceof Error ? e.constructor.name : typeof e;
   const status = e instanceof Anthropic.APIError ? ` ${String(e.status ?? "")}` : "";
-  console.error(`[vision] ${what}: ${name}${status}`);
+  console.error(e === undefined ? `[vision] ${what}` : `[vision] ${what}: ${name}${status}`);
 }
 
 /**
@@ -148,6 +176,10 @@ export async function identifyProduct(jpeg: Uint8Array, { client }: { client?: V
   let msg: Message;
   try {
     const c = client ?? visionClient();
+    if (!c) {
+      logFailure("ANTHROPIC_API_KEY is not set");
+      return { kind: "busy" };
+    }
     msg = await c.beta.messages.create(buildIdentifyRequest(Buffer.from(jpeg).toString("base64")));
   } catch (e) {
     logFailure(isBusyError(e) ? "API busy or unreachable" : "API call failed (check ANTHROPIC_API_KEY / request)", e);

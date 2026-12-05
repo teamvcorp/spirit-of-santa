@@ -111,6 +111,24 @@ export function withinAbsorbLimit(priceCents: number, actualCostCents: number): 
 // snap-2026-12-05 (S4): first wording ("the photo goes to our AI provider to name the product; we never keep it").
 export const PHOTO_GIFTS_CONSENT_VERSION = "snap-2026-12-05";
 
+/** The stored consent record (Kid.photoGifts), as far as the checks below need it. */
+export type SnapConsentRecord = { enabledAt?: Date | null; consentVersion?: string | null } | null | undefined;
+
+/**
+ * THE ONE "is this child opted in?" rule (S4 review): a record counts ONLY if it was given to the CURRENT wording.
+ * Bumping PHOTO_GIFTS_CONSENT_VERSION therefore switches every older opt-in off for snapping until the parent reads
+ * the new notice and confirms (COPPA: collection must rest on consent to the notice in force). Use it everywhere:
+ * snap link/page, submitSnap's save transaction, the parent card and S5's add gate. Never test `enabledAt` alone.
+ */
+export function hasCurrentSnapConsent(rec: SnapConsentRecord): boolean {
+  return Boolean(rec?.enabledAt) && rec?.consentVersion === PHOTO_GIFTS_CONSENT_VERSION;
+}
+
+/** A record exists but for OLDER wording: the parent card asks to confirm the new wording (snapping is off until then). */
+export function snapConsentIsStale(rec: SnapConsentRecord): boolean {
+  return Boolean(rec?.enabledAt) && rec?.consentVersion !== PHOTO_GIFTS_CONSENT_VERSION;
+}
+
 /**
  * Request life cycle (docs/plans/photo-gifts.md): pending_admin → (pending_parent) → ready_needs_magic | added;
  * or rejected / expired / cancelled (closed: purged PHOTO_GIFT_RETENTION_DAYS later).

@@ -55,7 +55,7 @@ async function Content({ params }: Pick<Props, "params">) {
         ? "soldOut"
         : list.rows.some((r) => r.itemId === gift.id && countsTowardCap(r.status))
           ? "alreadyListed"
-          : list.onList >= kid.itemCap
+          : list.onList + list.waiting >= kid.itemCap // waiting snap requests hold slots too (engine/slots.ts)
             ? "cap"
             : kid.availableCentipoints < MIN_CENTIPOINTS_TO_ADD_ITEM
               ? "noPoints"

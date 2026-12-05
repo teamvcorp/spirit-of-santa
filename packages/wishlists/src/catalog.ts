@@ -29,6 +29,7 @@ import { getSeasonState } from "@repo/stores/season";
 import { christmasMagicDonorStoreIds } from "@repo/stores/partners";
 import { partnerStoreFilter } from "@repo/stores/house-store";
 import { countsTowardCap, isRemovable, maskSurprise } from "./rules.ts";
+import { waitingPhotoRequests } from "./slots.ts";
 
 export const GIFT_SORTS = ["price_asc", "price_desc", "name", "store"] as const;
 export type GiftSort = (typeof GIFT_SORTS)[number];
@@ -240,7 +241,11 @@ export type WishRow = {
   surprise: boolean;
 };
 
-export type KidWishList = { rows: WishRow[]; seasonOpen: boolean; onList: number };
+/**
+ * `onList` = gifts counting toward the cap; `waiting` = Snap a Gift requests still waiting (each holds a slot too).
+ * The list is full when `onList + waiting >= itemCap` (the engine's rule, slots.ts): pages MUST use both.
+ */
+export type KidWishList = { rows: WishRow[]; seasonOpen: boolean; onList: number; waiting: number };
 
 /**
  * A kid's list for THIS season, in funding order (oldest first = the order new points fill it).
@@ -297,5 +302,7 @@ export async function kidWishList(
       surprise: Boolean(w.surprise),
     }),
   ).map((r) => (reveal ? r : maskSurprise(r)));
-  return { rows: list, seasonOpen, onList: list.filter((r) => countsTowardCap(r.status)).length };
+  // Same waiting count as the engine's cap check (slots.ts), so the "list is full" hint never disagrees with Add.
+  const waiting = await waitingPhotoRequests(kidId, season.year);
+  return { rows: list, seasonOpen, onList: list.filter((r) => countsTowardCap(r.status)).length, waiting };
 }

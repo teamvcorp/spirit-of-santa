@@ -1244,11 +1244,16 @@ bottom of the spec. Charity on receipts = The Von Der Becke Academy Corp (EIN 46
     `identifyAnswerSchema` (length caps, identifier regex, control/format chars stripped). `decide()` order: person →
     personal_text → blocked → not_product → (not a single product | low confidence | no name) unsure → ok. Any thrown
     error (timeout, connection, 429, 5xx/529, auth/config) → busy, logged as class + status only. Real client is lazy
-    `new Anthropic({ timeout: 30_000, maxRetries: 1 })`. `isJpeg`/`jpegSize` (src/jpeg.ts). DEV FAKE `fakeVisionClient()`
+    `visionClient(env?)` = `new Anthropic({ ...VISION_CLIENT_OPTIONS, apiKey })` with EVERY env-readable option pinned
+    (review): baseURL https://api.anthropic.com, logLevel "warn" (ANTHROPIC_LOG=debug would log the base64 photo),
+    openTelemetry {propagation:false, traces:false}, timeout 30 s, maxRetries 0 ("sent once"); blank key → null → busy
+    (the SDK's credential chain/profiles are never used). Table in docs/vendor/anthropic.md "Pinned client options". `isJpeg`/`jpegSize` (src/jpeg.ts). DEV FAKE `fakeVisionClient()`
     (src/fake.ts) answers by the JPEG WIDTH (`FAKE_VISION_WIDTHS` 301 ok … 309 busy, 310 broken JSON); used only when
     `fakeVisionAllowed()` = NODE_ENV !== production AND no VERCEL AND SOS_FAKE_VISION=1 (warning logged each use).
-    Tests test/vision.test.ts (10: every branch, request shape, fake guard). Notes docs/vendor/anthropic.md.
-  - `@repo/lib/photo-gifts`: PHOTO_GIFTS_CONSENT_VERSION, PHOTO_GIFT_STATUSES (+ OPEN pending_admin/pending_parent/
+    Tests test/vision.test.ts (11: every branch, request shape, fake guard, options pinned against hostile env vars).
+    Notes docs/vendor/anthropic.md.
+  - `@repo/lib/photo-gifts`: PHOTO_GIFTS_CONSENT_VERSION + `hasCurrentSnapConsent(rec)` (THE opt-in rule: enabledAt AND
+    consentVersion === current; review) / `snapConsentIsStale(rec)` (record for OLDER wording → parent must confirm), PHOTO_GIFT_STATUSES (+ OPEN pending_admin/pending_parent/
     ready_needs_magic, CLOSED rejected/expired/cancelled, isOpenPhotoGiftStatus), AI enums (verdicts, categories,
     blocked categories, age grades, confidence), caps PHOTO_AI_*, SNAP_REJECT_REASONS, `PhotoAiFields`, `snapWindow(state,
     now)` {open, lastDay, closesAt} with lastDay = freeze − PHOTO_GIFT_SNAP_CLOSE_DAYS_BEFORE_FREEZE (16, @repo/lib/limits:
@@ -1264,25 +1269,34 @@ bottom of the spec. Charity on receipts = The Von Der Becke Academy Corp (EIN 46
     idempotent, never below 0). `processVisionPhoto(file, {maxBytes, maxEdgePx})` (@repo/storage/images: size, sniff,
     sharp autoOrient + resize ≤1568 + mozjpeg q85; EXIF gone; in memory only).
   - Engine cap: addItem counts OPEN photo requests (this season) as used slots (photo mode excludes its own request), so
-    an approval can never find the list full. `photoGiftsSwitchOn(session?)` + `setPhotoGiftsEnabled(adminId, from, to)`
+    an approval can never find the list full. ONE slot rule (review): `@repo/wishlists/slots` `slotUse(kidId, year,
+    {session?, excludeRequestId?})` {gifts, waiting} + `waitingPhotoRequests` + `listFull(used, cap)`, used by the
+    engine, snapStatus/submitSnap and `kidWishList` (now returns `waiting`); the kid gift page + parent surprise page
+    pre-checks and the "N of cap" line all use `list.onList + list.waiting`. `photoGiftsSwitchOn(session?)` + `setPhotoGiftsEnabled(adminId, from, to)`
     (@repo/payments/settings: compare-and-set on `from` → "changed"; audited settings.update).
   - `@repo/families/photo-gifts` (NEW): `snapStatus` {linkVisible, block off|closed|tooMany|full, lastDay},
     `kidSnapTiles` (checking | grownUp | needsMagic N; fixed words, never AI text; closed requests show nothing),
-    `parentSnapView` {switchOn, kids (optedIn, since, maxCents), notes = rejected requests, AI text for the PARENT only},
-    `setSnapOptIn` (on needs the switch; off always works + cancels open requests; compare-and-set; audited),
+    `parentSnapView` {switchOn, kids (optedIn = CURRENT consent, needsReconsent, since, maxCents), notes = rejected
+    requests, AI text for the PARENT only},
+    `setSnapOptIn` (on needs the switch; on = compare-and-set on `photoGifts.consentVersion $ne current`, so it also
+    REPLACES an older-wording record without cancelling waiting requests, audited optin {consentVersion, replaces};
+    off always works + cancels open requests; audited),
     `setPhotoGiftMax` (Zod 1..MAX_ONLINE_COST_CENTS or null; compare-and-set on the old value; audited from → to),
     `submitSnap(parent, kidId, photo, {ip, now?, client?})`: ownership → snapStatus block → size → RESERVE daily limits
     (kid 3, family 10, IP 20, site-wide AI 200; any over → all undone, "limit") → processVisionPhoto (bad → undone,
     badPhoto) → identifyProduct → photo buffer dropped → busy gives back the kid + family hits only (IP + site keep it) →
     reject audited anonymously (kid id + reason) → ONE transaction re-checks everything (writes Kid.wishListChangedAt so a
     parallel engine add conflicts) and creates the pending_admin request + audit photo_gift.submit {kidId, category};
-    a block found there also gives back the kid + family hits.
+    a block found there (after a REAL AI call) keeps the FAMILY hit always (review: no opt-out-mid-call refund loop past
+    the family cap) and gives back only the KID hit, only for full/tooMany (never off/notFound/closed).
   - Family app: /kids/[id]/snap (child page, NO PIN; disclosure always shown; blocked → one fixed message; else tip,
     last day, `SnapForm`: `<input type=file accept=image/* capture=environment>` → canvas rotate/shrink ≤1568 JPEG 0.85
     (EXIF dropped in the browser) → `snapAction` (requireParent → Zod shape → clientIp → submitSnap → refresh)). Wish
     list card: snap tiles (count toward "N of cap") + "Snap a gift I found" link. Parent: SnapCard on /parent/kids/[id]
     (only when the switch is on; consent text naming Anthropic; `SnapOptInForm`, `SnapMaxForm` dollars →
-    parseDollarsToCents on the server), dashboard "Snap a Gift: on" + "We couldn't get this one for {name}: {product}"
+    parseDollarsToCents on the server; stale consent → `data-on="stale"` "confirm the new notice" + separate
+    `snap-optout` form), dashboard "Snap a Gift: on" / "paused, please confirm the new notice" (`snap-stale-<kid>`) +
+    "We couldn't get this one for {name}: {product}"
     notes (snap-actions.ts: unlockedParentOrNull = PIN re-checked). next.config serverActions bodySizeLimit 2.5mb (a 2 MB
     photo + form overhead). Copy: `Snap` namespace EN+ES. Admin: Settings "Snap a Gift" card (`SnapSwitch`,
     `snapSwitchAction` with from/to). Env: ANTHROPIC_API_KEY (+ SOS_FAKE_VISION) in turbo.json; family .env.example.
@@ -1293,6 +1307,15 @@ bottom of the spec. Charity on receipts = The Von Der Becke Academy Corp (EIN 46
     rejected request + nothing for the child, opt-out cancels). Regressions (season opened by a temp wrapper in the dev
     DB, restored): wishlist-engine 22/22, browser-family-wishlist 23/23, browser-family-surprise 29/29, snap-money 34/34,
     browser-family-erase 31/31; turbo lint/check-types/test 47/47.
+  - S4 REVIEW (5 findings, all confirmed + fixed): (1) consent version now checked everywhere (hasCurrentSnapConsent;
+    re-consent replaces a stale record); (2) SDK options pinned in code (no env can log/trace/reroute the photo);
+    (3) maxRetries 0 so the notice's "sent once" is true (wording unchanged → no version bump); (4) family daily hit
+    kept after any real AI call; (5) add pages + "N of cap" count waiting requests (shared slots.ts). E2E browser-snap
+    now 59/59 (+ list-full hint on kid gift + parent surprise pages, opt-out during the AI call keeps kid+family hits,
+    list filled during the call refunds only the kid, stale consent: refused + no link + dashboard/card prompt +
+    confirm replaces + waiting request kept + snapping works again). snap-money 34/34, browser-snap-buying 42/42,
+    browser-house-store 38 PASS + 2 SKIP (season frozen today: expected), turbo lint/check-types/test 47/47, family +
+    admin builds green.
   - NOT built (S5/S6): admin queue, Find it (web search), approval, pending_parent Yes, auto-add, Kids' favorites.
 
 ## Open items / TODO

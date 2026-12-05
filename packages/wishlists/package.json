@@ -13,7 +13,8 @@
     "./delivery": "./src/delivery.ts",
     "./payouts": "./src/payouts.ts",
     "./ledger-check": "./src/ledger-check.ts",
-    "./backing": "./src/backing.ts"
+    "./backing": "./src/backing.ts",
+    "./slots": "./src/slots.ts"
   },
   "scripts": {
     "lint": "eslint . --max-warnings 0",

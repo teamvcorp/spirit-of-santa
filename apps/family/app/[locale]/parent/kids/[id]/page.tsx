@@ -47,7 +47,7 @@ async function SnapCard({ params }: { params: PageProps<"/[locale]/parent/kids/[
       <h2 className="mb-2 text-lg font-semibold">{t("title")}</h2>
       <p className="mb-2 text-sm">{t("intro", { name: kid.firstName })}</p>
       <p className="mb-4 text-sm text-muted" data-testid="snap-consent">{t("consent")}</p>
-      <SnapOptInForm kidId={kid.id} name={kid.firstName} optedIn={kid.optedIn} since={kid.since ? formatLongDate(kid.since, locale, "long") : ""} />
+      <SnapOptInForm kidId={kid.id} name={kid.firstName} optedIn={kid.optedIn} stale={kid.needsReconsent} since={kid.since ? formatLongDate(kid.since, locale, "long") : ""} />
       <hr className="my-5 border-foreground/10" />
       <SnapMaxForm kidId={kid.id} max={kid.maxCents === null ? "" : (kid.maxCents / 100).toFixed(2)} />
     </Card>

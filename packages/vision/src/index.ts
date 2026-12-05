@@ -19,10 +19,13 @@ import { isJpeg } from "./jpeg.ts";
 import { IDENTIFY_INSTRUCTION, IDENTIFY_SCHEMA, IDENTIFY_SYSTEM, identifyAnswerSchema, type IdentifyAnswer } from "./schema.ts";
 import { fakeVisionClient } from "./fake.ts";
 import { runFind, type FindQuery, type FindResult } from "./find.ts";
+import { runRecheck, type RecheckQuery } from "./recheck.ts";
+import type { RecheckReading } from "@repo/lib/photo-gifts";
 
 export { IDENTIFY_SCHEMA, IDENTIFY_SYSTEM, IDENTIFY_INSTRUCTION, identifyAnswerSchema } from "./schema.ts";
 export { isJpeg, jpegSize } from "./jpeg.ts";
-export { fakeVisionClient, FAKE_VISION_WIDTHS, FAKE_FIND } from "./fake.ts";
+export { fakeVisionClient, FAKE_VISION_WIDTHS, FAKE_FIND, FAKE_RECHECK } from "./fake.ts";
+export { buildRecheckRequest, RECHECK_SYSTEM, RECHECK_TOOL, RECHECK_TOOL_NAME, type RecheckQuery } from "./recheck.ts";
 export { buildFindRequest, checkCandidates, FIND_MAX_RESUMES, FIND_SYSTEM, REPORT_TOOL, REPORT_TOOL_NAME, type FindQuery, type FindResult } from "./find.ts";
 
 /** The default Claude model (docs/vendor/anthropic.md). Thinking is always on for it; effort is the depth control. */
@@ -220,4 +223,20 @@ export function findProduct(query: FindQuery, { client }: { client?: VisionMessa
     c = null;
   }
   return runFind(query, { client: c, log: (line) => console.error(line) });
+}
+
+/**
+ * S6 daily re-check of ONE public Kids' favorite (web FETCH of its own product page only, on the retailer allowlist):
+ * see recheck.ts. Same client choice as findProduct (injected / pinned real client / dev-only fake). Sends only the
+ * stored product link + the admin-typed product name. Never throws for API trouble: { kind: "failed" } instead.
+ */
+export function recheckListing(query: RecheckQuery, { client }: { client?: VisionMessagesClient } = {}): Promise<RecheckReading> {
+  let c: VisionMessagesClient | null;
+  try {
+    c = client ?? visionClient();
+  } catch (e) {
+    logFailure("client setup failed", e);
+    c = null;
+  }
+  return runRecheck(query, { client: c, log: (line) => console.error(line) });
 }

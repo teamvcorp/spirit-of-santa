@@ -150,3 +150,27 @@ export const PHOTO_GIFT_FIND_PER_DAY = 100;
 export const PHOTO_GIFT_RECALL_CHECK_DAYS = 7;
 /** S5 seller picture download: total time allowed (milliseconds) before we give up (admin can retry or skip it). */
 export const PHOTO_GIFT_IMAGE_TIMEOUT_MS = 10_000;
+/**
+ * S6 Kids' favorites (owner 2026-12-05): "Wished by N kids" is shown only from this many DISTINCT children up. Below
+ * it a total could point at one family ("wished by 1 kid" next to a product your neighbour's child asked for), so
+ * nothing is shown at all. Totals only, never who.
+ */
+export const PHOTO_GIFT_FAVORITE_MIN_COUNT = 5;
+/**
+ * S6 Kids' favorites stock. Spirit of Santa buys each one online when it locks, so there is no real shelf stock; the
+ * engine still reserves one unit per secured gift (its normal rule), so a large number keeps that rule harmless.
+ * Reset to this on every admin price check.
+ */
+export const FAVORITE_STOCK = 10_000;
+/**
+ * S6 daily price/stock re-check of PUBLIC house items: an item whose last check is older than this many days is
+ * looked at again (web fetch of its own product page). Half of PHOTO_GIFT_LISTING_DAYS, so one failed day still leaves
+ * room before the add gate refuses a stale price.
+ */
+export const FAVORITE_RECHECK_DAYS = 7;
+/** S6 re-check cost cap: at most this many product pages per daily run (each is one paid AI call with a web fetch). */
+export const FAVORITE_RECHECK_PER_RUN = 20;
+/** S6 re-check: this many failed fetches IN A ROW hide the item (one failure may be a hiccup; two is a pattern). */
+export const FAVORITE_RECHECK_MAX_FAILS = 2;
+/** S6 most-wished counts: how long the family gift browser may reuse a computed total (milliseconds). */
+export const FAVORITE_COUNT_CACHE_MS = 2 * 60_000;

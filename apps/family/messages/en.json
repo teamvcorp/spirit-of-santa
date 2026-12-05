@@ -283,7 +283,8 @@
       "price_asc": "Price: low to high",
       "price_desc": "Price: high to low",
       "name": "Name",
-      "store": "Store"
+      "store": "Store",
+      "most_wished": "Most wished"
     },
     "apply": "Show gifts",
     "results": "{count, plural, =0 {No gifts} one {# gift} other {# gifts}}",
@@ -346,7 +347,29 @@
     "surpriseName": "Your surprise gift",
     "surpriseNote": "Wrapped until Christmas",
     "surpriseAdd": "Add a surprise gift (parents)",
-    "storeDonor": "Christmas Magic donor"
+    "storeDonor": "Christmas Magic donor",
+    "age": "Age",
+    "allAges": "Any age",
+    "ages": {
+      "0_2": "Ages 0 to 2",
+      "3_5": "Ages 3 to 5",
+      "6_8": "Ages 6 to 8",
+      "9_12": "Ages 9 to 12",
+      "13_plus": "Ages 13 and up"
+    },
+    "ageNote": "Only gifts that say which ages they suit are shown.",
+    "retailerLabel": "Kids' favorites from",
+    "allRetailers": "Any shop",
+    "fromRetailer": "From {retailer}",
+    "favoritesTitle": "Kids' favorites",
+    "favoritesIntro": "Presents other children asked Santa's elves for. Spirit of Santa buys them online and sends them in December.",
+    "storeGiftsTitle": "Gifts from local stores",
+    "favoriteBadge": {
+      "request": "Kids' favorite",
+      "shop": "Elf pick"
+    },
+    "wishedBy": "Wished by {count} kids",
+    "favoriteHowFunding": "Spirit of Santa buys this gift online and sends it in December. Christmas Magic that is ready to use must cover the whole price (new Christmas Magic takes 7 days to get ready), and the gift is secured as soon as it is added."
   },
   "Qr": {
     "payHint": "See Apple Pay or Google Pay at the top? Tap it to pay in one step. Or enter your card details, then tap the “Donate” button at the bottom of the form.",

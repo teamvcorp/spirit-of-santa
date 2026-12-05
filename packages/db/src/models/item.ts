@@ -13,7 +13,40 @@ import {
   objectId,
   seasonYearField,
 } from "./_shared.ts";
-import { isRetailerId, isRetailerProductUrl, PRODUCT_URL_MAX, RETAILER_IDS } from "@repo/lib/photo-gifts";
+import {
+  FAVORITE_FLAG_REASONS,
+  FAVORITE_SOURCES,
+  isRetailerId,
+  isRetailerProductUrl,
+  PHOTO_AI_AGE_GRADES,
+  PRODUCT_URL_MAX,
+  RETAILER_IDS,
+} from "@repo/lib/photo-gifts";
+
+/**
+ * S6: the admin-checked listing behind a PUBLIC house item (Kids' favorite / Elf Shop). Every figure is admin-typed
+ * (the AI never prices); the daily re-check only moves `checkedAt` / `failCount` / the flag, NEVER the price.
+ */
+const favoriteSchema = new Schema(
+  {
+    source: { type: String, enum: FAVORITE_SOURCES, required: true },
+    /** Last time an admin or the daily re-check confirmed the price still covers the retailer's (the add gate needs it fresh). */
+    checkedAt: { type: Date, required: true },
+    /** Admin-typed retailer price and tax/shipping the stored priceCents was computed from (buffer on top). */
+    listPriceCents: { ...centsField(false), min: 1 },
+    taxShipCents: centsField(false),
+    bufferBps: { type: Number, min: 0, max: 10_000 },
+    /** Failed re-check fetches in a row (FAVORITE_RECHECK_MAX_FAILS hide it). */
+    failCount: { type: Number, default: 0, min: 0 },
+    /** Set when the daily re-check hid it (status "hidden"): why, and when. Cleared by the admin's re-price. */
+    flagReason: { type: String, enum: FAVORITE_FLAG_REASONS },
+    flaggedAt: Date,
+    /** The retail price the last re-check read (admin information only). */
+    lastSeenCents: centsField(false),
+    addedBy: objectId("User", false),
+  },
+  { _id: false },
+);
 
 /**
  * draft    = created by a rep, waiting for the owner to set a price (not shown to families).
@@ -98,6 +131,21 @@ const itemSchema = new Schema(
         message: "productUrl must be an https link on the retailer's own site",
       },
     },
+    /**
+     * S6 Kids' favorites / Elf Shop (house store only).
+     * productKey = the product's identity (@repo/lib/photo-gifts productKey: retailer + canonical link path), set on
+     *   EVERY house item (private copies too), so "Wished by N kids" and the admin's "Most wished" count one toy once
+     *   per child however many private copies exist.
+     * ageGrade = age band for the gift browser's age filter (the AI's age grade at approval, or the admin's choice on
+     *   "Add to shop"). Partner items have none (yet), so an age filter only keeps items that say their age.
+     * favorite = set ONLY on a PUBLIC house item (no privateForKidId): the one listing every family can add. Its
+     *   presence is what makes an item a Kids' favorite (status "active" = shown; "hidden" = flagged by the daily
+     *   re-check, waiting for the admin to re-price; "archived" = the admin un-shared it). Wish rows already made from
+     *   it are never touched by any of these.
+     */
+    productKey: { type: String, maxlength: 600 },
+    ageGrade: { type: String, enum: PHOTO_AI_AGE_GRADES },
+    favorite: { type: favoriteSchema, default: undefined },
     status: {
       type: String,
       enum: ITEM_STATUSES,
@@ -127,6 +175,11 @@ itemSchema.index({ "photo.pathname": 1 }, { partialFilterExpression: { "photo.pa
 itemSchema.index({ name: "text", description: "text" }); // national item search (Phase 6)
 // A child's private photo-gift items (erase/export, S7). Partial: almost no item is private.
 itemSchema.index({ privateForKidId: 1 }, { partialFilterExpression: { privateForKidId: { $exists: true } } });
+// S6: ONE public listing per product per season (reuse on a second approval; "Add to shop" refuses a duplicate).
+// Partial on `favorite.source`: only public house items carry it, so private copies may share the key.
+itemSchema.index({ seasonYear: 1, productKey: 1 }, { unique: true, name: "favorite_product_1", partialFilterExpression: { "favorite.source": { $exists: true } } });
+// S6: house items by product (counts, Most wished). Partial: partner items have no key.
+itemSchema.index({ productKey: 1, seasonYear: 1 }, { partialFilterExpression: { productKey: { $exists: true } } });
 
 export type ItemDoc = InferSchemaType<typeof itemSchema>;
 export const Item = (models.Item ??

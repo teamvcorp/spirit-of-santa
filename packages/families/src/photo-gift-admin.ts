@@ -32,7 +32,6 @@ import {
   PHOTO_GIFT_BUFFER_BPS,
   PHOTO_GIFT_FIND_PER_ADMIN_HOUR,
   PHOTO_GIFT_FIND_PER_DAY,
-  PHOTO_GIFT_IMAGE_TIMEOUT_MS,
   PHOTO_GIFT_LISTING_DAYS,
   PHOTO_GIFT_PENDING_DAYS,
   PHOTO_GIFT_READY_DAYS,
@@ -44,9 +43,9 @@ import {
   approvePhotoGiftSchema,
   hasCurrentSnapConsent,
   isListingStale,
-  isRetailerImageUrl,
   PHOTO_GIFT_OPEN_STATUSES,
   photoGiftPriceCents,
+  productKey as productKeyOf,
   recallCheckIsRecent,
   type FindCandidate,
   type PhotoGiftRejectReason,
@@ -56,15 +55,13 @@ import {
 } from "@repo/lib/photo-gifts";
 import { DAY_MS } from "@repo/lib/time";
 import { photoGiftsSwitchOn } from "@repo/payments/settings";
-import { deletePublicImage, ImageUploadError, uploadPublicImage, type StoredImage } from "@repo/storage/images";
-import { MAX_IMAGE_BYTES } from "@repo/storage/image-rules";
-import { fetchRemoteImage, RemoteImageError, type FetchLike } from "@repo/storage/remote-image";
 import { getHouseStoreId } from "@repo/stores/house-store";
 import { getSeasonState } from "@repo/stores/season";
 import { familyAppOrigin } from "@repo/stores/urls";
 import { findProduct, type VisionMessagesClient } from "@repo/vision";
 import { backedAvailableCentipoints } from "@repo/wishlists/backing";
 import { addPhotoGift, type PhotoGiftAdded, type PhotoGiftGate } from "@repo/wishlists/engine";
+import { dropPicture, FavoriteChanged, fetchSellerPicture, listingAgeGrade, shareApprovedInSession, type PictureDeps, type ShareOutcome } from "./elf-shop.ts";
 
 const HOUR_SECONDS = 3600;
 const DAY_SECONDS = 24 * HOUR_SECONDS;
@@ -245,15 +242,11 @@ export async function findForRequest(adminId: string, rawRequestId: string, { cl
 // ── Approve ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /** Injected in the E2E (no Blob token locally, no real retailer): the download and the upload of the seller picture. */
-export type ApproveDeps = {
-  now?: Date;
-  fetchImpl?: FetchLike;
-  upload?: (file: Blob, owner: { folder: "items"; ownerId: string }) => Promise<StoredImage>;
-};
+export type ApproveDeps = PictureDeps & { now?: Date };
 
 export type ApproveOutcome = AddOutcome | "askParent";
 export type ApproveResult =
-  | { ok: true; outcome: ApproveOutcome; priceCents: number }
+  | { ok: true; outcome: ApproveOutcome; priceCents: number; /** S6: the public Kids' favorite listing, when shared. */ favorite?: { itemId: string; outcome: ShareOutcome } }
   | { ok: false; error: "invalid" | "recallCheck" | "notFound" | "off" | "seasonClosed" | "noHouseStore" | "image" | "changed"; detail?: string };
 
 /**
@@ -281,9 +274,11 @@ export async function approvePhotoGift(adminId: string, rawRequestId: string, ra
   if (!recallCheckIsRecent(v.recallCheckedOn, now)) return { ok: false, error: "recallCheck" };
   await connectDb();
   const req = await PhotoGiftRequest.findOne({ _id: id, status: OPEN() })
-    .select("familyId kidId seasonYear status itemId listing.capturedAt")
-    .lean<Pick<RequestLite, "familyId" | "kidId" | "seasonYear" | "status" | "itemId" | "listing">>();
+    .select("familyId kidId seasonYear status itemId listing.capturedAt ai.ageGrade")
+    .lean<Pick<RequestLite, "familyId" | "kidId" | "seasonYear" | "status" | "itemId" | "listing"> & { ai?: { ageGrade?: string } }>();
   if (!req) return { ok: false, error: "notFound" };
+  // S6: the AI's age grade (from the box) becomes the gift's age band for the browser's age filter ("unknown" = none).
+  const ageGrade = listingAgeGrade(req.ai?.ageGrade);
   const reprice = v.mode === "reprice";
   // What the admin's form was rendered for must still be true (S5 review: two admins, two tabs).
   const stillAsSeen = reprice
@@ -297,28 +292,20 @@ export async function approvePhotoGift(adminId: string, rawRequestId: string, ra
   if (!houseId) return { ok: false, error: "noHouseStore" };
   const priceCents = photoGiftPriceCents(v.listPriceCents, v.taxShipCents);
 
-  // 2. The picture, BEFORE the transaction (network calls never run inside one).
-  let photo: StoredImage | undefined;
-  if (v.imageUrl) {
-    try {
-      const blob = await fetchRemoteImage(v.imageUrl, {
-        isAllowedUrl: (u) => isRetailerImageUrl(u, v.retailer),
-        maxBytes: MAX_IMAGE_BYTES,
-        timeoutMs: PHOTO_GIFT_IMAGE_TIMEOUT_MS,
-        fetchImpl: deps.fetchImpl,
-      });
-      photo = await (deps.upload ?? uploadPublicImage)(blob, { folder: "items", ownerId: houseId });
-    } catch (e) {
-      if (e instanceof RemoteImageError || e instanceof ImageUploadError) return { ok: false, error: "image", detail: e.code };
-      console.error("[photo-gifts] picture upload failed:", e instanceof Error ? e.name : "unknown");
-      return { ok: false, error: "image", detail: "upload" };
-    }
-  }
+  // S6: the product's identity (Kids' favorites + "Most wished" count one toy once per child). The schema already
+  // proved the link is an allowlisted product page, so this is never null in practice.
+  const key = productKeyOf(v.productUrl);
+  if (!key) return { ok: false, error: "invalid" };
+
+  // 2. The picture, BEFORE the transaction (network calls never run inside one). Shared helper (elf-shop.ts).
+  const pic = await fetchSellerPicture(v.imageUrl, v.retailer, houseId, deps);
+  if (!pic.ok) return { ok: false, error: "image", detail: pic.detail };
+  const photo = pic.photo;
 
   const reqId = id;
   const kidId = String(req.kidId);
   const next: PhotoGiftStatus = v.exactMatch ? "ready_needs_magic" : "pending_parent";
-  let saved: { itemId: string } | "notFound" | "changed";
+  let saved: { itemId: string; favorite: { itemId: string; outcome: ShareOutcome } | null } | "notFound" | "changed";
   try {
     saved = await withTransaction(async (session) => {
       const kid = await Kid.exists({ _id: kidId, familyId: String(req.familyId), archivedAt: null, "registration.status": "registered" }).session(session);
@@ -338,6 +325,8 @@ export async function approvePhotoGift(adminId: string, rawRequestId: string, ra
             photoRequestId: reqId,
             retailer: v.retailer,
             productUrl: v.productUrl,
+            productKey: key,
+            ...(ageGrade ? { ageGrade } : {}),
             ...(photo ? { photo } : {}),
           },
         ],
@@ -378,6 +367,27 @@ export async function approvePhotoGift(adminId: string, rawRequestId: string, ra
       if (r.modifiedCount !== 1) throw new RequestChanged();
       // A re-price replaces the old private item (never on any list: the request was still waiting).
       if (reprice && v.seenItemId) await Item.updateOne({ _id: v.seenItemId, privateForKidId: kidId, status: "active" }, { $set: { status: "archived" } }, { session });
+      // S6 Kids' favorites: the product's ONE public listing (created or reused), in this same transaction. Never the
+      // child's own copy: the public item carries no child or request id.
+      const favorite = v.shareFavorite
+        ? await shareApprovedInSession(session, {
+            adminId: admin,
+            houseId,
+            seasonYear: req.seasonYear,
+            requestId: reqId,
+            key,
+            retailer: v.retailer,
+            productUrl: v.productUrl,
+            title: v.title,
+            ...(v.titleEs ? { titleEs: v.titleEs } : {}),
+            priceCents,
+            listPriceCents: v.listPriceCents,
+            taxShipCents: v.taxShipCents,
+            ageGrade,
+            ...(photo ? { photo } : {}),
+            now,
+          })
+        : null;
       await AuditLog.create(
         [
           {
@@ -398,6 +408,7 @@ export async function approvePhotoGift(adminId: string, rawRequestId: string, ra
               exactMatch: v.exactMatch,
               shareFavorite: v.shareFavorite,
               picture: !!photo,
+              favorite: favorite?.outcome ?? null,
               // Plan §7 attestations (the schema refuses an approval without them).
               ageSuitable: v.ageSuitable,
               notBlocked: v.notBlocked,
@@ -407,24 +418,27 @@ export async function approvePhotoGift(adminId: string, rawRequestId: string, ra
         ],
         { session },
       );
-      return { itemId };
+      return { itemId, favorite };
     });
   } catch (e) {
-    if (!(e instanceof RequestChanged)) throw e;
+    // S6: two approvals of one NEW product at the same moment: the second public listing loses on the unique index.
+    // FavoriteChanged: the public listing moved between the read and the write (re-check / another admin).
+    if (!(e instanceof RequestChanged) && !(e instanceof FavoriteChanged) && (e as { code?: number })?.code !== 11000) throw e;
     saved = "changed";
   }
   if (saved === "notFound" || saved === "changed") {
     // Nothing points at the uploaded picture: remove it (best effort; a leftover file is harmless, just unused).
     // (Only for the real Blob upload: an injected test upload stored nothing.)
-    if (photo && !deps.upload) await deletePublicImage(photo.pathname, { folder: "items", ownerId: houseId }).catch(() => {});
+    await dropPicture(photo, houseId, deps);
     return { ok: false, error: saved };
   }
+  const fav = saved.favorite ? { favorite: saved.favorite } : {};
   if (!v.exactMatch) {
     await notifyParent(reqId, "photoGiftCheck");
-    return { ok: true, outcome: "askParent", priceCents };
+    return { ok: true, outcome: "askParent", priceCents, ...fav };
   }
   const added = await tryAddReady(reqId, { now, actorId: admin });
-  return { ok: true, outcome: added, priceCents };
+  return { ok: true, outcome: added, priceCents, ...fav };
 }
 
 // ── Adding a priced gift (auto-add, daily retry, parent's Yes) ───────────────────────────────────────────────────

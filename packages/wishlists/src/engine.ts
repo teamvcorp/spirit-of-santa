@@ -21,6 +21,9 @@
  *    max (Kid.photoGiftMaxCents), and is filled FIRST so it is fully funded (secured) the moment it is added.
  *    ONLY addPhotoGift takes a private item, and only when its caller's PhotoGiftGate (request status, parent
  *    opt-in, kill switch) passes inside the transaction; the plain no-PIN addToList refuses them (S2 review).
+ *  - KIDS' FAVORITE (S6): a PUBLIC house-store item (Item.favorite). The kid's ordinary tap may add it, but only with the
+ *    caller's FavoriteGate (kill switch + fresh price) and under the SAME money rules as photo mode (backed Magic covers
+ *    the whole price, parent's max, filled first). Surprises and the gated photo path refuse it.
  */
 import "server-only";
 import { ownFamilyId, type Parent } from "@repo/auth/family-owner";
@@ -38,7 +41,7 @@ import {
 import { normalizeObjectId } from "@repo/lib/ids";
 import { MIN_CENTIPOINTS_TO_ADD_ITEM } from "@repo/lib/limits";
 import { itemPriceCentsToCentipoints } from "@repo/lib/points";
-import { PLATFORM_STORE_KIND, privateItemVisibleTo } from "@repo/lib/store";
+import { isPlatformStore, privateItemVisibleTo } from "@repo/lib/store";
 import { getSeasonState } from "@repo/stores/season";
 import { partnerStoreFilter } from "@repo/stores/house-store";
 import { backedAvailableCentipoints } from "./backing.ts";
@@ -200,9 +203,19 @@ export type AddResult =
  * waits for the parent's Yes (pending_parent), or after the parent opted out / the admin kill switch went off.
  * Every photo-gift add goes through addPhotoGift, whose caller MUST supply the request check (PhotoGiftGate).
  */
-export function addToList(parent: Parent, rawKidId: string, rawItemId: string, now = new Date()): Promise<AddResult> {
-  return addItem(parent, rawKidId, rawItemId, now, { surprise: false, photoGate: null, onAdded: null });
+export function addToList(parent: Parent, rawKidId: string, rawItemId: string, now = new Date(), { favoriteGate }: { favoriteGate?: FavoriteGate } = {}): Promise<AddResult> {
+  return addItem(parent, rawKidId, rawItemId, now, { surprise: false, photoGate: null, onAdded: null, favoriteGate: favoriteGate ?? null });
 }
+
+/**
+ * S6 Kids' favorites: the check a PUBLIC house-store item (Item.favorite set, no privateForKidId) must pass before a
+ * kid's ordinary tap may add it, run INSIDE the add's transaction (read-only, like PhotoGiftGate). The caller supplies
+ * it (@repo/families/elf-shop `favoriteGate`: the kill switch is on and the item's price check is still fresh), because
+ * the switch lives in @repo/payments, which depends on this package. NO gate = every house item is refused, so a caller
+ * that forgets it fails closed. Spirit of Santa buys these with real money, so the money rules are the photo-gift ones
+ * (backed Christmas Magic covers the whole price, the parent's optional max, filled first = secured at once).
+ */
+export type FavoriteGate = (ctx: { session: DbSession; kidId: string; itemId: string; now: Date }) => Promise<boolean>;
 
 /**
  * The check a photo-gift add must pass, run INSIDE the add's transaction (after the kid write, so the kid's other
@@ -247,7 +260,7 @@ export function addPhotoGift(
   now = new Date(),
   { onAdded }: { onAdded?: PhotoGiftAdded } = {},
 ): Promise<AddResult> {
-  return addItem(parent, rawKidId, rawItemId, now, { surprise: false, photoGate: gate, onAdded: onAdded ?? null });
+  return addItem(parent, rawKidId, rawItemId, now, { surprise: false, photoGate: gate, onAdded: onAdded ?? null, favoriteGate: null });
 }
 
 /**
@@ -258,7 +271,7 @@ export function addPhotoGift(
  * It still counts toward the child's gift cap and fills with Magic in the normal oldest-first order.
  */
 export function addSurprise(parent: Parent, rawKidId: string, rawItemId: string, now = new Date()): Promise<AddResult> {
-  return addItem(parent, rawKidId, rawItemId, now, { surprise: true, photoGate: null, onAdded: null });
+  return addItem(parent, rawKidId, rawItemId, now, { surprise: true, photoGate: null, onAdded: null, favoriteGate: null });
 }
 
 /**
@@ -271,7 +284,7 @@ async function addItem(
   rawKidId: string,
   rawItemId: string,
   now: Date,
-  { surprise, photoGate, onAdded }: { surprise: boolean; photoGate: PhotoGiftGate | null; onAdded: PhotoGiftAdded | null },
+  { surprise, photoGate, onAdded, favoriteGate }: { surprise: boolean; photoGate: PhotoGiftGate | null; onAdded: PhotoGiftAdded | null; favoriteGate: FavoriteGate | null },
 ): Promise<AddResult> {
   const kidId = normalizeObjectId(rawKidId);
   const itemId = normalizeObjectId(rawItemId);
@@ -302,7 +315,7 @@ async function addItem(
         status: "active",
         seasonYear: season.year,
       })
-        .select("storeId priceCents inventory privateForKidId photoRequestId")
+        .select("storeId priceCents inventory privateForKidId photoRequestId productKey favorite.source")
         .session(session)
         .lean<{
           storeId: unknown;
@@ -310,6 +323,8 @@ async function addItem(
           inventory?: number | null;
           privateForKidId?: unknown;
           photoRequestId?: unknown;
+          productKey?: string | null;
+          favorite?: { source?: string } | null;
         }>();
       // Snap a Gift: a PRIVATE item is a photo gift made for ONE child. Only a gated photo-only add for that child
       // takes it, and then always in photo mode (backed Magic). The kid's plain tap, a parent's surprise, another
@@ -320,16 +335,24 @@ async function addItem(
         !item ||
         !item.priceCents ||
         (photo && (surprise || !photoGate || !privateItemVisibleTo(item.privateForKidId, kidId))) ||
-        (photoGate && !photo) ||
-        !(await Store.exists({
-          _id: String(item.storeId),
-          status: "approved",
-          // Photo gift: must sit in the house store (Spirit of Santa buys it). Ordinary add: partner stores only;
-          // house PUBLIC items (Kids' favorites, S6) stay refused until that slice adds the backed-Magic path.
-          ...(photo ? { kind: PLATFORM_STORE_KIND } : partnerStoreFilter()),
-        }).session(session))
+        (photoGate && !photo)
       )
         return { ok: false, error: "itemUnavailable" };
+      // The item's store must be approved. Which KIND decides the mode (S6):
+      //  - photo gift (private): the house store only (Spirit of Santa buys it);
+      //  - public item of the HOUSE store = a Kids' favorite (`favorite` mode): only a kid's plain add (never a
+      //    surprise, never the gated photo path), only with the caller's FavoriteGate passing, and only a real public
+      //    listing (Item.favorite set). Money rules = the photo ones below;
+      //  - anything else: a partner store (partnerStoreFilter), the ordinary add.
+      const store = await Store.findOne({ _id: String(item.storeId), status: "approved" }).select("kind").session(session).lean<{ kind?: string }>();
+      const house = !!store && isPlatformStore(store.kind);
+      const favorite = !photo && house;
+      if (!store || (photo && !house) || (favorite && (surprise || !!photoGate || !favoriteGate || !item.favorite?.source)))
+        return { ok: false, error: "itemUnavailable" };
+      if (!photo && !house && !(await Store.exists({ _id: String(item.storeId), ...partnerStoreFilter() }).session(session)))
+        return { ok: false, error: "itemUnavailable" }; // belt and braces: the ONE partner rule, same as every listing
+      // Kids' favorite: the switch + price-freshness check, read inside THIS transaction (after the kid write).
+      if (favorite && !(await favoriteGate!({ session, kidId, itemId, now }))) return { ok: false, error: "itemUnavailable" };
       // The request / opt-in / kill-switch check (S2 review): read inside THIS transaction, after the kid write.
       if (
         photo &&
@@ -356,6 +379,13 @@ async function addItem(
         }).session(session)
       )
         return { ok: false, error: "alreadyListed" };
+      // Kids' favorite: the SAME toy may already be on this child's list as their own photo gift (another item id of
+      // the same product): one product, one slot.
+      if (favorite && item.productKey) {
+        const same = await Item.find({ productKey: item.productKey, seasonYear: season.year }).select("_id").session(session).lean<{ _id: unknown }[]>();
+        if (await WishListItem.exists({ kidId, seasonYear: season.year, itemId: trusted({ $in: same.map((x) => String(x._id)) }), status: trusted({ $in: [...CAP_STATUSES] }) }).session(session))
+          return { ok: false, error: "alreadyListed" };
+      }
       // The cap counts EVERY gift, surprises included (owner): the child sees a wrapped gift in that slot.
       // Snap a Gift (owner 2026-12-05): a photo request still waiting HOLDS a slot too, so the child is never told
       // "list full" after the elves found their gift. The request being added right now (photo mode) is not counted:
@@ -364,7 +394,9 @@ async function addItem(
       const used = await slotUse(kidId, season.year, { session, excludeRequestId: photo && item.photoRequestId != null ? String(item.photoRequestId) : null });
       if (listFull(used, kid.itemCap)) return { ok: false, error: "cap" };
       const cost = itemPriceCentsToCentipoints(item.priceCents);
-      if (photo) {
+      // Spirit of Santa BUYS photo gifts and Kids' favorites itself (S6: the same money rules for both).
+      const bought = photo || favorite;
+      if (bought) {
         // Owner rules (2026-12-05): no platform max price, but a parent may set one per child.
         if (kid.photoGiftMaxCents != null && item.priceCents > kid.photoGiftMaxCents) return { ok: false, error: "overParentMax" };
         // The WHOLE price must be covered by backed Magic right now (replaces the ≥1-point rule). Read inside this
@@ -391,7 +423,7 @@ async function addItem(
       );
       // writes the kid document → concurrent adds conflict + retry. A photo gift is filled FIRST (firstId), so it
       // is secured at once even if an older gift is still collecting (owner: "fully funded at once").
-      await allocateForKid(kidId, session, now, photo ? String(w!._id) : undefined);
+      await allocateForKid(kidId, session, now, bought ? String(w!._id) : undefined);
       if ((await getSeasonState(new Date())).phase !== "open")
         throw new SeasonChanged(); // freeze landed mid-request: undo
       const after = await WishListItem.findById(w!._id)
@@ -399,7 +431,7 @@ async function addItem(
         .session(session)
         .lean();
       // A photo gift must never sit half-funded (Spirit of Santa can't half-buy it): otherwise undo everything.
-      if (photo && (after?.status !== "fully_funded" || after.fundedCentipoints !== cost)) throw new PhotoNotFunded();
+      if (bought && (after?.status !== "fully_funded" || after.fundedCentipoints !== cost)) throw new PhotoNotFunded();
       // S5 success hook (request → "added" + audit), in THIS transaction: if it throws, the gift is rolled back too.
       if (photo && onAdded) await onAdded({ session, wishListItemId: String(w!._id), photoRequestId: item.photoRequestId != null ? String(item.photoRequestId).toLowerCase() : null });
       return {

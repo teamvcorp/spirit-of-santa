@@ -73,6 +73,7 @@ if ((await getSeasonState()).phase !== "open") {
   throw new Error("could not open the season in the dev DB today (try again on another day)");
 }
 
+const startedAt = new Date();
 // ── Fixtures ─────────────────────────────────────────────────────────────────────────────────────────────────────
 const houseBefore = await getHouseStoreId();
 const house = await ensureHouseStore();
@@ -409,6 +410,9 @@ try {
   await Transaction.collection.deleteMany({ kidId: { $in: kids } });
   await Payment.collection.deleteMany({ stripePaymentIntentId: { $in: piIds } });
   await Item.collection.deleteMany({ privateForKidId: { $in: kids } });
+  // S6: approvals with "Share as a Kids' favorite" also made (or refreshed) the product's PUBLIC house listing.
+  // Remove the ones this run created (an older listing of the same product, from another run, is left alone).
+  await Item.collection.deleteMany({ storeId: new mongooseLib.Types.ObjectId(houseId), privateForKidId: null, "favorite.source": "request", createdAt: { $gte: startedAt } });
   await PhotoGiftRequest.collection.deleteMany({ familyId: fam._id });
   await AuditLog.collection.deleteMany({ $or: [{ actorUserId: { $in: [parentUser._id, new mongooseLib.Types.ObjectId(admin.id)] } }, { targetId: { $in: [...kids, ...reqIds] } }] });
   if (!houseBefore) await Store.collection.deleteOne({ _id: new mongooseLib.Types.ObjectId(houseId) });

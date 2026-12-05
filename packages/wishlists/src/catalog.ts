@@ -9,7 +9,10 @@
  * Snap a Gift S1 (2026-12-05): the HOUSE store (Store.kind "platform", @repo/stores/house-store) is approved but is
  * NOT a partner, so browse/search/categories and the ?store= filter leave it out (partnerStoreFilter). A PRIVATE item
  * (Item.privateForKidId) never shows in browse/search for anyone; its gift page opens only for its own child
- * (giftDetail forKidId). Kids' favorites (S6) will later open chosen PUBLIC house items to everyone, on purpose.
+ * (giftDetail forKidId).
+ * S6 Kids' favorites: chosen PUBLIC house items (Item.favorite) are listed by favorites.ts in their own section, and
+ * giftDetail opens them only when the caller passes `favoritesOpen` (the page checked the kill switch). The partner
+ * grid here still never shows a house item.
  *
  * Security notes (teaching):
  *  - Search text and category come from the URL. They're validated by `giftQuerySchema` (Zod)
@@ -28,10 +31,13 @@ import { isPlatformStore, privateItemVisibleTo } from "@repo/lib/store";
 import { getSeasonState } from "@repo/stores/season";
 import { christmasMagicDonorStoreIds } from "@repo/stores/partners";
 import { partnerStoreFilter } from "@repo/stores/house-store";
-import { countsTowardCap, isRemovable, maskSurprise } from "./rules.ts";
+import { ageGradesFor, GIFT_AGE_FILTERS, isListingStale, RETAILER_IDS, type FavoriteSource } from "@repo/lib/photo-gifts";
+import { CAP_STATUSES, countsTowardCap, isRemovable, maskSurprise } from "./rules.ts";
+import { publicWishedBy, wishedByCounts } from "./wished-by.ts";
 import { waitingPhotoRequests } from "./slots.ts";
 
-export const GIFT_SORTS = ["price_asc", "price_desc", "name", "store"] as const;
+/** most_wished (S6) = most distinct children with the gift on their list this season (a count only, never who). */
+export const GIFT_SORTS = ["price_asc", "price_desc", "name", "store", "most_wished"] as const;
 export type GiftSort = (typeof GIFT_SORTS)[number];
 export const GIFTS_PER_PAGE = 24;
 const MAX_PAGE = 100;
@@ -45,13 +51,28 @@ export const giftQuerySchema = z.object({
   page: z.coerce.number().int().min(1).max(MAX_PAGE).catch(1),
   /** One store's gifts only (its slug), e.g. from a tile on the public partners page (2026-11-18). "" = all. */
   store: z.string().trim().regex(/^(?:[a-z0-9-]{3,60})?$/).catch(""),
+  /**
+   * S6 filters. `retailer` = only Kids' favorites bought at that retailer (partner items have no retailer, so the
+   * partner grid is empty while it is set). `age` = only gifts that SAY they suit that age band (Item.ageGrade, or
+   * "all ages"); items with no age are left out rather than guessed. Enum values only ("" = all).
+   */
+  retailer: z.enum(["", ...RETAILER_IDS]).catch(""),
+  age: z.enum(["", ...GIFT_AGE_FILTERS]).catch(""),
 });
 export type GiftQuery = z.infer<typeof giftQuerySchema>;
 
 /** First value of a search param (Next gives string | string[] | undefined). */
 const one = (v: unknown) => (Array.isArray(v) ? v[0] : v) ?? undefined;
 export function parseGiftQuery(params: Record<string, unknown>): GiftQuery {
-  return giftQuerySchema.parse({ q: one(params.q) ?? "", category: one(params.category) ?? "", sort: one(params.sort), page: one(params.page), store: one(params.store) ?? "" });
+  return giftQuerySchema.parse({
+    q: one(params.q) ?? "",
+    category: one(params.category) ?? "",
+    sort: one(params.sort),
+    page: one(params.page),
+    store: one(params.store) ?? "",
+    retailer: one(params.retailer) ?? "",
+    age: one(params.age) ?? "",
+  });
 }
 
 export type GiftCard = {
@@ -64,12 +85,22 @@ export type GiftCard = {
   soldOut: boolean;
   /** The store holds the Christmas Magic donor badge this season (North Star). Display only: never affects order. */
   storeDonor?: boolean;
+  /** House items only: the admin-typed Spanish name (pick with giftName). */
+  nameEs?: string;
+  /** S6: a Kids' favorite (public house item): where it came from (badge wording). */
+  favorite?: FavoriteSource;
+  /** S6: "Wished by N kids", ONLY when N ≥ PHOTO_GIFT_FAVORITE_MIN_COUNT (else absent: never a small total). */
+  wishedBy?: number;
 };
 export type GiftDetail = GiftCard & { description?: string };
+
+/** The name to show in this locale (house items may carry a Spanish name; partner items have one name). */
+export const giftName = (g: { name: string; nameEs?: string }, locale: string) => (locale === "es" && g.nameEs ? g.nameEs : g.name);
 
 type RawGift = {
   _id: unknown;
   name: string;
+  nameEs?: string;
   description?: string;
   category?: string;
   photo?: { url?: string } | null;
@@ -79,9 +110,10 @@ type RawGift = {
   store: { name: string };
 };
 
-const toCard = (g: RawGift): GiftCard => ({
+export const toCard = (g: RawGift): GiftCard => ({
   id: String(g._id),
   name: g.name,
+  ...(g.nameEs ? { nameEs: g.nameEs } : {}),
   storeName: g.store.name,
   category: g.category || undefined,
   photoUrl: g.photo?.url || undefined,
@@ -116,7 +148,26 @@ const SORT_STAGES: Record<GiftSort, Record<string, 1 | -1>> = {
   price_desc: { priceCents: -1, _id: 1 },
   name: { name: 1, _id: 1 },
   store: { "store.name": 1, name: 1, _id: 1 },
+  most_wished: { wishedBy: -1, priceCents: 1, _id: 1 },
 };
+
+/**
+ * S6 "Most wished" sort: `wishedBy` = DISTINCT children with this item on a wish list this season (any counting
+ * status). Uses the WishListItem {itemId, seasonYear} index. Exported for the Kids' favorites query.
+ */
+export const wishedByStages = (year: number) => [
+  {
+    $lookup: {
+      from: "wishlistitems",
+      localField: "_id",
+      foreignField: "itemId",
+      as: "wished",
+      pipeline: [{ $match: { seasonYear: year, status: { $in: [...CAP_STATUSES] } } }, { $group: { _id: "$kidId" } }, { $count: "n" }],
+    },
+  },
+  { $set: { wishedBy: { $ifNull: [{ $first: "$wished.n" }, 0] } } },
+  { $unset: "wished" },
+];
 
 /** store = the store filter that applied (approved stores only); absent = all stores, or an unknown/hidden slug. */
 export type GiftPage = { items: GiftCard[]; total: number; page: number; pages: number; categories: string[]; store?: { slug: string; name: string } };
@@ -151,19 +202,24 @@ async function giftPage(query: GiftQuery, year: number, storeId: string | null):
   if (storeId) match.storeId = toObjectId(storeId); // aggregate doesn't cast ids
   if (query.q) match.$text = { $search: query.q };
   if (query.category) match.category = query.category;
+  // S6 filters: enum values only (giftQuerySchema), used as VALUES. Partner items have no retailer: none match.
+  if (query.retailer) match.retailer = query.retailer;
+  if (query.age) match.ageGrade = { $in: ageGradesFor(query.age) };
 
   // The North Star set loads alongside the page (independent queries, one round-trip of latency).
   const donorsP = christmasMagicDonorStoreIds().catch(() => new Set<string>()); // a badge problem never breaks the gift page
   const [result] = await Item.aggregate<{ rows: RawGift[]; total: { n: number }[] }>([
     { $match: match },
     ...approvedStoreStages(),
+    // "Most wished": distinct children with it on a list this season (a number used for ORDER only; never shown here).
+    ...(query.sort === "most_wished" ? wishedByStages(year) : []),
     {
       $facet: {
         rows: [
           { $sort: SORT_STAGES[query.sort] },
           { $skip: (query.page - 1) * GIFTS_PER_PAGE },
           { $limit: GIFTS_PER_PAGE },
-          { $project: { name: 1, category: 1, "photo.url": 1, priceCents: 1, inventory: 1, store: 1, storeId: 1 } },
+          { $project: { name: 1, nameEs: 1, category: 1, "photo.url": 1, priceCents: 1, inventory: 1, store: 1, storeId: 1 } },
         ],
         total: [{ $count: "n" }],
       },
@@ -193,13 +249,17 @@ async function giftCategories(year: number): Promise<string[]> {
  * `forKidId` = the child whose gift page this is. The CALLER must have checked that the child belongs to the signed-in
  * parent (the gift page 404s otherwise). Without it (e.g. the parent's surprise page) a private item never opens.
  */
-export async function giftDetail(rawItemId: string, now = new Date(), { forKidId }: { forKidId?: string } = {}): Promise<GiftDetail | null> {
+export async function giftDetail(
+  rawItemId: string,
+  now = new Date(),
+  { forKidId, favoritesOpen = false }: { forKidId?: string; favoritesOpen?: boolean } = {},
+): Promise<GiftDetail | null> {
   const id = normalizeObjectId(rawItemId);
   if (!id) return null;
   const kidId = forKidId ? normalizeObjectId(forKidId) : null;
   await connectDb();
   const { year } = await getSeasonState(now);
-  const [g] = await Item.aggregate<RawGift & { privateForKidId?: unknown; store: { kind?: string } }>([
+  const [g] = await Item.aggregate<RawGift & { privateForKidId?: unknown; productKey?: string; favorite?: { source?: FavoriteSource; checkedAt?: Date } | null; store: { kind?: string } }>([
     { $match: { _id: toObjectId(id), seasonYear: year, status: "active", priceCents: { $gt: 0 } } },
     // Approved store, ANY kind here (the kind rule below needs to see it): a child's own private gift lives in the
     // house store.
@@ -213,13 +273,20 @@ export async function giftDetail(rawItemId: string, now = new Date(), { forKidId
       },
     },
     { $unwind: "$store" },
-    { $project: { name: 1, description: 1, category: 1, "photo.url": 1, priceCents: 1, inventory: 1, store: 1, privateForKidId: 1 } },
+    { $project: { name: 1, nameEs: 1, description: 1, category: 1, "photo.url": 1, priceCents: 1, inventory: 1, store: 1, privateForKidId: 1, productKey: 1, "favorite.source": 1, "favorite.checkedAt": 1 } },
   ]);
   if (!g) return null;
-  // Private item: only its own child (fail closed without a kid). House store: ONLY a child's own private item for
-  // now (its public items join the browser with Kids' favorites, S6), so a guessed house item id shows "not found".
+  // Private item: only its own child (fail closed without a kid).
   if (!privateItemVisibleTo(g.privateForKidId, kidId)) return null;
-  if (isPlatformStore(g.store.kind) && g.privateForKidId == null) return null;
+  // House store, PUBLIC item: only a real Kids' favorite listing (Item.favorite), and only when the caller says the
+  // Elf Shop is open (S6: the page checks the kill switch, which lives in @repo/payments). Default closed, so the
+  // parent's surprise page (and any other caller) shows "not found" for a guessed house item id.
+  if (isPlatformStore(g.store.kind) && g.privateForKidId == null) {
+    // Same freshness rule as the add gate (a price nobody confirmed lately can't be added, so it doesn't open).
+    if (!favoritesOpen || !g.favorite?.source || isListingStale(g.favorite.checkedAt, now)) return null;
+    const wishedBy = g.productKey ? publicWishedBy((await wishedByCounts([g.productKey], year)).get(g.productKey) ?? 0) : null;
+    return { ...toCard(g), description: g.description || undefined, favorite: g.favorite.source, ...(wishedBy ? { wishedBy } : {}) };
+  }
   return { ...toCard(g), description: g.description || undefined };
 }
 

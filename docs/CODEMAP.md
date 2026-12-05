@@ -1427,6 +1427,85 @@ bottom of the spec. Charity on receipts = The Von Der Becke Academy Corp (EIN 46
     "Waiting for Christmas Magic" card), snap-money 34/34, browser-snap-buying 42/42, browser-house-store 38/38,
     browser-family-erase 32/32 (never-added private item archived, locked gift's item kept). Builds not re-run (a
     production build next to running dev servers broke their dev cache during verification).
+- **S6 Kids' favorites + Elf Shop extras (DONE, branch snap-a-gift; owner 2026-12-05: all 4 extras approved):**
+  - Model Item (house items only): `productKey` (= `@repo/lib/photo-gifts` `productKey(url)`: `<retailer>:<lower-cased
+    path>`, host/query/#/trailing slash dropped, Amazon → `/dp/<asin>`; set on EVERY house item, private copies too),
+    `ageGrade` (PHOTO_AI_AGE_GRADES: AI grade at approval or admin's pick), `favorite` sub-doc = THE marker of a PUBLIC
+    house listing {source request|shop, checkedAt, listPriceCents, taxShipCents, bufferBps, failCount, flagReason
+    over_price|out_of_stock|fetch_failed, flaggedAt, lastSeenCents, addedBy}. Indexes: UNIQUE partial
+    `favorite_product_1` {seasonYear, productKey} where favorite.source exists (ONE public listing per product per
+    season); {productKey, seasonYear} partial; WishListItem {itemId, seasonYear}. → prod `npm run db:sync-indexes`.
+    Status meaning for a favorite: active = shown, hidden = flagged by the re-check (admin re-prices), archived = un-shared.
+    AuditLog shop.add / shop.find / shop.share / shop.reprice / shop.recheck (admin labels EN/ES).
+  - `@repo/lib`: PHOTO_GIFT_FAVORITE_MIN_COUNT 5, FAVORITE_STOCK 10 000 (no shelf: SoS buys online; engine still reserves
+    a unit), FAVORITE_RECHECK_DAYS 7, _PER_RUN 20, _MAX_FAILS 2, FAVORITE_COUNT_CACHE_MS 2 min; photo-gifts.ts:
+    PHOTO_GIFT_APPROVED_STATUSES, GIFT_AGE_FILTERS + `ageGradesFor` (band + all_ages), FAVORITE_SOURCES/FLAG_REASONS,
+    `addToShopSchema` (+ ageGrade, notBlocked + inStock literal(true), recall day), `favoriteRepriceSchema` (seenPriceCents
+    CAS), shared `checkListingLinks`/`checkTotal` (approve schema uses them too), PURE `recheckVerdict(stored, reading,
+    failsBefore, maxFails)` (hide only when NEW retail + stored tax/ship > stored price; out of stock; 2 failed reads in a
+    row; a different page or no price = a failed read). Tests packages/lib/test/photo-gifts-favorites.test.ts.
+  - `@repo/wishlists/wished-by` (ONE counting rule): `wishedByCounts(keys, year, {fresh})` = DISTINCT kids per product
+    (house items of that key on a list in a CAP status OR an approved request pending_parent/ready/added); 2-min
+    in-process cache per key set (admin pages pass fresh). `publicWishedBy(n)` = n ≥ 5 ? n : null (families never see
+    less). `@repo/wishlists/favorites`: `kidsFavorites(query)` (house store, public, active, priced, checkedAt within
+    PHOTO_GIFT_LISTING_DAYS; q/age/retailer/sort; "most wished" orders by the PUBLIC total, so a total < 5 sorts as 0:
+    review hardening), `mostWished()` (admin: one row per product, exact totals, share state, allowlist-rechecked link),
+    `adminShopItems()` (flagged first).
+  - Catalog: giftQuerySchema `retailer` + `age` (enum .catch("")), sort `most_wished` (wishedByStages lookup = distinct
+    kids per item; partner grid ORDER only, never shown); `giftName(g, locale)` (nameEs); `giftDetail(..., {forKidId,
+    favoritesOpen})`: a public house item opens ONLY with favoritesOpen (page passes the kill switch) + favorite set +
+    fresh check; else null (surprise page passes nothing → not found).
+  - Engine: `addToList(..., { favoriteGate })`: public house item = FAVORITE mode: only the kid's plain add (never
+    surprise, never the photo path), only with the caller's `FavoriteGate` passing INSIDE the transaction (no gate →
+    itemUnavailable: fails closed), then the PHOTO money rules (parent max → backed Magic covers the whole price → filled
+    first → must be fully funded or rolled back) + "one product one slot" (alreadyListed if any house item with the same
+    productKey is already on the list). Private-item guards unchanged.
+  - `@repo/families/elf-shop` (NEW): `favoriteGate` (switch on + public active + checkedAt fresh), `favoriteAddHint`
+    (gift page hint, same order), `fetchSellerPicture`/`dropPicture` (moved out of approvePhotoGift: one SSRF-fenced
+    path), `shareApprovedInSession` (inside approvePhotoGift's tx: create / refresh with the new admin price / leave an
+    un-shared one alone = `kept_unshared`; never a child or request id on it; CAS failure → `FavoriteChanged` → approve
+    answers "changed"), `findForShop` (admin words only, SAME snapfind rate limits, audit shop.find counts only),
+    `addToShop` (Zod again, recent recall check, season open, house store, not already listed → "exists", picture,
+    one tx item + audit; unique-index loss → "exists"), `setFavoriteShared` (CAS on seen status; re-share needs a fresh,
+    un-flagged price else needsReprice), `repriceFavorite` (CAS on seen price; flagged → active; un-shared stays
+    un-shared), `recheckFavorites(now, {client, itemIds, limit, timeBudgetMs})` (open season + switch on; shared items
+    with checkedAt > 7 d, oldest first, cap 20/run (limit 0 = none), 90 s budget; fresh → only checkedAt moves (NEVER the
+    price); retry → failCount+1; else hidden + flag; per-item CAS + audit shop.recheck; wish rows never touched).
+  - `@repo/vision` `recheckListing({retailer, url, title})` (src/recheck.ts): web_fetch ONLY (no search), allowed_domains
+    = retailer allowlist, max 2 fetches, strict client tool `report_listing` {is_this_product, price_cents, in_stock};
+    link re-checked against the allowlist before sending; any trouble → {kind:"failed"}. Fake: link markers
+    recheck-over / recheck-gone / recheck-other / recheck-fail (FAKE_RECHECK). Tests packages/vision/test/recheck.test.ts.
+  - Cron: family /api/cron/money step 6 (LAST, after the catalog copy): `recheckFavorites()`; `favorites` in the result.
+    (Hobby = 2 crons: no new cron.)
+  - Family UI: /kids/[id]/gifts "Kids' favorites" section above store gifts (switch on, page 1, no category/store
+    filter), badge (`Gifts.favoriteBadge.request` "Kids' favorite" / `.shop` "Elf pick"), "Wished by N kids" only ≥ 5,
+    filters Age (all pages; note "only gifts that say their ages") + "Kids' favorites from <retailer>" (hides the store
+    grid) + sort Most wished. Gift page: badge, total, `favoriteHowFunding`, hint via favoriteAddHint, NO store view
+    counted. GiftGrid `testId` + `data-gift-id`. Copy EN+ES (Gifts.*).
+  - Admin UI: nav section "shop" (Common.nav "Elf Shop" / "Tienda de los duendes"), /shop (switch/season alerts, Add to
+    shop = Find it → `CandidateList` (exported from photo-gifts/forms.tsx) "Use this" never fills the price → form with
+    age grade + ticks never pre-ticked; rows: state, source, retailer, price parts, exact kids, check date, flag reason,
+    link, Stop sharing / Share again, Re-price), /shop/most-wished (ranking table, no names). actions.ts: requireRole
+    admin + Zod/parseDollarsToCents each. Approve form copy: "Share as a Kids' favorite (…)". Both pages in
+    browser-page-audit PAGES. CSV export NOT built (optional).
+  - E2E `scripts/e2e/browser-snap-favorites.ts <familyUrl> <adminUrl>` (family :3010 + admin :3002 with SOS_FAKE_VISION=1;
+    opens the season in the dev DB + switch on, restores both + snapfind counters): 81/81 (shared approval → ONE public
+    listing, reuse by product + refresh, kept_unshared, Add to shop in the browser (Find it, Use this w/o price, $33.00)
+    + exists/invalid refusals, section + badges, total hidden at 4 / shown at 5, no names in family/admin HTML, filters
+    retailer/age/most wished + junk params, money rules (notEnoughMagic, overParentMax, no gate, surprise, other family,
+    browser Add → fully funded, alreadyListed), never in partner grid / listPartners / /partners, re-check fresh/retry/
+    over/gone/2nd fail + audits + cap/limit 0, /shop flags first + browser re-price, un-share/re-share CAS, most-wished
+    exact totals, kill switch off everywhere, Spanish). browser-snap-admin cleanup also removes public listings its
+    approvals created.
+    Regressions: snap-money 34/34, browser-snap-admin 86/86, browser-snap 61/61, browser-snap-buying 42/42,
+    browser-house-store frozen 38 + 2 SKIP and OPEN 42/42, wishlist-engine 22/22, browser-family-wishlist 23/23,
+    browser-family-surprise 29/29 (open season via a temp dev-DB wrapper, restored); page audit 280/280 (/shop pages
+    audited with no rows); turbo lint/check-types/test 47/47. Builds not run (they break running dev caches).
+  - Finish-pass fixes (after the owner pause): a public listing changed under an approval now rolls back as "changed"
+    (`FavoriteChanged`) instead of a 500; "Most wished" favorites order uses the public total (< 5 sorts as 0).
+  - Not built / follow-ups: CSV export of Most wished; photo-mode add does not de-duplicate against the same product
+    already on the list as a favorite (the request waits/expires); the gift page's "already on the list" pre-check is by
+    item id (engine refuses by product); a deleted public item's Blob picture is left (S7 clean-up).
 
 ## Open items / TODO
 

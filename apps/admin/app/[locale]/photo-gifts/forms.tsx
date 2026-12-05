@@ -53,12 +53,23 @@ function FindPanel({ id, onUse }: { id: string; onUse: (c: FindCandidate) => voi
         <span className="text-sm text-muted">{t("findHint")}</span>
       </form>
       {state.status === "error" && state.error && <Alert tone="error">{t(`errors.${state.error}`)}</Alert>}
-      {state.status === "done" && (state.candidates?.length ?? 0) === 0 && <p className="text-sm">{t("findNone")}</p>}
-      {state.status === "done" && (state.candidates?.length ?? 0) > 0 && (
+      {state.status === "done" && <CandidateList candidates={state.candidates ?? []} onUse={onUse} />}
+    </div>
+  );
+}
+
+/**
+ * The checked "Find it" suggestions with a "Use this" button each. Shared with the Elf Shop's "Add to shop" (S6).
+ * Plain text only; every link passed the retailer allowlist on the server; the admin opens it to verify.
+ */
+export function CandidateList({ candidates, onUse }: { candidates: FindCandidate[]; onUse: (c: FindCandidate) => void }) {
+  const t = useTranslations("PhotoGifts");
+  if (candidates.length === 0) return <p className="text-sm">{t("findNone")}</p>;
+  return (
         <div>
           <h4 className="mb-1 text-sm font-semibold">{t("candidates")}</h4>
           <ul className="flex flex-col gap-2">
-            {state.candidates!.map((c) => (
+            {candidates.map((c) => (
               <li key={c.url} className="flex flex-wrap items-center gap-3 rounded border border-current/20 p-2 text-sm" data-testid="candidate">
                 {/* AI suggestion, plain text only. The link is shown as text (rel=noreferrer, new tab) and was checked
                     against the retailer allowlist on the server; the admin opens it to verify. */}
@@ -76,8 +87,6 @@ function FindPanel({ id, onUse }: { id: string; onUse: (c: FindCandidate) => voi
             ))}
           </ul>
         </div>
-      )}
-    </div>
   );
 }
 
@@ -117,7 +126,7 @@ function ApproveForm({ id, prefill, prefillKey, mode, seenItemId }: { id: string
         <span>{t("exactMatch")}</span>
       </label>
       <label className="flex items-start gap-2 text-sm">
-        {/* Owner: on by default. Only stored now; the Kids' favorites list is a later slice. */}
+        {/* Owner: on by default. S6: shares the product's ONE public listing (created or reused); un-share it on /shop. */}
         <input type="checkbox" name="shareFavorite" value="yes" defaultChecked={v.shareFavorite ?? true} className="mt-1 size-4" />
         <span>{t("shareFavorite")}</span>
       </label>

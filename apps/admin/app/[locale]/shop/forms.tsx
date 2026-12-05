@@ -1,0 +1,157 @@
+"use client";
+/**
+ * Snap a Gift S6 Elf Shop forms (/shop): "Find it" for a product (admin's own words) + the "Add to shop" form it
+ * prefills, the share on/off button and the re-price form. Every value is re-checked on the server (actions.ts →
+ * @repo/families/elf-shop). Forms are keyed by the action's nonce (+ the prefill) so echoed or prefilled values come
+ * back as defaults after React 19 resets a form.
+ *
+ * Same trust rule as the photo-gift queue: "Use this" NEVER fills the price (the page price is web text the AI read);
+ * it shows as a hint and the admin types the price after checking the retailer page. The ticks are never pre-ticked.
+ */
+import { useActionState, useState } from "react";
+import { useTranslations } from "next-intl";
+import { formatCents } from "@repo/lib/format";
+import { PHOTO_AI_AGE_GRADES, PHOTO_GIFT_RETAILERS, type FindCandidate } from "@repo/lib/photo-gifts";
+import { Alert } from "@repo/ui/alert";
+import { Button } from "@repo/ui/button";
+import { SelectField } from "@repo/ui/select-field";
+import { TextField } from "@repo/ui/text-field";
+import { useHydrated } from "@repo/ui/use-hydrated";
+import { CandidateList } from "../photo-gifts/forms";
+import { addToShopAction, repriceAction, shareAction, shopFindAction, type AddShopState, type AddShopValues, type ShopFindState, type ShopRowState } from "./actions";
+
+const FIND_IDLE: ShopFindState = { status: "idle" };
+const ADD_IDLE: AddShopState = { status: "idle" };
+const ROW_IDLE: ShopRowState = { status: "idle" };
+
+type Prefill = Partial<AddShopValues> & { priceHint?: number | null };
+
+/** Find it + the Add to shop form. */
+export function AddToShopTools({ today }: { today: string }) {
+  const [prefill, setPrefill] = useState<{ n: number; values: Prefill }>({ n: 0, values: {} });
+  return (
+    <div className="flex flex-col gap-4">
+      <ShopFindPanel onUse={(c) => setPrefill((p) => ({ n: p.n + 1, values: { retailer: c.retailer, productUrl: c.url, title: c.title, listPrice: "", priceHint: c.priceCents, imageUrl: c.imageUrl ?? "" } }))} />
+      <AddForm prefill={prefill.values} prefillKey={prefill.n} today={today} />
+    </div>
+  );
+}
+
+function ShopFindPanel({ onUse }: { onUse: (c: FindCandidate) => void }) {
+  const t = useTranslations("Shop");
+  const [state, action, pending] = useActionState(shopFindAction, FIND_IDLE);
+  const hydrated = useHydrated();
+  return (
+    <div className="flex flex-col gap-2" data-testid="shop-find">
+      <form key={state.nonce ?? "first"} action={action} className="flex flex-wrap items-end gap-3">
+        <TextField label={t("query")} name="query" required minLength={2} maxLength={80} autoComplete="off" defaultValue={state.query ?? ""} hint={t("queryHint")} className="min-w-64 flex-1" />
+        <Button type="submit" variant="secondary" pending={pending} disabled={!hydrated}>
+          {t("findIt")}
+        </Button>
+      </form>
+      {state.status === "error" && state.error && <Alert tone="error">{t(`errors.${state.error}`)}</Alert>}
+      {state.status === "done" && <CandidateList candidates={state.candidates ?? []} onUse={onUse} />}
+    </div>
+  );
+}
+
+function AddForm({ prefill, prefillKey, today }: { prefill: Prefill; prefillKey: number; today: string }) {
+  const t = useTranslations("Shop");
+  const tp = useTranslations("PhotoGifts");
+  const [state, action, pending] = useActionState(addToShopAction, ADD_IDLE);
+  const hydrated = useHydrated();
+  const v: Prefill = state.status === "error" && state.values ? state.values : prefill;
+  const hint = prefill.priceHint ? tp("pageSaid", { price: formatCents(prefill.priceHint) }) : undefined;
+  return (
+    <form key={`${state.nonce ?? "first"}-${prefillKey}`} action={action} className="flex flex-col gap-3" data-testid="shop-add-form" aria-label={t("addTitle")}>
+      <h3 className="font-semibold">{t("addTitle")}</h3>
+      {state.status === "error" && state.error && <Alert tone="error">{t(`errors.${state.error}`, { detail: state.detail ?? "" })}</Alert>}
+      {state.status === "done" && state.priceCents && <Alert>{t("added", { price: formatCents(state.priceCents) })}</Alert>}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <SelectField label={tp("retailer")} name="retailer" required defaultValue={v.retailer ?? ""}>
+          <option value="">{tp("retailerChoose")}</option>
+          {PHOTO_GIFT_RETAILERS.map((r) => (
+            <option key={r.id} value={r.id}>
+              {r.name}
+            </option>
+          ))}
+        </SelectField>
+        <TextField label={tp("productUrl")} name="productUrl" type="url" required maxLength={500} autoComplete="off" defaultValue={v.productUrl ?? ""} hint={tp("productUrlHint")} />
+        <TextField label={tp("titleEn")} name="title" required minLength={2} maxLength={120} autoComplete="off" defaultValue={v.title ?? ""} />
+        <TextField label={tp("titleEs")} name="titleEs" maxLength={120} autoComplete="off" defaultValue={v.titleEs ?? ""} />
+        <TextField label={tp("listPrice")} name="listPrice" required inputMode="decimal" autoComplete="off" defaultValue={v.listPrice ?? ""} hint={hint} />
+        <TextField label={tp("taxShip")} name="taxShip" inputMode="decimal" autoComplete="off" defaultValue={v.taxShip ?? ""} />
+        <SelectField label={t("ageGrade")} name="ageGrade" required defaultValue={v.ageGrade ?? ""} hint={t("ageGradeHint")}>
+          <option value="">{tp("retailerChoose")}</option>
+          {PHOTO_AI_AGE_GRADES.map((a) => (
+            <option key={a} value={a}>
+              {t(`ages.${a}`)}
+            </option>
+          ))}
+        </SelectField>
+        <TextField label={tp("imageUrl")} name="imageUrl" type="url" maxLength={1000} autoComplete="off" defaultValue={v.imageUrl ?? ""} hint={tp("imageUrlHint")} />
+      </div>
+      <fieldset className="flex flex-col gap-2 rounded border border-current/20 p-3">
+        <legend className="px-1 text-sm font-semibold">{tp("checksTitle")}</legend>
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" name="notBlocked" value="yes" required defaultChecked={v.notBlocked ?? false} className="mt-1 size-4" />
+          <span>{tp("notBlocked")}</span>
+        </label>
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" name="inStock" value="yes" required defaultChecked={v.inStock ?? false} className="mt-1 size-4" />
+          <span>{t("inStock")}</span>
+        </label>
+        <TextField label={tp("recallCheckedOn")} name="recallCheckedOn" type="date" required max={today} defaultValue={v.recallCheckedOn ?? ""} hint={tp("recallHint")} />
+      </fieldset>
+      <Button type="submit" pending={pending} disabled={!hydrated} className="self-start">
+        {t("add")}
+      </Button>
+    </form>
+  );
+}
+
+/** Share on/off for one public item. `status` = what this page showed (compare-and-set on the server). */
+export function ShareButton({ id, status }: { id: string; status: "active" | "hidden" | "archived" }) {
+  const t = useTranslations("Shop");
+  const [state, action, pending] = useActionState(shareAction, ROW_IDLE);
+  const hydrated = useHydrated();
+  const on = status === "archived";
+  return (
+    <form action={action} className="flex flex-col gap-2" data-testid="share-form">
+      {state.status === "error" && state.error && <Alert tone="error">{t(`rowErrors.${state.error}`)}</Alert>}
+      <input type="hidden" name="id" value={id} />
+      <input type="hidden" name="on" value={on ? "yes" : "no"} />
+      <input type="hidden" name="seen" value={status} />
+      <Button type="submit" size="sm" variant="secondary" pending={pending} disabled={!hydrated} className="self-start">
+        {t(on ? "share" : "unshare")}
+      </Button>
+    </form>
+  );
+}
+
+/** Re-price after checking the retailer page (needed when the daily re-check flagged it). */
+export function RepriceForm({ id, seenPriceCents, today }: { id: string; seenPriceCents: number; today: string }) {
+  const t = useTranslations("Shop");
+  const tp = useTranslations("PhotoGifts");
+  const [state, action, pending] = useActionState(repriceAction, ROW_IDLE);
+  const hydrated = useHydrated();
+  return (
+    <form key={state.nonce ?? "first"} action={action} className="flex flex-col gap-2" data-testid="reprice-form" aria-label={t("repriceTitle")}>
+      {state.status === "error" && state.error && <Alert tone="error">{t(`rowErrors.${state.error}`)}</Alert>}
+      <input type="hidden" name="id" value={id} />
+      <input type="hidden" name="seenPriceCents" value={seenPriceCents} />
+      <div className="grid gap-3 sm:grid-cols-3">
+        <TextField label={tp("listPrice")} name="listPrice" required inputMode="decimal" autoComplete="off" />
+        <TextField label={tp("taxShip")} name="taxShip" inputMode="decimal" autoComplete="off" />
+        <TextField label={tp("recallCheckedOn")} name="recallCheckedOn" type="date" required max={today} />
+      </div>
+      <label className="flex items-start gap-2 text-sm">
+        <input type="checkbox" name="inStock" value="yes" required className="mt-1 size-4" />
+        <span>{t("inStock")}</span>
+      </label>
+      <Button type="submit" size="sm" pending={pending} disabled={!hydrated} className="self-start">
+        {t("reprice")}
+      </Button>
+    </form>
+  );
+}

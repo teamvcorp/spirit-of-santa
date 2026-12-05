@@ -14,7 +14,9 @@
     "./payouts": "./src/payouts.ts",
     "./ledger-check": "./src/ledger-check.ts",
     "./backing": "./src/backing.ts",
-    "./slots": "./src/slots.ts"
+    "./slots": "./src/slots.ts",
+    "./favorites": "./src/favorites.ts",
+    "./wished-by": "./src/wished-by.ts"
   },
   "scripts": {
     "lint": "eslint . --max-warnings 0",

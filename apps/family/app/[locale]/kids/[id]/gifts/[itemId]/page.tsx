@@ -4,20 +4,25 @@
  * explains itself); the engine re-checks every rule when the button is pressed.
  * Opening the page counts one store "view" (recordItemView: hashed visitor, once a day, never
  * stores who looked; it never breaks the page if counting fails).
+ * S6 Kids' favorites: a public house item opens here only while the Snap a Gift switch is on (favoritesOpen). Its hint
+ * uses the photo-gift money rules (parent's max, backed Christmas Magic for the whole price: favoriteAddHint), and its
+ * page shows the badge + "Wished by N kids" (only from 5 up). No store view is counted for it (no partner store).
  */
 import type { Metadata } from "next";
 import Image from "next/image";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { after, connection } from "next/server";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { clientIp } from "@repo/auth/rate-limit";
 import { getKid } from "@repo/families/kids";
 import { formatPoints } from "@repo/lib/format";
 import { MIN_CENTIPOINTS_TO_ADD_ITEM } from "@repo/lib/limits";
 import { recordItemView } from "@repo/stores/engagement";
-import { giftDetail, kidWishList } from "@repo/wishlists/catalog";
+import { giftDetail, giftName, kidWishList } from "@repo/wishlists/catalog";
+import { favoriteAddHint } from "@repo/families/elf-shop";
+import { photoGiftsSwitchOn } from "@repo/payments/settings";
 import { countsTowardCap } from "@repo/wishlists/rules";
 import { Card } from "@repo/ui/card";
 import { Link } from "@/i18n/navigation";
@@ -36,15 +41,16 @@ type Props = PageProps<"/[locale]/kids/[id]/gifts/[itemId]">;
 async function Content({ params }: Pick<Props, "params">) {
   await connection();
   const parent = await requireParent();
-  const [{ id, itemId }, t] = await Promise.all([params, getTranslations("Gifts")]);
+  const [{ id, itemId }, t, locale, shopOpen] = await Promise.all([params, getTranslations("Gifts"), getLocale(), photoGiftsSwitchOn()]);
   // forKidId: this child's own private photo gift may open here, nobody else's (Snap a Gift S1). Safe to pass in
   // parallel: if the child isn't this parent's (getKid null), the page 404s before showing anything.
-  const [kid, gift, list] = await Promise.all([getKid(parent, id), giftDetail(itemId, undefined, { forKidId: id }), kidWishList(parent, id)]);
+  const [kid, gift, list] = await Promise.all([getKid(parent, id), giftDetail(itemId, undefined, { forKidId: id, favoritesOpen: shopOpen }), kidWishList(parent, id)]);
   if (!kid || !list) notFound();
   if (!gift) notFound(); // inactive item / store not approved / other season: same as missing
 
   const viewer = { familyId: parent.familyId ?? undefined, ip: clientIp(await headers()) };
-  after(() => recordItemView(gift.id, viewer)); // after the page is sent: never slows it down
+  if (!gift.favorite) after(() => recordItemView(gift.id, viewer)); // after the page is sent: never slows it down
+  const name = giftName(gift, locale);
 
   // Same order as the engine checks them, so the hint matches what pressing would say.
   const blocked = !list.seasonOpen
@@ -57,9 +63,11 @@ async function Content({ params }: Pick<Props, "params">) {
           ? "alreadyListed"
           : list.onList + list.waiting >= kid.itemCap // waiting snap requests hold slots too (engine/slots.ts)
             ? "cap"
-            : kid.availableCentipoints < MIN_CENTIPOINTS_TO_ADD_ITEM
-              ? "noPoints"
-              : null;
+            : gift.favorite
+              ? await favoriteAddHint(kid.id, gift.costCentipoints) // same money rules as the engine's favorite mode
+              : kid.availableCentipoints < MIN_CENTIPOINTS_TO_ADD_ITEM
+                ? "noPoints"
+                : null;
 
   return (
     <>
@@ -69,20 +77,30 @@ async function Content({ params }: Pick<Props, "params">) {
       <Card>
         <div className="grid gap-6 md:grid-cols-2">
           {gift.photoUrl ? (
-            <Image src={gift.photoUrl} alt={t("photoAlt", { name: gift.name })} width={640} height={480} className="aspect-[4/3] w-full rounded-lg object-cover" priority />
+            <Image src={gift.photoUrl} alt={t("photoAlt", { name })} width={640} height={480} className="aspect-[4/3] w-full rounded-lg object-cover" priority />
           ) : (
             <div className="aspect-[4/3] w-full rounded-lg bg-foreground/5" aria-hidden="true" />
           )}
           <div className="flex flex-col gap-3">
-            <h1 className="text-3xl font-bold">{gift.name}</h1>
+            {gift.favorite && (
+              <p className="self-start rounded-full bg-accent px-2 py-0.5 text-sm font-semibold text-on-accent" data-testid="favorite-badge">
+                {t(`favoriteBadge.${gift.favorite}`)}
+              </p>
+            )}
+            <h1 className="text-3xl font-bold">{name}</h1>
             <p className="text-muted">{t("fromStore", { store: gift.storeName })}</p>
             <p className="font-display text-3xl font-bold text-accent-text" data-testid="gift-cost">
               {t("cost", { points: formatPoints(gift.costCentipoints) })}
               {gift.soldOut && <span className="ml-2 rounded bg-foreground/10 px-2 py-0.5 text-sm font-medium">{t("soldOut")}</span>}
             </p>
+            {gift.wishedBy !== undefined && (
+              <p className="text-sm text-muted" data-testid="wished-by">
+                {t("wishedBy", { count: gift.wishedBy })}
+              </p>
+            )}
             {gift.description && <p className="whitespace-pre-line">{gift.description}</p>}
             <p className="text-sm">{t("youHave", { name: kid.firstName, points: formatPoints(kid.availableCentipoints) })}</p>
-            <p className="text-sm text-muted">{t("howFunding")}</p>
+            <p className="text-sm text-muted">{t(gift.favorite ? "favoriteHowFunding" : "howFunding")}</p>
             <AddGiftForm kidId={kid.id} itemId={gift.id} blocked={blocked} cap={kid.itemCap} />
           </div>
         </div>

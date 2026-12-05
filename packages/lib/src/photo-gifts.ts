@@ -147,6 +147,8 @@ export const PHOTO_GIFT_OPEN_STATUSES = ["pending_admin", "pending_parent", "rea
 /** Closed without a gift: the CHILD sees nothing; the TTL purge deletes them. */
 export const PHOTO_GIFT_CLOSED_STATUSES = ["rejected", "expired", "cancelled"] as const satisfies readonly PhotoGiftStatus[];
 export const isOpenPhotoGiftStatus = (s: unknown) => (PHOTO_GIFT_OPEN_STATUSES as readonly unknown[]).includes(s);
+/** S6: the elves APPROVED it (an admin priced it): these count toward a product's "Wished by N kids" total. */
+export const PHOTO_GIFT_APPROVED_STATUSES = ["pending_parent", "ready_needs_magic", "added"] as const satisfies readonly PhotoGiftStatus[];
 
 /**
  * The AI's answer, as ENUMS (the structured-output schema in @repo/vision and the PhotoGiftRequest model share these).
@@ -313,11 +315,9 @@ export const approvePhotoGiftSchema = z
   })
   .superRefine((v, ctx) => {
     if (v.mode === "reprice" && !v.seenItemId) ctx.addIssue({ code: "custom", path: ["seenItemId"], message: "a re-price names the item it replaces" });
-    if (!isRetailerProductUrl(v.productUrl, v.retailer)) ctx.addIssue({ code: "custom", path: ["productUrl"], message: "not this retailer's product link" });
-    if (v.imageUrl !== undefined && !isRetailerImageUrl(v.imageUrl, v.retailer)) ctx.addIssue({ code: "custom", path: ["imageUrl"], message: "not this retailer's picture link" });
-    // Zod v4 still runs this refinement when a field above already failed: only price whole, non-negative numbers.
-    const whole = [v.listPriceCents, v.taxShipCents].every((n) => Number.isSafeInteger(n) && n >= 0);
-    if (whole && photoGiftPriceCents(v.listPriceCents, v.taxShipCents) > MAX_ONLINE_COST_CENTS) ctx.addIssue({ code: "custom", path: ["listPriceCents"], message: "too expensive (typo guard)" });
+    // S6: the same link / picture / typo-guard rules as "Add to shop" (one copy, below).
+    checkListingLinks(v, ctx);
+    checkTotal(v, ctx);
   });
 export type ApprovePhotoGiftInput = z.infer<typeof approvePhotoGiftSchema>;
 
@@ -332,3 +332,114 @@ export type FindCandidate = {
   imageUrl: string | null;
   inStock: boolean | null;
 };
+
+// ── S6: Kids' favorites + the Elf Shop (admin "Add to shop", filters, daily price re-check) ─────────────────────────
+
+/**
+ * Stable identity of ONE retailer product, so the same toy asked for by many children (each child has a private
+ * item) and its one PUBLIC "Kids' favorite" listing can be matched and counted: `<retailer>:<path>`.
+ *  - Only an allowlisted product link has a key (else null).
+ *  - Host spelling (www. or not), the query string (tracking junk) and the #fragment are dropped; a trailing slash too.
+ *  - Lower-cased (retailers treat paths case-insensitively for products; a rare collision only merges two totals).
+ *  - Amazon: every "/<title-slug>/dp/<ASIN>/..." and "/gp/product/<ASIN>" form becomes "/dp/<asin>".
+ */
+export function productKey(raw: unknown): string | null {
+  const retailer = productUrlRetailer(raw);
+  if (!retailer) return null;
+  let path = new URL(raw as string).pathname.toLowerCase().replace(/\/+$/, "");
+  if (retailer === "amazon") {
+    const asin = /\/(?:dp|gp\/product)\/([a-z0-9]{10})(?:\/|$)/.exec(path)?.[1];
+    if (asin) path = `/dp/${asin}`;
+  }
+  return `${retailer}:${path || "/"}`;
+}
+
+/** Age bands a family can filter the gift browser by (an item's `ageGrade`, minus "unknown" / "all_ages"). */
+export const GIFT_AGE_FILTERS = ["0_2", "3_5", "6_8", "9_12", "13_plus"] as const;
+export type GiftAgeFilter = (typeof GIFT_AGE_FILTERS)[number];
+/** Item.ageGrade values an age filter keeps: its own band, plus items marked "all ages". */
+export function ageGradesFor(filter: GiftAgeFilter): string[] {
+  return [filter, "all_ages"];
+}
+
+/** Why the daily re-check (or nothing yet) hid a public house item: the admin re-prices it on /shop. */
+export const FAVORITE_FLAG_REASONS = ["over_price", "out_of_stock", "fetch_failed"] as const;
+export type FavoriteFlagReason = (typeof FAVORITE_FLAG_REASONS)[number];
+/** Where a public house item came from: an approved child's photo request, or the admin's "Add to shop". */
+export const FAVORITE_SOURCES = ["request", "shop"] as const;
+export type FavoriteSource = (typeof FAVORITE_SOURCES)[number];
+
+/** The link / picture / typo-guard rules shared by every admin listing form (approve, Add to shop, re-price). */
+function checkListingLinks(v: { retailer: RetailerId; productUrl: string; imageUrl?: string }, ctx: z.RefinementCtx) {
+  if (!isRetailerProductUrl(v.productUrl, v.retailer)) ctx.addIssue({ code: "custom", path: ["productUrl"], message: "not this retailer's product link" });
+  if (v.imageUrl !== undefined && !isRetailerImageUrl(v.imageUrl, v.retailer)) ctx.addIssue({ code: "custom", path: ["imageUrl"], message: "not this retailer's picture link" });
+}
+function checkTotal(v: { listPriceCents: number; taxShipCents: number }, ctx: z.RefinementCtx) {
+  // Zod v4 still runs a refinement when a field above already failed: only price whole, non-negative numbers.
+  const whole = [v.listPriceCents, v.taxShipCents].every((n) => Number.isSafeInteger(n) && n >= 0);
+  if (whole && photoGiftPriceCents(v.listPriceCents, v.taxShipCents) > MAX_ONLINE_COST_CENTS) ctx.addIssue({ code: "custom", path: ["listPriceCents"], message: "too expensive (typo guard)" });
+}
+
+/**
+ * The admin's "Add to shop" form (S6, owner 2026-12-05): a PUBLIC house-store item WITHOUT a child's request. Same
+ * rules as an approval: allowlisted link of that retailer, picture on its hosts, server price from typed cents, and
+ * the safety attestations (no age-suitable tick: there is no child; the AGE GRADE is chosen instead and shown to
+ * families through the age filter).
+ */
+export const addToShopSchema = z
+  .object({
+    retailer: z.enum(RETAILER_IDS),
+    productUrl: z.string().trim().max(PRODUCT_URL_MAX),
+    title: z.string().trim().min(2).max(PHOTO_GIFT_TITLE_MAX),
+    titleEs: z.string().trim().max(PHOTO_GIFT_TITLE_MAX).optional().transform((v) => (v ? v : undefined)),
+    listPriceCents: z.number().int().min(1).max(MAX_ONLINE_COST_CENTS),
+    taxShipCents: z.number().int().min(0).max(MAX_ONLINE_COST_CENTS),
+    imageUrl: z.string().trim().max(IMAGE_URL_MAX).optional().transform((v) => (v ? v : undefined)),
+    ageGrade: z.enum(PHOTO_AI_AGE_GRADES),
+    notBlocked: z.literal(true),
+    inStock: z.literal(true),
+    recallCheckedOn: z.string().refine((d) => parseIsoDay(d) !== null, "not a YYYY-MM-DD day"),
+  })
+  .superRefine((v, ctx) => {
+    checkListingLinks(v, ctx);
+    checkTotal(v, ctx);
+  });
+export type AddToShopInput = z.infer<typeof addToShopSchema>;
+
+/**
+ * Re-price a public house item (S6): the admin checked the retailer page again (after the daily job flagged it, or
+ * any time). `seenPriceCents` = the price the admin's page showed: compare-and-set, so a stale tab never overwrites a
+ * newer price. In stock + a recent recall check are required again.
+ */
+export const favoriteRepriceSchema = z
+  .object({
+    listPriceCents: z.number().int().min(1).max(MAX_ONLINE_COST_CENTS),
+    taxShipCents: z.number().int().min(0).max(MAX_ONLINE_COST_CENTS),
+    seenPriceCents: z.number().int().min(1).max(MAX_ONLINE_COST_CENTS * 2),
+    inStock: z.literal(true),
+    recallCheckedOn: z.string().refine((d) => parseIsoDay(d) !== null, "not a YYYY-MM-DD day"),
+  })
+  .superRefine(checkTotal);
+export type FavoriteRepriceInput = z.infer<typeof favoriteRepriceSchema>;
+
+/** What the daily re-check read on the product page (or that it could not read it). */
+export type RecheckReading = { kind: "read"; priceCents: number | null; inStock: boolean | null; samePage: boolean } | { kind: "failed" };
+/**
+ * fresh = still covered and in stock (only the check date moves; the price NEVER changes automatically) ·
+ * over_price / out_of_stock / fetch_failed = HIDE the public item and flag it for the admin · retry = one failure, try
+ * again tomorrow.
+ */
+export type RecheckVerdict = "fresh" | "retry" | FavoriteFlagReason;
+
+/**
+ * PURE rule for the daily re-check (S6). `stored.priceCents` is what families pay (retail + tax/shipping + the 10%
+ * buffer); the buffer exists to absorb small rises, so the item is hidden only when the NEW retail price + the stored
+ * tax/shipping no longer fits inside the stored price. A page we couldn't read (or a different product, or no price)
+ * counts as a failure; `maxFails` in a row hide it.
+ */
+export function recheckVerdict(stored: { priceCents: number; taxShipCents: number }, reading: RecheckReading, failsBefore: number, maxFails: number): RecheckVerdict {
+  if (reading.kind === "failed" || !reading.samePage || reading.priceCents === null) return failsBefore + 1 >= maxFails ? "fetch_failed" : "retry";
+  if (reading.inStock === false) return "out_of_stock";
+  if (reading.priceCents + stored.taxShipCents > stored.priceCents) return "over_price";
+  return "fresh";
+}

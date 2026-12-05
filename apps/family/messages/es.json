@@ -283,7 +283,8 @@
       "price_asc": "Precio: de menor a mayor",
       "price_desc": "Precio: de mayor a menor",
       "name": "Nombre",
-      "store": "Tienda"
+      "store": "Tienda",
+      "most_wished": "Los más deseados"
     },
     "apply": "Mostrar regalos",
     "results": "{count, plural, =0 {Ningún regalo} one {# regalo} other {# regalos}}",
@@ -346,7 +347,29 @@
     "surpriseName": "Tu regalo sorpresa",
     "surpriseNote": "Envuelto hasta Navidad",
     "surpriseAdd": "Agregar un regalo sorpresa (padres)",
-    "storeDonor": "Donante de Magia Navideña"
+    "storeDonor": "Donante de Magia Navideña",
+    "age": "Edad",
+    "allAges": "Cualquier edad",
+    "ages": {
+      "0_2": "De 0 a 2 años",
+      "3_5": "De 3 a 5 años",
+      "6_8": "De 6 a 8 años",
+      "9_12": "De 9 a 12 años",
+      "13_plus": "De 13 años en adelante"
+    },
+    "ageNote": "Solo se muestran los regalos que dicen para qué edades son.",
+    "retailerLabel": "Favoritos de los niños de",
+    "allRetailers": "Cualquier tienda",
+    "fromRetailer": "De {retailer}",
+    "favoritesTitle": "Favoritos de los niños",
+    "favoritesIntro": "Regalos que otros niños pidieron a los duendes de Santa. Spirit of Santa los compra en línea y los envía en diciembre.",
+    "storeGiftsTitle": "Regalos de tiendas locales",
+    "favoriteBadge": {
+      "request": "Favorito de los niños",
+      "shop": "Elegido por los duendes"
+    },
+    "wishedBy": "Lo desean {count} niños",
+    "favoriteHowFunding": "Spirit of Santa compra este regalo en línea y lo envía en diciembre. La Magia de Navidad lista para usar debe cubrir todo el precio (la Magia de Navidad nueva tarda 7 días en estar lista), y el regalo queda asegurado en cuanto se agrega."
   },
   "Qr": {
     "payHint": "¿Ves Apple Pay o Google Pay arriba? Tócalo para pagar en un solo paso. O ingresa los datos de tu tarjeta y luego toca el botón «Donar» (Donate) al final del formulario.",

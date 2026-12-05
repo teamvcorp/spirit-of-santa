@@ -145,6 +145,7 @@ wishListItemSchema.index({ status: 1, receivedAt: 1 }); // admin fulfilment queu
 wishListItemSchema.index({ storeId: 1, payoutId: 1, receivedAt: 1 }); // payouts owed per store
 wishListItemSchema.index({ storeId: 1, seasonYear: 1, itemId: 1 }); // store engagement totals per item
 wishListItemSchema.index({ seasonYear: 1, status: 1 }); // admin dashboard season totals
+wishListItemSchema.index({ itemId: 1, seasonYear: 1 }); // S6: children per item ("Most wished" sort, Kids' favorites totals)
 
 export type WishListItemDoc = InferSchemaType<typeof wishListItemSchema>;
 export const WishListItem = (models.WishListItem ??

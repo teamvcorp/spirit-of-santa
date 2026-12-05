@@ -111,3 +111,13 @@ well under 1 cent per photo. Daily cap PHOTO_GIFT_AI_CALLS_PER_DAY bounds it.
 - Web search must be enabled for the organization (Console privacy settings). Cost: $10 per 1,000 searches + tokens;
   capped per admin (20/h) and site-wide (100/day). ZDR note: dynamic filtering's code execution may not be covered by
   Zero Data Retention arrangements; only product words are sent, never child data.
+
+## What S6 built: daily price/stock re-check (SDK 1.17.0, 2026-12-05)
+- `recheckListing({ retailer, url, title }, { client? })` in packages/vision/src/recheck.ts (`runRecheck`). Sends ONLY the
+  stored product link (re-checked against the retailer allowlist before sending) + the admin-typed product name.
+- Tools: `web_fetch_20260318` ONLY (no web search: the page is known), `allowed_domains = retailerSearchDomains()`,
+  `max_uses: 2`, `max_content_tokens: 20000`; plus strict client tool `report_listing` {is_this_product, price_cents,
+  in_stock} (same citations reason as Find it). pause_turn handled like Find it (max 2 resumes); 60 s per request, 90 s
+  per page. Any refusal / error / missing or bad report = `{ kind: "failed" }` (counted; 2 in a row hide the item).
+- Cost cap: FAVORITE_RECHECK_PER_RUN (20 pages) per daily run, 90 s budget, only while the season is open and the Snap
+  switch is on. Web fetch has no per-use fee (tokens only).

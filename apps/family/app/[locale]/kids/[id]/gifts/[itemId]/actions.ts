@@ -6,11 +6,15 @@
  * transaction, so a forged POST can't do more than the button could. A private photo gift (Snap a Gift) is refused
  * here, even the child's own: its add needs the request-status / opt-in / kill-switch gate, so it goes only through
  * the engine's addPhotoGift (S5 adds its own action for the "Put it on my list!" tile).
+ * S6: a Kids' favorite (public house item) IS added here, but only through `favoriteGate` (kill switch + fresh price,
+ * read inside the engine's transaction) and the engine's photo money rules (backed Christmas Magic covers the whole
+ * price, the parent's max, slots, season). Without the gate the engine refuses every house item (fails closed).
  */
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { OBJECT_ID_RE } from "@repo/lib/ids";
 import { addToList, type AddResult } from "@repo/wishlists/engine";
+import { favoriteGate } from "@repo/families/elf-shop";
 import { requireParent } from "@/lib/parent";
 
 const schema = z.object({ kidId: z.string().regex(OBJECT_ID_RE), itemId: z.string().regex(OBJECT_ID_RE) });
@@ -21,7 +25,7 @@ export async function addGiftAction(_prev: AddGiftState, fd: FormData): Promise<
   const parent = await requireParent();
   const parsed = schema.safeParse({ kidId: fd.get("kidId"), itemId: fd.get("itemId") });
   if (!parsed.success) return { status: "error", error: "notFound" };
-  const r = await addToList(parent, parsed.data.kidId, parsed.data.itemId);
+  const r = await addToList(parent, parsed.data.kidId, parsed.data.itemId, undefined, { favoriteGate });
   if (!r.ok) return { status: "error", error: r.error };
   refresh(); // re-render the page: points, "already on the list"
   return { status: "done" };

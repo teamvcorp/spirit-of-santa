@@ -547,7 +547,12 @@
     "store_fee_set": "Cuota de socio de tienda fijada",
     "store_fee_cleared": "Cuota de socio de tienda quitada",
     "store_fee_paid": "Cuota de socio de tienda pagada",
-    "store_fee_waived": "Cuota de socio de tienda exonerada"
+    "store_fee_waived": "Cuota de socio de tienda exonerada",
+    "shop_add": "Tienda de los duendes: regalo agregado (favorito público)",
+    "shop_find": "Tienda de los duendes: búsqueda \"Buscarlo\"",
+    "shop_share": "Tienda de los duendes: regalo compartido o dejado de compartir",
+    "shop_reprice": "Tienda de los duendes: nuevo precio",
+    "shop_recheck": "Tienda de los duendes: revisión diaria de precio y existencias"
   },
   "Moderation": {
     "title": "Revisión de textos de acciones",
@@ -862,7 +867,7 @@
     "imageUrl": "Enlace de la imagen (opcional)",
     "imageUrlHint": "https, en el servidor de imágenes de la tienda. La descargamos y la limpiamos; déjalo vacío si no hay.",
     "exactMatch": "Es EXACTAMENTE lo que muestra la foto (se añade enseguida si está cubierto; si no, se pregunta al padre o madre)",
-    "shareFavorite": "Compartir más tarde como favorito de los niños",
+    "shareFavorite": "Compartir como favorito de los niños (otros niños pueden agregarlo; puedes dejar de compartirlo en la tienda de los duendes)",
     "approve": "Aprobar y poner precio",
     "rejectTitle": "No se puede conseguir",
     "reason": "Motivo",
@@ -912,5 +917,85 @@
     "notBlocked": "No es una categoría bloqueada (nada de armas o réplicas, vapeo o tabaco, alcohol, cannabis, artículos para adultos, medicinas, tarjetas regalo o dinero, cripto, productos digitales, animales vivos, artículos usados ni nada peligroso)",
     "recallCheckedOn": "Revisé cpsc.gov/Recalls el (sin retiros del mercado)",
     "recallHint": "El día en que lo revisaste. Debe ser de los últimos 7 días."
+  },
+  "Shop": {
+    "title": "Tienda de los duendes",
+    "intro": "Favoritos de los niños: regalos que Spirit of Santa compra en línea para cualquier niño que agregue uno. Todas las familias ven los compartidos en el buscador de regalos (solo mientras Foto de un regalo está activo). Precios: (precio de venta + impuestos/envío) + 10 %, calculados por el servidor.",
+    "navLabel": "Páginas de la tienda de los duendes",
+    "navShop": "En la tienda",
+    "navMostWished": "Los más deseados",
+    "switchOff": "Foto de un regalo está desactivado (Ajustes): las familias no ven la tienda y la revisión diaria de precios está en pausa.",
+    "seasonShut": "La temporada no está abierta: ahora no se puede agregar nada a la tienda ni a las listas de deseos.",
+    "addHeading": "Agregar a la tienda",
+    "addIntro": "Agrega un producto que ningún niño haya pedido todavía. Busca en nuestras tiendas, revisa la página tú mismo y llena el formulario.",
+    "query": "Palabras del producto",
+    "queryHint": "Marca, nombre, número de set o modelo (sin nombres). Busca solo en nuestras tiendas.",
+    "findIt": "Buscarlo",
+    "addTitle": "Nuevo regalo de la tienda",
+    "ageGrade": "Edades (según la tienda)",
+    "ageGradeHint": "Las familias pueden filtrar por edad.",
+    "ages": {
+      "0_2": "De 0 a 2 años",
+      "3_5": "De 3 a 5 años",
+      "6_8": "De 6 a 8 años",
+      "9_12": "De 9 a 12 años",
+      "13_plus": "De 13 años en adelante",
+      "all_ages": "Todas las edades",
+      "unknown": "Sin edad"
+    },
+    "inStock": "Disponible en la propia tienda (no un vendedor externo)",
+    "add": "Agregar a la tienda",
+    "added": "Agregado a la tienda por {price}.",
+    "itemsTitle": "En la tienda",
+    "none": "Todavía no hay nada.",
+    "share": "Compartir otra vez",
+    "source": {
+      "request": "De la foto de un niño",
+      "shop": "Agregado por un duende"
+    },
+    "priceParts": "precio {list} + impuestos/envío {taxShip} + 10 %",
+    "kids": "{count, plural, =0 {Ningún niño todavía} one {# niño lo quiere} other {# niños lo quieren}}",
+    "checked": "Precio revisado el {date}",
+    "neverChecked": "Precio nunca revisado",
+    "flags": {
+      "over_price": "La revisión diaria leyó {seen}: el precio ya no lo cubre. Revisa la página de la tienda y pon un nuevo precio.",
+      "out_of_stock": "La revisión diaria lo encontró agotado. Pon un nuevo precio cuando vuelva.",
+      "fetch_failed": "La revisión diaria no pudo leer la página dos veces seguidas. Revisa el enlace y pon un nuevo precio."
+    },
+    "repriceTitle": "Nuevo precio",
+    "reprice": "Guardar el nuevo precio",
+    "rowErrors": {
+      "notFound": "Ese artículo ya no está en la tienda. Recarga la página.",
+      "changed": "Alguien más lo cambió mientras tanto. Recarga la página.",
+      "needsReprice": "Su revisión de precio es vieja o fue marcado: ponle un nuevo precio primero.",
+      "invalid": "Revisa los campos: montos en dólares, disponible marcado y una fecha de revisión de retiros.",
+      "recallCheck": "La revisión de retiros es muy vieja (o en el futuro). Revisa cpsc.gov/Recalls otra vez y escribe la fecha de hoy."
+    },
+    "errors": {
+      "invalid": "Revisa los campos: el enlace debe ser de la tienda, montos en dólares, una edad y las dos casillas.",
+      "recallCheck": "La revisión de retiros es muy vieja (o en el futuro). Revisa cpsc.gov/Recalls otra vez y escribe la fecha de hoy.",
+      "seasonClosed": "La temporada no está abierta.",
+      "noHouseStore": "La tienda de Spirit of Santa todavía no existe (corre el script de inicio).",
+      "image": "No se pudo usar la imagen ({detail}). Corrige el enlace o déjalo vacío.",
+      "exists": "Este producto ya está en la tienda esta temporada.",
+      "limit": "Demasiadas búsquedas. Inténtalo más tarde.",
+      "busy": "El ayudante de búsqueda está ocupado. Inténtalo en un minuto o escríbelo tú mismo.",
+      "refused": "El ayudante de búsqueda no quiso buscar este. Escríbelo tú mismo."
+    },
+    "mostWishedTitle": "Los más deseados",
+    "mostWishedIntro": "Productos ordenados por cuántos niños los quieren esta temporada (en una lista de deseos o aprobados desde una foto). Solo totales. Las familias ven un total solo a partir de {min} niños.",
+    "colKids": "Niños",
+    "colProduct": "Producto",
+    "colRetailer": "Tienda",
+    "colPrice": "Precio",
+    "colShare": "Favorito de los niños",
+    "openLink": "Abrir la página de la tienda",
+    "shareState": {
+      "shared": "Compartido",
+      "flagged": "Oculto: necesita un nuevo precio",
+      "unshared": "No compartido",
+      "none": "No es un favorito de los niños"
+    },
+    "unshare": "Dejar de compartir"
   }
 }

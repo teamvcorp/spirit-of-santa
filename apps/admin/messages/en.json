@@ -547,7 +547,12 @@
     "store_fee_set": "Store partner fee set",
     "store_fee_cleared": "Store partner fee cleared",
     "store_fee_paid": "Store partner fee paid",
-    "store_fee_waived": "Store partner fee waived"
+    "store_fee_waived": "Store partner fee waived",
+    "shop_add": "Elf Shop: gift added (public Kids' favorite)",
+    "shop_find": "Elf Shop: \"Find it\" search run",
+    "shop_share": "Elf Shop: gift shared or un-shared",
+    "shop_reprice": "Elf Shop: gift re-priced",
+    "shop_recheck": "Elf Shop: daily price/stock check"
   },
   "Moderation": {
     "title": "Deed text review",
@@ -862,7 +867,7 @@
     "imageUrl": "Picture link (optional)",
     "imageUrlHint": "https, on the retailer's own picture server. We download and clean it; leave empty for none.",
     "exactMatch": "This is EXACTLY what the picture shows (adds it at once when covered; otherwise the parent is asked)",
-    "shareFavorite": "Share as a Kids' favorite later",
+    "shareFavorite": "Share as a Kids' favorite (other children can add it; you can stop sharing on the Elf Shop page)",
     "approve": "Approve and price",
     "rejectTitle": "Can't get it",
     "reason": "Reason",
@@ -912,5 +917,85 @@
     "notBlocked": "Not a blocked category (no weapons or replicas, vaping or tobacco, alcohol, cannabis, adult items, medicine, gift cards or cash, crypto, digital goods, live animals, used items or anything unsafe)",
     "recallCheckedOn": "Checked cpsc.gov/Recalls on (no recall found)",
     "recallHint": "The day you checked. Must be within the last 7 days."
+  },
+  "Shop": {
+    "title": "Elf Shop",
+    "intro": "Kids' favorites: presents Spirit of Santa buys online for any child who adds one. Every family sees the shared ones in the gift browser (only while Snap a Gift is on). Prices: (retail + tax/shipping) + 10%, set by the server.",
+    "navLabel": "Elf Shop pages",
+    "navShop": "In the shop",
+    "navMostWished": "Most wished",
+    "switchOff": "Snap a Gift is switched off (Settings): families don't see the Elf Shop and the daily price check is paused.",
+    "seasonShut": "The season isn't open: nothing can be added to the shop or to wish lists now.",
+    "addHeading": "Add to shop",
+    "addIntro": "Add a product no child asked for yet. Search our retailers, check the page yourself, then fill in the form.",
+    "query": "Product words",
+    "queryHint": "Brand, name, set or model number (no names). Searches only our retailers.",
+    "findIt": "Find it",
+    "addTitle": "New Elf Shop gift",
+    "ageGrade": "Ages (from the retailer's age grading)",
+    "ageGradeHint": "Families can filter by age.",
+    "ages": {
+      "0_2": "Ages 0 to 2",
+      "3_5": "Ages 3 to 5",
+      "6_8": "Ages 6 to 8",
+      "9_12": "Ages 9 to 12",
+      "13_plus": "Ages 13 and up",
+      "all_ages": "All ages",
+      "unknown": "No age set"
+    },
+    "inStock": "In stock at the retailer itself (not a marketplace seller)",
+    "add": "Add to the shop",
+    "added": "Added to the shop at {price}.",
+    "itemsTitle": "In the shop",
+    "none": "Nothing here yet.",
+    "source": {
+      "request": "From a child's photo",
+      "shop": "Added by an elf"
+    },
+    "priceParts": "retail {list} + tax/shipping {taxShip} + 10%",
+    "kids": "{count, plural, =0 {No children yet} one {# child wants it} other {# children want it}}",
+    "checked": "Price checked {date}",
+    "neverChecked": "Price never checked",
+    "flags": {
+      "over_price": "The daily check read {seen}: the price no longer covers it. Check the retailer page and re-price.",
+      "out_of_stock": "The daily check found it out of stock. Re-price when it is back.",
+      "fetch_failed": "The daily check couldn't read the page twice in a row. Check the link and re-price."
+    },
+    "repriceTitle": "Re-price",
+    "reprice": "Save the new price",
+    "rowErrors": {
+      "notFound": "That item isn't in the shop any more. Reload the page.",
+      "changed": "Someone else changed it meanwhile. Reload the page.",
+      "needsReprice": "Its price check is old or it was flagged: re-price it first.",
+      "invalid": "Check the fields: amounts in dollars, in stock ticked and a recall check date.",
+      "recallCheck": "The recall check is too old (or in the future). Check cpsc.gov/Recalls again and enter today's date."
+    },
+    "errors": {
+      "invalid": "Check the fields: the link must belong to the retailer, amounts in dollars, an age, and both ticks.",
+      "recallCheck": "The recall check is too old (or in the future). Check cpsc.gov/Recalls again and enter today's date.",
+      "seasonClosed": "The season isn't open.",
+      "noHouseStore": "The Spirit of Santa store doesn't exist yet (run the seed script).",
+      "image": "The picture couldn't be used ({detail}). Fix the link or leave it empty.",
+      "exists": "This product is already in the shop this season.",
+      "limit": "Too many searches. Try again later.",
+      "busy": "The search helper is busy. Try again in a minute, or type it in yourself.",
+      "refused": "The search helper declined this one. Type it in yourself."
+    },
+    "mostWishedTitle": "Most wished",
+    "mostWishedIntro": "Products ranked by how many children want them this season (on a wish list or approved from a photo). Totals only. Families see a total only from {min} children up.",
+    "colKids": "Children",
+    "colProduct": "Product",
+    "colRetailer": "Retailer",
+    "colPrice": "Price",
+    "colShare": "Kids' favorite",
+    "openLink": "Open the retailer page",
+    "share": "Share again",
+    "shareState": {
+      "shared": "Shared",
+      "flagged": "Hidden: needs a re-price",
+      "unshared": "Not shared",
+      "none": "Not a Kids' favorite"
+    },
+    "unshare": "Stop sharing"
   }
 }

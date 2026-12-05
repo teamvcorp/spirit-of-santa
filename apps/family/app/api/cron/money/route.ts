@@ -19,6 +19,9 @@
  *     unshared donation money retained, every kid's unspent points reset to 0 with a ledger row.
  *  4. Email tax receipts still waiting (receipts switched on, gift on/after the start day).
  *  5. News subscribers (2026-11-12): retry contacts Resend didn't accept yet (25 a day, spaced; never fails the job).
+ *  6. Snap a Gift S6: re-check the price/stock of shared Kids' favorites (at most FAVORITE_RECHECK_PER_RUN product pages,
+ *     90 s budget; open season + switch on only). Hides (flags) an item whose price no longer covers the retailer's or
+ *     that is gone; never changes a price; never touches wish-list rows. Runs after the catalog copy: never crowds out the rest.
  * Called by Vercel Cron (apps/family/vercel.json) with `Authorization: Bearer <CRON_SECRET>`;
  * anyone else gets 401. (Vercel Hobby allows 2 cron jobs: this + the store's purge-signups.)
  */
@@ -34,6 +37,7 @@ import { closeUnfunded } from "@repo/wishlists/payup";
 import { sendFamilyDigests, sendSeasonReminders } from "@repo/families/digest";
 import { syncPendingNews } from "@repo/auth/news";
 import { expirePhotoGifts, retryReadyPhotoGifts } from "@repo/families/photo-gift-admin";
+import { recheckFavorites } from "@repo/families/elf-shop";
 import { purgeUnneededAddresses, sendFamilyNotices, sendStoreDigests } from "@repo/wishlists/fulfilment";
 
 /**
@@ -97,6 +101,9 @@ export async function GET(request: Request): Promise<Response> {
   // LAST (review 2026-11-07: never crowd out the money steps): Jan 1 – Mar 31, copy last season's active store
   // items into the new season, store by store within a time budget (idempotent; a no-op the rest of the year).
   const catalog = await settle(() => copyLastSeasonCatalog());
+  // Snap a Gift S6 (after everything else: optional work with a 90 s budget): Kids' favorites price/stock re-check
+  // (paid AI fetches, capped per run). A hidden item is the job WORKING (the admin re-prices it on /shop), not a failure.
+  const favorites = await settle(() => recheckFavorites());
   const result = {
     split: split.status === "fulfilled" ? split.value : "failed",
     seasonEnd: seasonEnd.status === "fulfilled" ? seasonEnd.value : "failed",
@@ -114,6 +121,7 @@ export async function GET(request: Request): Promise<Response> {
     reminders: reminders.status === "fulfilled" ? reminders.value : "failed",
     receipts: receipts.status === "fulfilled" ? receipts.value : "failed",
     news: news.status === "fulfilled" ? news.value : "failed",
+    favorites: favorites.status === "fulfilled" ? favorites.value : "failed",
   };
   // A digest that ran but couldn't email some stores also counts as failed (it never throws per store).
   const digestFailed = storeOrders.status === "fulfilled" && storeOrders.value.failed > 0;
@@ -135,9 +143,9 @@ export async function GET(request: Request): Promise<Response> {
   const parked = wishLists.status === "fulfilled" && (wishLists.value.locked.needsAttention > 0 || wishLists.value.closed.needsAttention > 0);
   const parentEmailsFailed = (digests.status === "fulfilled" && digests.value.failed > 0) ||
     (reminders.status === "fulfilled" && [reminders.value.cutoff, reminders.value.payUp].some((r) => r !== "notTime" && r.failed > 0));
-  const failed = newsStuck || digestFailed || noticesFailed || closeFailed || lockFailed || photoFailed || parked || closingFailed || resetStuck || parentEmailsFailed || [split, seasonEnd, catalog, payLater, photoGifts, wishLists, storeOrders, familyNotices, closing, addresses, digests, reminders, receipts, news].some((r) => r.status === "rejected");
+  const failed = newsStuck || digestFailed || noticesFailed || closeFailed || lockFailed || photoFailed || parked || closingFailed || resetStuck || parentEmailsFailed || [split, seasonEnd, catalog, payLater, photoGifts, wishLists, storeOrders, familyNotices, closing, addresses, digests, reminders, receipts, news, favorites].some((r) => r.status === "rejected");
   if (failed) {
-    console.error("[cron] money job partly failed", JSON.stringify({ split: split.status, seasonEnd: seasonEnd.status, catalog: catalog.status, payLater: payLater.status, photoGifts: photoGifts.status, wishLists: wishLists.status, storeOrders: storeOrders.status, familyNotices: familyNotices.status, closing: closing.status, addresses: addresses.status, digests: digests.status, reminders: reminders.status, receipts: receipts.status, news: news.status, newsStuck, digestFailed, noticesFailed, closeFailed, lockFailed, photoFailed, parked, closingFailed, resetStuck, parentEmailsFailed }));
+    console.error("[cron] money job partly failed", JSON.stringify({ split: split.status, seasonEnd: seasonEnd.status, catalog: catalog.status, payLater: payLater.status, photoGifts: photoGifts.status, wishLists: wishLists.status, storeOrders: storeOrders.status, familyNotices: familyNotices.status, closing: closing.status, addresses: addresses.status, digests: digests.status, reminders: reminders.status, receipts: receipts.status, news: news.status, favorites: favorites.status, newsStuck, digestFailed, noticesFailed, closeFailed, lockFailed, photoFailed, parked, closingFailed, resetStuck, parentEmailsFailed }));
     return Response.json(result, { status: 500, headers: { "Cache-Control": "no-store" } });
   }
   console.info("[cron] donations", JSON.stringify(result)); // totals/counts only, no personal data

@@ -70,6 +70,8 @@ export function fakeVisionClient() {
         async create(body: CreateParams): Promise<Message> {
           // S5: a request carrying our report tool is a "Find it" lookup, not a photo.
           if (body.tools?.some((t) => "name" in t && t.name === "report_candidates")) return fakeFindAnswer(body);
+          // S6: the daily price/stock re-check of one product page.
+          if (body.tools?.some((t) => "name" in t && t.name === "report_listing")) return fakeRecheckAnswer(body);
           const first = body.messages[0]?.content;
           const img = Array.isArray(first) ? first.find((b) => b.type === "image") : undefined;
           const data = img && img.type === "image" && img.source.type === "base64" ? img.source.data : "";
@@ -156,4 +158,22 @@ export function fakeFindAnswer(body: CreateParams): Message {
     ]);
   }
   return report([...FAKE_FIND.good, ...FAKE_FIND.bad]);
+}
+
+// ── S6: fake daily re-check answers ──────────────────────────────────────────────────────────────────────────────
+
+/**
+ * What the fake re-check reads, picked by a marker in the product LINK (so an E2E chooses the outcome per item):
+ * "recheck-over" → retail $999.99 (beyond any stored price) · "recheck-gone" → out of stock · "recheck-other" → the
+ * page is a different product · "recheck-fail" → 529 overloaded (a failed fetch) · anything else → $1.00, in stock.
+ */
+export const FAKE_RECHECK = { overCents: 99_999, okCents: 100 } as const;
+
+export function fakeRecheckAnswer(body: CreateParams): Message {
+  const first = body.messages[0]?.content;
+  const text = Array.isArray(first) ? first.map((b) => (b.type === "text" ? b.text : "")).join(" ") : String(first ?? "");
+  const url = /"url":"([^"]*)"/.exec(text)?.[1] ?? "";
+  if (url.includes("recheck-fail")) overloaded();
+  const listing = { is_this_product: !url.includes("recheck-other"), price_cents: url.includes("recheck-over") ? FAKE_RECHECK.overCents : FAKE_RECHECK.okCents, in_stock: !url.includes("recheck-gone") };
+  return findMessage("tool_use", [{ type: "tool_use", id: "toolu_fake_recheck", name: "report_listing", input: listing }]);
 }

@@ -22,6 +22,7 @@ import { Deed, Family, Kid, PhotoGiftRequest, Transaction, trusted, User, WishLi
 import { digestLines, sendEmailBatch, type EmailTemplateName, type SendEmailInput } from "@repo/email";
 import { localizePath } from "@repo/i18n/paths";
 import { formatLongDate } from "@repo/lib/format";
+import { PHOTO_GIFT_QUIET_REJECT_REASONS } from "@repo/lib/photo-gifts";
 import { DEFAULT_LOCALE, isLocale, type Locale } from "@repo/lib/locales";
 import { calendarDateIn, isoDay, startOfDayInZone } from "@repo/lib/season";
 import { DAY_MS } from "@repo/lib/time";
@@ -83,7 +84,7 @@ export async function sendFamilyDigests(now = new Date()): Promise<DigestResult>
       .sort({ confirmedAt: 1, _id: 1 })
       .limit(READ_CAP)
       .lean<{ familyId: unknown; kidId: unknown; confirmedAt: Date }[]>(),
-    PhotoGiftRequest.find({ status: trusted({ $in: ["rejected", "expired"] }), rejectReason: trusted({ $ne: "parent_declined" }), closedAt: trusted({ $gte: since, $lte: boundary }) })
+    PhotoGiftRequest.find({ status: trusted({ $in: ["rejected", "expired"] }), rejectReason: trusted({ $nin: [...PHOTO_GIFT_QUIET_REJECT_REASONS] }), closedAt: trusted({ $gte: since, $lte: boundary }) })
       .select("familyId kidId closedAt")
       .sort({ closedAt: 1, _id: 1 })
       .limit(READ_CAP)

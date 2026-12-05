@@ -9,13 +9,41 @@ import { addToShopSchema, ageGradesFor, favoriteRepriceSchema, productKey, reche
 
 test("productKey: one key per product, whatever the host spelling, tracking query or trailing slash", () => {
   const a = productKey("https://www.lego.com/en-us/product/fire-station-60320?icmp=abc#reviews");
-  assert.equal(a, "lego:/en-us/product/fire-station-60320");
+  assert.equal(a, "lego:/product/60320");
   assert.equal(productKey("https://lego.com/en-us/product/Fire-Station-60320/"), a);
+  // S6 review: another locale / another slug of the same set is the same product.
+  assert.equal(productKey("https://www.lego.com/es-us/product/estacion-de-bomberos-60320"), a);
+  assert.equal(productKey("https://www.lego.com/product/60320"), a);
+  assert.equal(productKey("https://www.lego.com/en-us/product/gift-card"), "lego:/product/gift-card"); // no set number: locale still dropped
   // Amazon: every product-page form of one ASIN is the same product.
   const asin = "amazon:/dp/b0fake6032";
   assert.equal(productKey("https://www.amazon.com/LEGO-City-Station/dp/B0FAKE6032/ref=sr_1_1?keywords=x"), asin);
   assert.equal(productKey("https://amazon.com/gp/product/B0FAKE6032"), asin);
   assert.equal(productKey("https://www.amazon.com/dp/B0FAKE6032"), asin);
+});
+
+test("productKey (S6 review): each retailer's product id wins over SEO slugs, so one toy = one key", () => {
+  // Walmart: /ip/<slug>/<id> and /ip/<id>
+  const wm = "walmart:/ip/123456789";
+  assert.equal(productKey("https://www.walmart.com/ip/LEGO-Star-Wars-X-Wing/123456789"), wm);
+  assert.equal(productKey("https://www.walmart.com/ip/lego-x-wing-starfighter/123456789?athbdg=L1600"), wm);
+  assert.equal(productKey("https://walmart.com/ip/123456789"), wm);
+  // Target: the TCIN after /-/A-
+  const tg = "target:/a-87654321";
+  assert.equal(productKey("https://www.target.com/p/lego-city-fire-station/-/A-87654321"), tg);
+  assert.equal(productKey("https://www.target.com/p/another-name/-/A-87654321#lnk=sametab"), tg);
+  // Best Buy: the SKU before .p (old links), the product code (new links)
+  const bb = "bestbuy:/sku/6501234";
+  assert.equal(productKey("https://www.bestbuy.com/site/nintendo-switch-oled/6501234.p?skuId=6501234"), bb);
+  assert.equal(productKey("https://www.bestbuy.com/site/switch-oled-white/6501234.p"), bb);
+  assert.equal(productKey("https://www.bestbuy.com/product/apple-airpods-4/JJGCQ8WP2Z"), "bestbuy:/product/jjgcq8wp2z");
+  // Barnes & Noble: the EAN (one edition) when present, else the work id
+  assert.equal(productKey("https://www.barnesandnoble.com/w/some-book-title/1100036321?ean=9780590353427"), "barnesnoble:/ean/9780590353427");
+  assert.equal(productKey("https://www.barnesandnoble.com/w/other-slug/1100036321?ean=9780590353427"), "barnesnoble:/ean/9780590353427");
+  assert.equal(productKey("https://www.barnesandnoble.com/w/some-book-title/1100036321"), "barnesnoble:/w/1100036321");
+  // Two DIFFERENT products stay different.
+  assert.notEqual(productKey("https://www.walmart.com/ip/x/111111"), productKey("https://www.walmart.com/ip/x/222222"));
+  assert.notEqual(productKey("https://www.lego.com/en-us/product/a-60320"), productKey("https://www.lego.com/en-us/product/a-60321"));
 });
 
 test("productKey: no key for anything that is not an allowlisted product link", () => {

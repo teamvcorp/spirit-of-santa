@@ -259,8 +259,14 @@ export function photoGiftPriceCents(listPriceCents: number, taxShipCents: number
 /** Why the elves closed a request. The first five are the admin's Reject choices; the rest are set by the system. */
 export const ADMIN_REJECT_REASONS = ["cant_buy", "not_allowed", "not_found", "duplicate", "other"] as const;
 export type AdminRejectReason = (typeof ADMIN_REJECT_REASONS)[number];
-export const PHOTO_GIFT_REJECT_REASONS = [...ADMIN_REJECT_REASONS, "over_parent_max", "season_closed", "parent_declined"] as const;
+/** already_listed (S6 review): the child already has that toy on their list (as a Kids' favorite): one product, one slot. */
+export const PHOTO_GIFT_REJECT_REASONS = [...ADMIN_REJECT_REASONS, "over_parent_max", "season_closed", "parent_declined", "already_listed"] as const;
 export type PhotoGiftRejectReason = (typeof PHOTO_GIFT_REJECT_REASONS)[number];
+/**
+ * Closed requests the parent is NOT told "the elves couldn't get it" about (family notes + daily email): they said No
+ * themselves, or the toy is already on the child's list. ONE list for both readers.
+ */
+export const PHOTO_GIFT_QUIET_REJECT_REASONS = ["parent_declined", "already_listed"] as const satisfies readonly PhotoGiftRejectReason[];
 
 /**
  * Is a priced listing too old to add without a fresh look (plan §8)? A missing date counts as stale. ONE rule for the
@@ -341,15 +347,58 @@ export type FindCandidate = {
  *  - Only an allowlisted product link has a key (else null).
  *  - Host spelling (www. or not), the query string (tracking junk) and the #fragment are dropped; a trailing slash too.
  *  - Lower-cased (retailers treat paths case-insensitively for products; a rare collision only merges two totals).
- *  - Amazon: every "/<title-slug>/dp/<ASIN>/..." and "/gp/product/<ASIN>" form becomes "/dp/<asin>".
+ *  - Each retailer's own PRODUCT ID replaces the SEO slug / locale (S6 review: one toy linked two ways must never
+ *    become two public listings, or two funded slots on one child's list):
+ *      Amazon   "/<slug>/dp/<ASIN>/...", "/gp/product/<ASIN>"  → "/dp/<asin>"
+ *      Walmart  "/ip/<slug>/<id>", "/ip/<id>"                   → "/ip/<id>"
+ *      Target   "/p/<slug>/-/A-<tcin>"                          → "/a-<tcin>"
+ *      Best Buy "/site/<slug>/<sku>.p", "/product/<slug>/<code>" → "/sku/<sku>", "/product/<code>"
+ *      LEGO     "/<xx-yy>/product/<slug>-<set number>"          → "/product/<set number>" (locale + slug dropped)
+ *      B&N      "/w/<slug>/<id>" (+ ?ean=<13 digits>)            → "/ean/<ean>", else "/w/<id>" (the EAN = one edition)
+ *    A link that doesn't match its retailer's pattern keeps the whole path (still a valid, if less merged, key).
  */
 export function productKey(raw: unknown): string | null {
   const retailer = productUrlRetailer(raw);
   if (!retailer) return null;
-  let path = new URL(raw as string).pathname.toLowerCase().replace(/\/+$/, "");
-  if (retailer === "amazon") {
-    const asin = /\/(?:dp|gp\/product)\/([a-z0-9]{10})(?:\/|$)/.exec(path)?.[1];
-    if (asin) path = `/dp/${asin}`;
+  const url = new URL(raw as string);
+  let path = url.pathname.toLowerCase().replace(/\/+$/, "");
+  const id = (re: RegExp) => re.exec(path)?.[1];
+  switch (retailer) {
+    case "amazon": {
+      const asin = id(/\/(?:dp|gp\/product)\/([a-z0-9]{10})(?:\/|$)/);
+      if (asin) path = `/dp/${asin}`;
+      break;
+    }
+    case "walmart": {
+      const item = id(/^\/ip\/(?:[^/]+\/)?(\d{5,15})$/);
+      if (item) path = `/ip/${item}`;
+      break;
+    }
+    case "target": {
+      const tcin = id(/\/a-(\d{5,12})$/);
+      if (tcin) path = `/a-${tcin}`;
+      break;
+    }
+    case "bestbuy": {
+      const sku = id(/^\/site\/(?:[^/]+\/)?(\d{5,10})\.p$/);
+      const code = id(/^\/product\/[^/]+\/([a-z0-9]{6,16})$/);
+      if (sku) path = `/sku/${sku}`;
+      else if (code) path = `/product/${code}`;
+      break;
+    }
+    case "lego": {
+      const set = id(/^(?:\/[a-z]{2}-[a-z]{2})?\/product\/(?:[^/]*-)?(\d{4,8})$/);
+      if (set) path = `/product/${set}`;
+      else path = path.replace(/^\/[a-z]{2}-[a-z]{2}(?=\/)/, "");
+      break;
+    }
+    case "barnesnoble": {
+      const ean = url.searchParams.get("ean");
+      const work = id(/^\/w\/(?:[^/]+\/)?(\d{6,15})$/);
+      if (ean && /^\d{13}$/.test(ean)) path = `/ean/${ean}`;
+      else if (work) path = `/w/${work}`;
+      break;
+    }
   }
   return `${retailer}:${path || "/"}`;
 }

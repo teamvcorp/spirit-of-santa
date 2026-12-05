@@ -14,16 +14,23 @@
  * The season is frozen in December, so the script OPENS it in the *_dev database only (Season doc for this year)
  * and restores the saved document in `finally`. Refuses any database whose name doesn't end in _dev. Removes all
  * the data it creates.
+ *
+ * Part 3 (S6 review): one product, one slot BOTH ways (a Kids' favorite vs the child's own photo request for the same
+ * toy; tryAddReady closes the request as already_listed), and the partner grid's "Most wished" order ignores parent
+ * surprises and totals below the public minimum. Turns Snap a Gift ON (PlatformSettings), restored in finally.
  */
 import { randomBytes } from "node:crypto";
 import mongooseLib from "mongoose";
-import { connectDb, Family, Item, Kid, Payment, Season, Store, Transaction, trusted, User, WishListItem, withTransaction } from "@repo/db";
+import { AuditLog, connectDb, Family, Item, Kid, Payment, PhotoGiftRequest, PlatformSettings, Season, Store, Transaction, trusted, User, WishListItem, withTransaction } from "@repo/db";
+import { tryAddReady } from "@repo/families/photo-gift-admin";
+import { PHOTO_GIFTS_CONSENT_VERSION } from "@repo/lib/photo-gifts";
 import { calendarDateIn, getSeasonYear, isoDay } from "@repo/lib/season";
 import { DAY_MS } from "@repo/lib/time";
 import { ensureHouseStore, getHouseStoreId } from "@repo/stores/house-store";
 import { getSeasonState } from "@repo/stores/season";
 import { backedAvailableCentipoints } from "@repo/wishlists/backing";
-import { addPhotoGift, addSurprise, addToList, type PhotoGiftGate } from "@repo/wishlists/engine";
+import { browseGifts, parseGiftQuery } from "@repo/wishlists/catalog";
+import { addPhotoGift, addSurprise, addToList, type FavoriteGate, type PhotoGiftGate } from "@repo/wishlists/engine";
 import { ledgerProblems } from "@repo/wishlists/ledger-check";
 import { makeChecks } from "./lib.ts";
 
@@ -60,6 +67,15 @@ const kids: mongooseLib.Types.ObjectId[] = [];
 const itemIds: mongooseLib.Types.ObjectId[] = [];
 const piIds: string[] = [];
 const splitIds: mongooseLib.Types.ObjectId[] = [];
+const reqIds: mongooseLib.Types.ObjectId[] = [];
+const storeIds: mongooseLib.Types.ObjectId[] = [];
+// Part 3 turns Snap a Gift ON (tryAddReady checks the switch): the settings document is saved and restored in finally.
+const savedSettings = await PlatformSettings.collection.findOne({ key: "platform" });
+const switchOn = () => PlatformSettings.collection.updateOne({ key: "platform" }, { $set: { key: "platform", photoGiftsEnabled: true } }, { upsert: true });
+const restoreSettings = async () => {
+  await PlatformSettings.collection.deleteOne({ key: "platform" });
+  if (savedSettings) await PlatformSettings.collection.insertOne(savedSettings);
+};
 
 const mkFamily = async (name: string) => {
   const user = await User.create({ email: `e2e-snapm-${name}-${tag}@spiritofsanta.test`, passwordHash: "x".repeat(60), role: "parent", status: "active" });
@@ -261,12 +277,98 @@ try {
   await Kid.updateOne({ _id: S }, { $set: { itemCap: 2 } }); // old gift + photo gift = full
   check("cap full → photo add refused with cap (cap is checked before money)", same(await addPhotoGift(A.parent, S, loser, gate), { ok: false, error: "cap" }));
   check("ledger adds up for the photo child", (await ledgerOk(S)).length === 0, (await ledgerOk(S)).join("; "));
+
+  // ── Part 3 (S6 review): one product, one slot, BOTH ways + the "Most wished" order keeps surprises / small totals private
+  await switchOn();
+  const consent = { enabledAt: new Date(), consentVersion: PHOTO_GIFTS_CONSENT_VERSION };
+  const key = `lego:/product/e2e-${tag}`;
+  const favGate: FavoriteGate = async () => true; // stands in for the switch + fresh-price check (tested in S6 E2E)
+  const fav = await mkItem(houseId, "Fav Toy", 2000, { productKey: key, retailer: "lego", favorite: { source: "shop", checkedAt: new Date() } });
+  const mkRequest = async (kidId: string, itemId: string, status: string) => {
+    const _id = oid();
+    reqIds.push(_id);
+    await PhotoGiftRequest.collection.insertOne({
+      _id,
+      familyId: A.family._id,
+      kidId: new mongooseLib.Types.ObjectId(kidId),
+      seasonYear: year,
+      status,
+      itemId: new mongooseLib.Types.ObjectId(itemId),
+      listing: { capturedAt: new Date() },
+      ai: { category: "toy", screenPhoto: false, productName: "Fav", visibleIdentifiers: [], ageGrade: "6_8", confidence: "high" },
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    return String(_id);
+  };
+
+  // Order 1: the child adds the public Kids' favorite FIRST; then their own approved request for the same toy is added.
+  const F = await mkKid(A.family._id, "Favvy", 6);
+  await Kid.updateOne({ _id: F }, { $set: { photoGifts: consent } });
+  await credit(F, A.family._id, 10_000, { ageDays: 30 });
+  const reqFId = oid();
+  const privF = await mkItem(houseId, "Fav Toy (F)", 2000, { productKey: key, retailer: "lego", privateForKidId: new mongooseLib.Types.ObjectId(F), photoRequestId: reqFId, inventory: 1 });
+  const fa = await addToList(A.parent, F, fav, new Date(), { favoriteGate: favGate });
+  check("one product: the child adds the Kids' favorite (filled at once)", fa.ok && (await rowOf(F, fav))?.status === "fully_funded", JSON.stringify(fa));
+  check("one product: the engine's photo add of the SAME toy (another item id) → alreadyListed, nothing written",
+    same(await addPhotoGift(A.parent, F, privF, async () => true), { ok: false, error: "alreadyListed" }) && !(await rowOf(F, privF)));
+  reqIds.push(reqFId);
+  await PhotoGiftRequest.collection.insertOne({ _id: reqFId, familyId: A.family._id, kidId: new mongooseLib.Types.ObjectId(F), seasonYear: year, status: "ready_needs_magic", itemId: new mongooseLib.Types.ObjectId(privF), listing: { capturedAt: new Date() }, ai: { category: "toy", screenPhoto: false, productName: "Fav", visibleIdentifiers: [], ageGrade: "6_8", confidence: "high" }, createdAt: new Date(), updatedAt: new Date() });
+  const outcome = await tryAddReady(String(reqFId));
+  const reqF = await PhotoGiftRequest.findById(reqFId).lean<{ status: string; rejectReason?: string }>();
+  check("one product: tryAddReady CLOSES the request (rejected, already_listed) instead of letting it wait",
+    outcome === "rejected" && reqF?.status === "rejected" && reqF.rejectReason === "already_listed", `${outcome} ${JSON.stringify(reqF)}`);
+  check("one product: its private copy is archived, audited, and the child holds ONE funded gift of that toy",
+    (await Item.findById(privF).lean())?.status === "archived" &&
+      !!(await AuditLog.findOne({ action: "photo_gift.reject", targetId: String(reqFId), "details.reason": "already_listed" }).lean()) &&
+      (await WishListItem.countDocuments({ kidId: F, itemId: trusted({ $in: [fav, privF] }), status: trusted({ $ne: "removed" }) })) === 1);
+
+  // Order 2: the child's approved request is on its way FIRST; the Kids' favorite of the same toy is refused meanwhile.
+  const G = await mkKid(A.family._id, "Gemmy", 6);
+  await credit(G, A.family._id, 10_000, { ageDays: 30 });
+  const privG = await mkItem(houseId, "Fav Toy (G)", 2000, { productKey: key, retailer: "lego", privateForKidId: new mongooseLib.Types.ObjectId(G), inventory: 1 });
+  const reqG = await mkRequest(G, privG, "pending_parent");
+  check("one product: favorite refused while the child's own request waits for the parent (pending_parent)",
+    same(await addToList(A.parent, G, fav, new Date(), { favoriteGate: favGate }), { ok: false, error: "alreadyListed" }) && !(await rowOf(G, fav)));
+  await PhotoGiftRequest.collection.updateOne({ _id: new mongooseLib.Types.ObjectId(reqG) }, { $set: { status: "ready_needs_magic" } });
+  check("one product: ...and while it waits for Magic (ready_needs_magic)", same(await addToList(A.parent, G, fav, new Date(), { favoriteGate: favGate }), { ok: false, error: "alreadyListed" }));
+  await PhotoGiftRequest.collection.updateOne({ _id: new mongooseLib.Types.ObjectId(reqG) }, { $set: { status: "rejected" } });
+  const ga = await addToList(A.parent, G, fav, new Date(), { favoriteGate: favGate });
+  check("one product: once that request is closed, the favorite may be added", ga.ok, JSON.stringify(ga));
+
+  // Most wished: a parent's surprise never moves the order; totals below the public minimum sort as 0.
+  const mwStore = oid();
+  const mwSlug = `e2e-snapmw-${tag}`;
+  await Store.collection.insertOne({ _id: mwStore, name: `MW Toys ${tag}`, slug: mwSlug, category: "toys", status: "approved", contact: { email: `e2e-snapmw-${tag}@spiritofsanta.test` }, createdAt: new Date(), updatedAt: new Date() });
+  storeIds.push(mwStore);
+  const cheap = await mkItem(mwStore, "MW Cheap", 1000);
+  const mid = await mkItem(mwStore, "MW Mid", 2000);
+  const dear = await mkItem(mwStore, "MW Dear", 3000);
+  const order = async () => (await browseGifts(parseGiftQuery({ store: mwSlug, sort: "most_wished" }))).items.map((i) => i.id);
+  const priceOrder = [cheap, mid, dear];
+  check("most wished: nobody wants anything yet → price order", same(await order(), priceOrder), JSON.stringify(await order()));
+  const H = await mkKid(B.family._id, "Hopsy");
+  const sh = await addSurprise(B.parent, H, dear);
+  check("most wished: a parent's SURPRISE doesn't move the order (the kid's browser has no PIN)", sh.ok && same(await order(), priceOrder), JSON.stringify(await order()));
+  const fakeWish = (n: number) =>
+    WishListItem.collection.insertMany(
+      Array.from({ length: n }, () => ({ kidId: oid(), familyId: oid(), itemId: new mongooseLib.Types.ObjectId(dear), storeId: mwStore, seasonYear: year, costCentipoints: 3000, fundedCentipoints: 0, status: "active", surprise: false, createdAt: new Date(), updatedAt: new Date() })),
+    );
+  await fakeWish(4);
+  check("most wished: 4 children (below the public minimum of 5) sort as 0 → order unchanged", same(await order(), priceOrder), JSON.stringify(await order()));
+  await fakeWish(1);
+  check("most wished: from 5 children the item moves up", (await order())[0] === dear, JSON.stringify(await order()));
 } catch (err) {
   report();
   console.error("CRASHED:", err);
   throw err;
 } finally {
   await restoreSeason();
+  await restoreSettings();
+  await AuditLog.collection.deleteMany({ targetId: { $in: reqIds.flatMap((x) => [x, String(x)]) } });
+  await PhotoGiftRequest.collection.deleteMany({ _id: { $in: reqIds } });
+  await WishListItem.collection.deleteMany({ itemId: { $in: itemIds } }); // incl. the "Most wished" stand-in rows
+  if (storeIds.length) await Store.collection.deleteMany({ _id: { $in: storeIds } });
   await WishListItem.collection.deleteMany({ kidId: { $in: kids } });
   await Transaction.collection.deleteMany({ kidId: { $in: kids } });
   await Payment.collection.deleteMany({ stripePaymentIntentId: { $in: piIds } });

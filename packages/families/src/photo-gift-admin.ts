@@ -502,9 +502,14 @@ export async function tryAddReady(rawRequestId: string, { now = new Date(), acto
       return (await closeRequest(reqId, ["ready_needs_magic"], "rejected", "over_parent_max", actorId, now, { itemId })) ? "rejected" : "gone";
     case "seasonNotOpen":
       return (await closeRequest(reqId, ["ready_needs_magic"], "rejected", "season_closed", actorId, now, { itemId })) ? "rejected" : "gone";
+    case "alreadyListed":
+      // S6 review: the child already has this toy on their list (the public Kids' favorite of the same product): one
+      // product, one slot, so it is never bought twice. Close it now (frees the slot it held) instead of letting it
+      // sit until it expires. Quiet reason: the parent is not told "the elves couldn't get it" (they did).
+      return (await closeRequest(reqId, ["ready_needs_magic"], "rejected", "already_listed", actorId, now, { itemId })) ? "rejected" : "gone";
     default:
-      // itemUnavailable (gate said no: opt-in or switch), cap, soldOut, alreadyListed, notFound: leave it; the daily
-      // job retries and the expiry closes it in time.
+      // itemUnavailable (gate said no: opt-in or switch), cap, soldOut, notFound: leave it; the daily job retries and
+      // the expiry closes it in time.
       return "waiting";
   }
 }

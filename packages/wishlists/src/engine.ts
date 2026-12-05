@@ -31,6 +31,7 @@ import {
   connectDb,
   Item,
   Kid,
+  PhotoGiftRequest,
   Store,
   Transaction,
   trusted,
@@ -379,12 +380,26 @@ async function addItem(
         }).session(session)
       )
         return { ok: false, error: "alreadyListed" };
-      // Kids' favorite: the SAME toy may already be on this child's list as their own photo gift (another item id of
-      // the same product): one product, one slot.
-      if (favorite && item.productKey) {
-        const same = await Item.find({ productKey: item.productKey, seasonYear: season.year }).select("_id").session(session).lean<{ _id: unknown }[]>();
-        if (await WishListItem.exists({ kidId, seasonYear: season.year, itemId: trusted({ $in: same.map((x) => String(x._id)) }), status: trusted({ $in: [...CAP_STATUSES] }) }).session(session))
-          return { ok: false, error: "alreadyListed" };
+      // One product, one slot, BOTH ways (S6 review): Spirit of Santa buys house items, so the same toy twice = paid
+      // and bought twice. A house product exists as many items (each asking child's PRIVATE copy + one PUBLIC
+      // listing), matched by productKey:
+      //  - a Kids' favorite is refused if the child already has that toy (their own photo gift), OR has an APPROVED
+      //    photo request for it still on its way (pending_parent / ready_needs_magic: it holds a slot and will add
+      //    the private copy);
+      //  - a photo gift (auto-add, daily retry, parent's Yes) is refused if the child already listed the public
+      //    favorite. The caller (tryAddReady) then closes the request: the toy is already on the list.
+      if ((favorite || photo) && item.productKey) {
+        const same = (await Item.find({ productKey: item.productKey, seasonYear: season.year }).select("_id").session(session).lean<{ _id: unknown }[]>()).map((x) => String(x._id));
+        const others = same.filter((x) => x !== itemId);
+        if (others.length > 0) {
+          if (await WishListItem.exists({ kidId, seasonYear: season.year, itemId: trusted({ $in: others }), status: trusted({ $in: [...CAP_STATUSES] }) }).session(session))
+            return { ok: false, error: "alreadyListed" };
+          if (
+            favorite &&
+            (await PhotoGiftRequest.exists({ kidId, itemId: trusted({ $in: others }), status: trusted({ $in: ["pending_parent", "ready_needs_magic"] }) }).session(session))
+          )
+            return { ok: false, error: "alreadyListed" };
+        }
       }
       // The cap counts EVERY gift, surprises included (owner): the child sees a wrapped gift in that slot.
       // Snap a Gift (owner 2026-12-05): a photo request still waiting HOLDS a slot too, so the child is never told

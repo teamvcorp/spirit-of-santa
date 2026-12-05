@@ -887,13 +887,14 @@
       "other": "Otro",
       "over_parent_max": "Supera el precio máximo del padre o madre",
       "season_closed": "La temporada cerró",
-      "parent_declined": "El padre o madre dijo No"
+      "parent_declined": "El padre o madre dijo No",
+      "already_listed": "Ya está en la lista del niño o niña (favorito de los niños)"
     },
     "outcomes": {
       "added": "Añadido a la lista de deseos y cubierto por completo.",
       "needsMagic": "Con precio. Espera suficiente Magia Navideña respaldada (se intenta cada día).",
       "askParent": "Con precio. Se pidió al padre o madre que diga Sí o No.",
-      "rejected": "Cerrado: supera el precio máximo del padre o madre, o la temporada cerró.",
+      "rejected": "Cerrado: supera el precio máximo del padre o madre, la temporada cerró, o el juguete ya está en la lista del niño o niña.",
       "stale": "El precio es demasiado antiguo: ponle precio de nuevo primero.",
       "waiting": "Con precio, pero ahora no se puede añadir (interruptor, permiso o lista). Se intenta cada día.",
       "gone": "Ya cambió mientras tanto."

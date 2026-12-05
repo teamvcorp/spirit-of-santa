@@ -27,6 +27,7 @@ import { ownFamilyId, type Parent } from "@repo/auth/family-owner";
 import { connectDb, Item, Kid, Store, toObjectId, WishListItem } from "@repo/db";
 import { normalizeObjectId } from "@repo/lib/ids";
 import { itemPriceCentsToCentipoints } from "@repo/lib/points";
+import { PHOTO_GIFT_FAVORITE_MIN_COUNT } from "@repo/lib/limits";
 import { isPlatformStore, privateItemVisibleTo } from "@repo/lib/store";
 import { getSeasonState } from "@repo/stores/season";
 import { christmasMagicDonorStoreIds } from "@repo/stores/partners";
@@ -154,6 +155,12 @@ const SORT_STAGES: Record<GiftSort, Record<string, 1 | -1>> = {
 /**
  * S6 "Most wished" sort: `wishedBy` = DISTINCT children with this item on a wish list this season (any counting
  * status). Uses the WishListItem {itemId, seasonYear} index. Exported for the Kids' favorites query.
+ *
+ * PRIVACY (S6 review): the ORDER is something every family sees, so it follows the same rules as a shown total:
+ *  - a parent's SURPRISE never counts: the kid's browser has no PIN, and a surprise that moved an item up the list
+ *    would give it away (surprises are masked on the server everywhere else: kidWishList);
+ *  - a total below PHOTO_GIFT_FAVORITE_MIN_COUNT sorts as 0 (= publicWishedBy, the Kids' favorites rule), so the order
+ *    can never tell a family that exactly 1 or 2 children want something, or when that changed.
  */
 export const wishedByStages = (year: number) => [
   {
@@ -162,10 +169,15 @@ export const wishedByStages = (year: number) => [
       localField: "_id",
       foreignField: "itemId",
       as: "wished",
-      pipeline: [{ $match: { seasonYear: year, status: { $in: [...CAP_STATUSES] } } }, { $group: { _id: "$kidId" } }, { $count: "n" }],
+      pipeline: [
+        { $match: { seasonYear: year, status: { $in: [...CAP_STATUSES] }, surprise: { $ne: true } } },
+        { $group: { _id: "$kidId" } },
+        { $count: "n" },
+      ],
     },
   },
   { $set: { wishedBy: { $ifNull: [{ $first: "$wished.n" }, 0] } } },
+  { $set: { wishedBy: { $cond: [{ $gte: ["$wishedBy", PHOTO_GIFT_FAVORITE_MIN_COUNT] }, "$wishedBy", 0] } } },
   { $unset: "wished" },
 ];
 

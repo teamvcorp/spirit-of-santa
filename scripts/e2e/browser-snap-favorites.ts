@@ -46,7 +46,9 @@ import { createMfaAdmin, makeChecks } from "./lib.ts";
 const [familyBase, adminBase] = process.argv.slice(2);
 if (!familyBase || !adminBase) throw new Error("usage: browser-snap-favorites.ts <familyUrl> <adminUrl>");
 const { check, report } = makeChecks();
-const tag = randomBytes(4).toString("hex");
+// Starts with a letter: an all-digit tag at the end of a LEGO link would read as a set number (productKey), and then
+// every test product of the run would share one key.
+const tag = `x${randomBytes(4).toString("hex")}`;
 const year = getSeasonYear(new Date());
 const oid = (s?: string) => new mongooseLib.Types.ObjectId(s);
 const PW = `e2e favorites ${randomBytes(6).toString("hex")}`;

@@ -57,12 +57,17 @@ async function Content({ params, searchParams }: Pick<Props, "params" | "searchP
   const [{ id }, sp, t] = await Promise.all([params, searchParams, getTranslations("Gifts")]);
   const [kid, season, shopOpen] = await Promise.all([getKid(parent, id), getSeasonState(), photoGiftsSwitchOn()]);
   if (!kid) notFound(); // another family's kid looks the same as a missing one
-  const query = parseGiftQuery(sp);
+  const parsed = parseGiftQuery(sp);
+  // S6 review: the retailer filter only exists while the Elf Shop is open (its select is hidden otherwise), so an old
+  // ?retailer= link with the switch off is ignored instead of hiding every gift.
+  const query: GiftQuery = shopOpen ? parsed : { ...parsed, retailer: "" };
   // Kids' favorites have no category and no partner store: those filters (and later pages) show store gifts only.
   const showFavorites = shopOpen && !query.category && !query.store && query.page === 1;
   const [result, favorites] = await Promise.all([browseGifts(query), showFavorites ? kidsFavorites(query) : Promise.resolve([])]);
   // A retailer filter means "Kids' favorites from that shop": store gifts never have a retailer, so hide their grid.
   const showStoreGifts = !query.retailer;
+  // Retailer + category / store / a later page: neither section applies. Say "nothing found" rather than show a blank.
+  const nothingApplies = !showFavorites && !showStoreGifts;
   const selectClass = "rounded-lg border border-foreground/20 bg-background px-3 py-2";
   return (
     <>
@@ -156,6 +161,12 @@ async function Content({ params, searchParams }: Pick<Props, "params" | "searchP
             <GiftGrid items={favorites} hrefFor={(gid) => `/kids/${kid.id}/gifts/${gid}`} testId="favorites-grid" />
           )}
         </section>
+      )}
+
+      {nothingApplies && (
+        <Card data-testid="no-results">
+          <p>{t("noResults")}</p>
+        </Card>
       )}
 
       {showStoreGifts && (

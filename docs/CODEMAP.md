@@ -1503,9 +1503,33 @@ bottom of the spec. Charity on receipts = The Von Der Becke Academy Corp (EIN 46
     audited with no rows); turbo lint/check-types/test 47/47. Builds not run (they break running dev caches).
   - Finish-pass fixes (after the owner pause): a public listing changed under an approval now rolls back as "changed"
     (`FavoriteChanged`) instead of a 500; "Most wished" favorites order uses the public total (< 5 sorts as 0).
-  - Not built / follow-ups: CSV export of Most wished; photo-mode add does not de-duplicate against the same product
-    already on the list as a favorite (the request waits/expires); the gift page's "already on the list" pre-check is by
-    item id (engine refuses by product); a deleted public item's Blob picture is left (S7 clean-up).
+  - S6 REVIEW FIXES (8 findings, 7 fixed / 1 merged duplicate):
+    - Privacy: catalog `wishedByStages` (partner + surprise grid "Most wished" ORDER) now ignores `surprise: true` rows
+      (a no-PIN kid could spot a parent's surprise by the order moving) and floors totals < PHOTO_GIFT_FAVORITE_MIN_COUNT
+      to 0 (= publicWishedBy, same rule as Kids' favorites). wished-by.ts aggregate ignores surprise rows too (belt).
+    - One product, one slot BOTH ways (engine): the productKey check runs for `favorite || photo`; a favorite add is
+      also refused while the child's own APPROVED request for that product is pending_parent / ready_needs_magic.
+      `tryAddReady` maps alreadyListed → closes the request `rejected` / reason `already_listed` (new; private copy
+      archived, audited, slot freed). `PHOTO_GIFT_QUIET_REJECT_REASONS` [parent_declined, already_listed] = ONE list for
+      the parent notes (families/photo-gifts.ts) + daily digest: no "couldn't get it" note. Admin copy EN/ES
+      (PhotoGifts.reasons.already_listed, outcomes.rejected).
+    - productKey per retailer product id: Walmart /ip/<id>, Target /a-<tcin>, Best Buy /sku/<sku> or /product/<code>,
+      LEGO /product/<set> (locale + slug dropped), B&N /ean/<ean> else /w/<id>; Amazon unchanged. Keys of existing
+      dev-DB listings made before this keep their old form (no prod data yet: S6 unreleased). Unit cases added.
+    - Gift browser: ?retailer= ignored while the switch is off; retailer + category/store/page>1 shows the noResults card
+      (`data-testid="no-results"`) instead of a blank; surprise page ignores retailer.
+    - Re-check budget: `recheckListing(q, {totalTimeoutMs})` / `runRecheck` cap each fetch at the REMAINING budget, and no
+      item starts with < RECHECK_MIN_START_MS (20 s, or half a tiny budget) left: the step can't run past ~90 s.
+    - E2E: snap-money.ts Part 3 (+11 → 45/45; switch on + season open in dev DB, both restored): favorite-then-photo →
+      alreadyListed + tryAddReady closes already_listed; request-then-favorite refused (pending_parent, ready), allowed
+      once closed; most_wished order unchanged by a surprise and by 4 wishers, moves at 5. browser-snap-favorites tag now
+      starts with a letter (an all-digit tag would read as a LEGO set number).
+    - Verification: turbo lint/check-types/test 47/47; snap-money 45/45 + no leftovers. Browser E2E NOT re-run: on
+      this machine Turbopack dev can't spawn its loader node process (panic "exit code 0xc0000142" = Windows DLL-init /
+      desktop-heap exhaustion, many processes open); family + admin dev servers 500 on every page. Re-run after a reboot:
+      browser-snap-favorites, browser-snap, browser-snap-admin, browser-snap-buying, browser-house-store, page audit.
+  - Not built / follow-ups: CSV export of Most wished; the gift page's "already on the list" pre-check is by item id
+    (engine refuses by product: the press shows the reason); a deleted public item's Blob picture is left (S7 clean-up).
 
 ## Open items / TODO
 

@@ -54,7 +54,9 @@ export async function wishedByCounts(rawKeys: string[], year: number, { fresh = 
     const [listed, approved] = await Promise.all([
       // aggregate doesn't cast ids: real ObjectIds (toObjectId). Distinct (item, child) pairs.
       WishListItem.aggregate<{ _id: { item: unknown; kid: unknown } }>([
-        { $match: { itemId: { $in: ids.map(toObjectId) }, seasonYear: year, status: { $in: [...CAP_STATUSES] } } },
+        // surprise ≠ true: the engine never lets a surprise take a house item today; this keeps it so if that changes
+        // (a surprise must never move a total a child can see: same rule as catalog wishedByStages).
+        { $match: { itemId: { $in: ids.map(toObjectId) }, seasonYear: year, status: { $in: [...CAP_STATUSES] }, surprise: { $ne: true } } },
         { $group: { _id: { item: "$itemId", kid: "$kidId" } } },
       ]),
       PhotoGiftRequest.find({ itemId: trusted({ $in: ids }), status: trusted({ $in: [...PHOTO_GIFT_APPROVED_STATUSES] }) })

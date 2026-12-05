@@ -380,6 +380,8 @@ export type RecheckTotals = { skipped?: "seasonNotOpen" | "switchOff"; checked: 
 
 /** Total time the job may spend on re-checks per run (the whole cron has 300 s; money steps come first). */
 const RECHECK_TIME_BUDGET_MS = 90_000;
+/** Don't START a re-check with less time than this left in the budget (a normal page check takes ~10-30 s). */
+const RECHECK_MIN_START_MS = 20_000;
 
 /**
  * Daily, cost-capped (FAVORITE_RECHECK_PER_RUN pages, a time budget): every SHARED public item whose last check is
@@ -417,14 +419,21 @@ export async function recheckFavorites(now = new Date(), { client, itemIds, limi
   const started = Date.now();
   for (let i = 0; i < rows.length; i++) {
     const it = rows[i]!;
-    if (Date.now() - started > timeBudgetMs) {
+    // S6 review: the budget bounds the WHOLE step, not just when an item may start. Each fetch gets only the time
+    // that is left (recheckListing totalTimeoutMs), and an item is not started with less than RECHECK_MIN_START_MS
+    // left: a fetch cut that short would likely "fail" and count against a listing that is fine.
+    const remaining = timeBudgetMs - (Date.now() - started);
+    if (remaining <= 0 || remaining < Math.min(RECHECK_MIN_START_MS, timeBudgetMs / 2)) {
       totals.left = rows.length - i;
       break;
     }
     const id = String(it._id);
     const failsBefore = it.favorite.failCount ?? 0;
     // A row with a broken retailer/link can't be fetched: that is a failed check (never sent anywhere).
-    const reading = isRetailerId(it.retailer) && it.productUrl ? await recheckListing({ retailer: it.retailer, url: it.productUrl, title: it.name }, { client }) : ({ kind: "failed" } as const);
+    const reading =
+      isRetailerId(it.retailer) && it.productUrl
+        ? await recheckListing({ retailer: it.retailer, url: it.productUrl, title: it.name }, { client, totalTimeoutMs: remaining })
+        : ({ kind: "failed" } as const);
     const verdict = recheckVerdict({ priceCents: it.priceCents, taxShipCents: it.favorite.taxShipCents ?? 0 }, reading, failsBefore, FAVORITE_RECHECK_MAX_FAILS);
     const seenCents = reading.kind === "read" ? reading.priceCents : null;
     totals.checked += 1;

@@ -230,7 +230,7 @@ export function findProduct(query: FindQuery, { client }: { client?: VisionMessa
  * see recheck.ts. Same client choice as findProduct (injected / pinned real client / dev-only fake). Sends only the
  * stored product link + the admin-typed product name. Never throws for API trouble: { kind: "failed" } instead.
  */
-export function recheckListing(query: RecheckQuery, { client }: { client?: VisionMessagesClient } = {}): Promise<RecheckReading> {
+export function recheckListing(query: RecheckQuery, { client, totalTimeoutMs }: { client?: VisionMessagesClient; totalTimeoutMs?: number } = {}): Promise<RecheckReading> {
   let c: VisionMessagesClient | null;
   try {
     c = client ?? visionClient();
@@ -238,5 +238,5 @@ export function recheckListing(query: RecheckQuery, { client }: { client?: Visio
     logFailure("client setup failed", e);
     c = null;
   }
-  return runRecheck(query, { client: c, log: (line) => console.error(line) });
+  return runRecheck(query, { client: c, log: (line) => console.error(line), ...(totalTimeoutMs !== undefined ? { totalTimeoutMs } : {}) });
 }

@@ -34,6 +34,7 @@ import {
   isListingStale,
   MAX_ONLINE_COST_CENTS,
   PHOTO_GIFT_OPEN_STATUSES,
+  PHOTO_GIFT_QUIET_REJECT_REASONS,
   PHOTO_GIFTS_CONSENT_VERSION,
   snapConsentIsStale,
   snapWindow,
@@ -160,7 +161,7 @@ export async function parentSnapView(parent: Parent): Promise<{ switchOn: boolea
     .select("firstName photoGifts photoGiftMaxCents")
     .lean<KidLite[]>();
   const names = new Map(kids.map((k) => [String(k._id), k.firstName]));
-  const rejected = await PhotoGiftRequest.find({ familyId: fid, status: trusted({ $in: ["rejected", "expired"] }), rejectReason: trusted({ $ne: "parent_declined" }) })
+  const rejected = await PhotoGiftRequest.find({ familyId: fid, status: trusted({ $in: ["rejected", "expired"] }), rejectReason: trusted({ $nin: [...PHOTO_GIFT_QUIET_REJECT_REASONS] }) })
     .sort({ closedAt: -1 })
     .limit(20)
     .select("kidId ai.brand ai.productName closedAt updatedAt")

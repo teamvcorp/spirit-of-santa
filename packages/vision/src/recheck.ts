@@ -80,8 +80,14 @@ const reportSchema = z.object({ is_this_product: z.boolean(), price_cents: z.num
 /**
  * Run one re-check with a resolved client (index.ts recheckListing picks the real or fake one). Never throws for API
  * trouble: anything that is not a clean report → { kind: "failed" } (one failed fetch; the caller counts them).
+ * `totalTimeoutMs` (S6 review) = the caller's REMAINING time budget: this call never runs past it, nor past
+ * RECHECK_TOTAL_TIMEOUT_MS. Without it the daily job could start an item at 89 s and run 90 s more, past the cron's limit.
  */
-export async function runRecheck(rawQuery: RecheckQuery, { client, log = console.error }: { client: FindMessagesClient | null; log?: (line: string) => void }): Promise<RecheckReading> {
+export async function runRecheck(
+  rawQuery: RecheckQuery,
+  { client, log = console.error, totalTimeoutMs = RECHECK_TOTAL_TIMEOUT_MS }: { client: FindMessagesClient | null; log?: (line: string) => void; totalTimeoutMs?: number },
+): Promise<RecheckReading> {
+  const limitMs = Math.max(0, Math.min(RECHECK_TOTAL_TIMEOUT_MS, Number.isFinite(totalTimeoutMs) ? totalTimeoutMs : 0));
   // Our own stored data, but never send a link that isn't an allowlisted product page of that retailer.
   if (productUrlRetailer(rawQuery.url, rawQuery.retailer) !== rawQuery.retailer) return { kind: "failed" };
   const title = rawQuery.title.replace(/[\p{Cc}\p{Cf}]/gu, " ").slice(0, PHOTO_GIFT_TITLE_MAX);
@@ -95,7 +101,7 @@ export async function runRecheck(rawQuery: RecheckQuery, { client, log = console
   let container: string | null = null;
   try {
     for (;;) {
-      const left = RECHECK_TOTAL_TIMEOUT_MS - (Date.now() - started);
+      const left = limitMs - (Date.now() - started);
       if (left <= 1000) return { kind: "failed" };
       const msg = await client.beta.messages.create(container ? { ...body, container } : body, { timeout: Math.min(RECHECK_REQUEST_TIMEOUT_MS, left) });
       if (msg.container?.id) container = msg.container.id;

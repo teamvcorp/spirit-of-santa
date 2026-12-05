@@ -50,7 +50,8 @@ async function Content({ params, searchParams }: Pick<Props, "params" | "searchP
   if (!kid || !list) notFound(); // another family's child looks the same as a missing one
   const surprises = list.rows.filter((r) => r.surprise);
   const canAdd = kid.registered && list.seasonOpen;
-  const query = parseGiftQuery(sp);
+  // Surprises are partner gifts only, and those never have a retailer: a stray ?retailer= must not empty the list.
+  const query = { ...parseGiftQuery(sp), retailer: "" as const };
   const result = canAdd ? await browseGifts(query) : null;
   const progress = (funded: number, cost: number) => g("progress", { funded: formatPoints(funded), cost: formatPoints(cost) });
   return (

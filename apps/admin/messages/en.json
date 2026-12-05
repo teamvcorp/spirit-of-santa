@@ -887,13 +887,14 @@
       "other": "Other",
       "over_parent_max": "Over the parent's highest price",
       "season_closed": "The season closed",
-      "parent_declined": "The parent said No"
+      "parent_declined": "The parent said No",
+      "already_listed": "Already on the child's list (Kids' favorite)"
     },
     "outcomes": {
       "added": "Added to the wish list and fully funded.",
       "needsMagic": "Priced. It waits for enough backed Christmas Magic (tried again every day).",
       "askParent": "Priced. The parent was asked to say Yes or No.",
-      "rejected": "Closed: over the parent's highest price, or the season closed.",
+      "rejected": "Closed: over the parent's highest price, the season closed, or the toy is already on the child's list.",
       "stale": "The price is too old: re-price it first.",
       "waiting": "Priced, but it can't be added right now (switch, opt-in or list). Tried again every day.",
       "gone": "It already changed meanwhile."

@@ -78,6 +78,25 @@ The list is kept by our email provider (Resend); every news email has an unsubsc
 address. We keep when/where they agreed and the wording version. Privacy Policy section "News emails" (version
 2026-11-12). *Is the 18+ self-declaration enough to keep children off the list, and is the privacy wording right?*
 
+## 5c. Snap a Gift: children's product photos + AI (new 2026-12-05, NOT yet live for outside families)
+
+Design: docs/plans/photo-gifts.md. A child (on their own page, a parent switched the feature on for that child) takes a photo
+of a toy. The photo is re-encoded (location data removed) and sent ONCE to Anthropic's Claude API to identify the product;
+it is never stored by us and is discarded if the product isn't confirmed. Only structured product fields are kept. An admin
+confirms the product, Spirit of Santa buys it from a listed retailer with its own account and ships it to its own address.
+Questions:
+1. Is a child-taken product photo (never stored by us; deleted if not a clear product; rejected if a person or personal text is
+   seen) a COPPA collection of a child's personal information? Is the per-child parent switch + the existing $5 card check
+   enough consent, or must families re-consent (PARENT_CONSENT_VERSION bump)?
+2. Is Anthropic an integral service provider under the amended COPPA Rule (in force 2026-04-22)? Is its standard retention
+   (~30 days) acceptable if disclosed, or must we arrange Zero Data Retention + a DPA first?
+3. Exact privacy / notice / terms wording (EN+ES): what is collected, AI provider named, "we never store the photo",
+   banned categories, "not every present can be made with Christmas Magic", substitutes, no cash refunds.
+4. Spirit of Santa as buyer of record: sales tax on items paid with Christmas Magic, product liability, holding goods until
+   December, retailer terms for buying on others' behalf.
+5. Storing retailers' product pictures (copyright); we also keep the product link.
+6. "Kids' favorites": approved items shown to all children with totals only ("wished by 12 kids", never fewer than 5).
+
 ## 6. Store agreement
 
 Stores accept the agreement at sign-up. New in this version: held items are kept for the child and shipped to

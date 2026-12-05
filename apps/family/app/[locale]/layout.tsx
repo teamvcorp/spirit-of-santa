@@ -9,6 +9,7 @@ import { LocaleSwitcher } from "@repo/i18n/locale-switcher";
 import { DEFAULT_LOCALE, isLocale, LOCALES } from "@repo/lib/locales";
 import { metadataOrigin } from "@repo/lib/site";
 import { fontVariables } from "@repo/ui/fonts";
+import Image from "next/image";
 import { Logo } from "@repo/ui/logo";
 import { PICTURES } from "@/lib/illustrations";
 import { NIGHT_SCOPE, SiteHeader } from "@repo/ui/site-header";
@@ -73,7 +74,26 @@ export default async function LocaleLayout({ children }: LayoutProps<"/[locale]"
         {/* Gives Client Components access to the locale and messages. */}
         <NextIntlClientProvider>
           <SiteHeader
-            brand={<Link href="/" className="no-underline"><Logo label={common("brand")} /></Link>}
+            brand={
+              <Link href="/" className="no-underline">
+                {/* Family site logo = Santa's face (owner 2026-12-05). Decorative: the wordmark beside it names the link.
+                    Eager: it's in the header on every page. Store/admin keep the designer's badge. */}
+                <Logo
+                  label={common("brand")}
+                  mark={
+                    <Image
+                      src={PICTURES.santaLogo.src}
+                      width={56}
+                      height={56}
+                      sizes="56px"
+                      alt=""
+                      loading="eager"
+                      className="size-12 rounded-full border-2 border-[var(--t-gold)] object-cover sm:size-14"
+                    />
+                  }
+                />
+              </Link>
+            }
             actions={
               <>
                 <Link href="/#how" className="font-semibold underline-offset-4 hover:underline">

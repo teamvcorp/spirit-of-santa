@@ -46,3 +46,8 @@ expect. Adjust the script, don't hand-edit the outputs.
   QR page.
 - To see what a platform shows after deploy, use Facebook's Sharing Debugger (developers.facebook.com/tools/debug)
   and paste the page address. It also clears Facebook's cached copy after a change.
+
+## Family site header logo (owner 2026-12-05)
+The FAMILY site header shows a round Santa face (apps/family/public/illustrations/santa-logo.webp, a 224x224 crop of
+santa.webp; listed in @repo/lib/illustrations PICTURES.santaLogo) via `Logo mark={...}`. Everything else keeps the
+designer badge: store + admin headers, browser tab and phone icons, and the seal in link previews.

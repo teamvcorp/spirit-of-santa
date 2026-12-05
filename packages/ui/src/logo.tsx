@@ -23,11 +23,15 @@ export function LogoMark({ className }: { className?: string }) {
   );
 }
 
-/** Badge + "Spirit of Santa" wordmark (the visible text is the accessible name). */
-export function Logo({ label, className }: { label: string; className?: string }) {
+/**
+ * Badge + "Spirit of Santa" wordmark (the visible text is the accessible name).
+ * `mark` replaces the badge for one app (owner 2026-12-05: the FAMILY site shows a round Santa face; store, admin,
+ * tab and phone icons and the seal keep the designer's badge). Keep any custom mark decorative (alt="").
+ */
+export function Logo({ label, className, mark }: { label: string; className?: string; mark?: React.ReactNode }) {
   return (
     <span className={cn("inline-flex items-center gap-3 font-display text-xl font-bold tracking-tight", className)}>
-      <LogoMark />
+      {mark ?? <LogoMark />}
       <span>{label}</span>
     </span>
   );

@@ -45,4 +45,6 @@ export const PICTURES = {
   socialShare: pic("social-share.jpg", 1200, 630),
   /** Top of every email. PNG: many mail apps don't show WebP. */
   emailHeader: pic("email-header-strip.png", 1344, 336),
+  /** FAMILY site header logo (owner 2026-12-05): round Santa-face crop of santa.webp (224x224 = 4x the 56px header). */
+  santaLogo: pic("santa-logo.webp", 224, 224),
 } as const satisfies Record<string, Picture>;

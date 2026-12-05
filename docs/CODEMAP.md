@@ -1113,6 +1113,10 @@ bottom of the spec. Charity on receipts = The Von Der Becke Academy Corp (EIN 46
     scripts/e2e/browser-house-store.ts (family :3010 + admin :3002; 38 checks + 3 engine add checks that run only while the
     season is OPEN). browser-admin-dashboard.ts now expects partner-only counts.
   - New indexes → prod: `npm run db:sync-indexes`, THEN `npm run db:seed-house-store`.
+  - S1 review (2026-12-05): no findings. Verified: turbo 44/44; E2E house-store 38/38, family-partners 23/23,
+    admin-stores 36/36. browser-family-wishlist.ts (needs an enabled "Add") and browser-store-gifts.ts (needs the
+    /donate form, open only until Dec 1) crash mid-run while the season is frozen; every check before the crash passed
+    (catalog + peekStoreGift paths S1 touched). RE-RUN BOTH after Jan 1, plus the 3 open-season house-store add checks.
 
 ## Open items / TODO
 

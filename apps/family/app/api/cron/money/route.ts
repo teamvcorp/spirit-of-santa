@@ -5,8 +5,7 @@
  * money secrets into more projects widens the blast radius).
  * Each part checks the season itself and does nothing when it isn't its time, IN ORDER:
  *  1. Split held donation pools (only while frozen, fee set). Daily runs share late gifts too.
- *  2. Switch off expired pay-later text links (Phase 5 slice 4b), BEFORE the season end. Then (deed helpers H1)
- *     expire good-deed offers/requests whose time is over and delete closed ones past their purge date.
+ *  2. Switch off expired pay-later text links (Phase 5 slice 4b), BEFORE the season end.
  *     Then wish lists (Phase 6): lock EVERY fully funded item (secured; held until the December ship window) and SPEND their magic (ledger
  *     "spend", Phase 8); sweep unallocated
  *     points; drop-off when pay-up ends (Dec 4, after the split landed: unfinished gifts drop off, points → Spirit of Santa); then email each store its new gifts to set aside / ready to ship (needs STORE_APP_URL);
@@ -24,6 +23,8 @@
  *     deleted (backup for the TTL index), sent gifts' requests dated (+30 days), private gift items whose request is
  *     gone deleted / scrubbed, unused seller pictures deleted (incl. erased children's, from PendingFileDelete notes).
  *     Picture deletes have a 60 s budget and a 10 s deadline each (S7 review): a hung Blob store can't starve the rest.
+ *  5c. Deed helpers H1 (after the money steps, 60 s budget): expire good-deed offers/requests whose time is over and
+ *     delete closed ones past their 90-day purge date (privacy). Rows left by the budget wait for tomorrow.
  *  6. Snap a Gift S6: re-check the price/stock of shared Kids' favorites (at most FAVORITE_RECHECK_PER_RUN product pages,
  *     90 s budget; open season + switch on only). Hides (flags) an item whose price no longer covers the retailer's or
  *     that is gone; never changes a price; never touches wish-list rows. Runs after the catalog copy: never crowds out the rest.
@@ -78,9 +79,6 @@ export async function GET(request: Request): Promise<Response> {
   const split = await settle(() => runDonationSplit({ trigger: "cron" }));
   // Expired pay-later links off BEFORE the season end, so none is payable after points reset.
   const payLater = await settle(() => expirePayLaterLinks());
-  // Good-deed offers/requests (deed helpers H1): close the ones whose time is over (30 days after their day, the season
-  // close, or a request never email-confirmed in 48 h) and delete closed ones past their 90-day purge date (privacy).
-  const deedOffers = await settle(() => expireOffers());
   // Year-round calendar: on Jan 1 the whole family site waits in "resetting" until this finishes, so it runs
   // EARLY (right after the split it depends on). It only zeroes unspent (available) magic; the wish-list steps
   // below work on escrow, so the order is safe.
@@ -103,6 +101,12 @@ export async function GET(request: Request): Promise<Response> {
   // Snap a Gift S7 (data minimisation, privacy promise): old photo requests deleted (TTL backup), sent gifts' requests
   // dated for deletion, unused seller pictures of archived private items deleted. Bounded (PHOTO_GIFT_PURGE_PER_RUN).
   const snapPurge = await settle(() => purgePhotoGiftData());
+  // Good-deed offers/requests (deed helpers H1): close the ones whose time is over (30 days after their day, the season
+  // close, or a request never email-confirmed in 48 h) and delete closed ones past their 90-day purge date (privacy).
+  // AFTER the money steps (review H1): Dec 26 closes every open offer at once (one transaction each); with its 60 s
+  // budget it can't delay the Jan 1 reset or the wish-list lock. Nothing depends on it, and leftovers wait a day
+  // already hidden from every read (expiresAt / status filters).
+  const deedOffers = await settle(() => expireOffers());
   // Phase 7: parents' daily summary (magic + deeds thanked) and season reminders (email only).
   const digests = await settle(() => sendFamilyDigests());
   const reminders = await settle(() => sendSeasonReminders());

@@ -47,6 +47,11 @@ import { kidForDonationToken } from "./donate.ts";
 const LIST_LIMIT = 50;
 /** Most offers the daily job expires per run (the rest tomorrow). */
 const EXPIRE_PER_RUN = 500;
+/**
+ * Wall-clock budget for the expiry loop (one transaction per row). Review H1: Dec 26 closes EVERY open offer at once,
+ * and a slow database must not eat the money cron's 300 s (maxDuration); rows left over simply wait for tomorrow.
+ */
+const EXPIRE_BUDGET_MS = 60_000;
 
 type Details = Pick<HelperOfferInput, "deed" | "when" | "where" | "suggestedTipCents">;
 export type CreateError = "invalid" | "notFound" | "seasonClosed" | "deedUnavailable" | "dailyLimit" | WhenProblem;
@@ -121,8 +126,16 @@ export async function createHelperOffer(helper: ResolvedHelper, raw: unknown, no
   await ensureLock(lock);
   const result = await withTransaction(async (session) => {
     await takeLock(lock, session);
-    // Still active, same link (switched off or re-linked since the page loaded = refused).
-    const live = await FamilyHelper.exists({ _id: helperId, familyId, status: "active", linkVersion: helper.linkVersion }).session(session);
+    // Still active, same link (switched off or re-linked since the page loaded = refused), AND every chosen child is
+    // still on this helper's allowed list NOW (review H1: `helper.kidIds` was read when the page loaded; a parent who
+    // took a child off the list since then must win, even without a new link version).
+    const live = await FamilyHelper.exists({
+      _id: helperId,
+      familyId,
+      status: "active",
+      linkVersion: helper.linkVersion,
+      kidIds: trusted({ $all: input.kidIds }),
+    }).session(session);
     if (!live) return { ok: false, error: "notFound" } as const;
     const todays = await DeedOffer.countDocuments({ helperId, createdAt: trusted({ $gte: today(now).start }) }).session(session);
     if (todays >= DEED_OFFERS_PER_HELPER_PER_DAY) return { ok: false, error: "dailyLimit" } as const;
@@ -424,7 +437,13 @@ export async function linkOfferToDeed(
  * cleanly. Also deletes closed offers past `purgeAt` (backup for the TTL index, which runs about once a minute but
  * may lag). One failing row is counted and retried tomorrow; it never stops the others.
  */
-export async function expireOffers(now = new Date()): Promise<{ expired: number; failed: number; purged: number }> {
+export async function expireOffers(
+  now = new Date(),
+  opts: { budgetMs?: number } = {},
+): Promise<{ expired: number; failed: number; purged: number; incomplete: boolean }> {
+  // Real clock (not `now`, which tests move around): how long THIS run has been working.
+  const started = Date.now();
+  const budgetMs = opts.budgetMs ?? EXPIRE_BUDGET_MS;
   await connectDb();
   const season = await getSeasonState(now);
   const open = trusted({ $in: [...OPEN_OFFER_STATUSES] });
@@ -443,7 +462,14 @@ export async function expireOffers(now = new Date()): Promise<{ expired: number;
   const rows = await DeedOffer.find(filter).sort({ expiresAt: 1 }).limit(EXPIRE_PER_RUN).select("status").lean<{ _id: unknown; status: DeedOfferStatus }[]>();
   let expired = 0;
   let failed = 0;
+  let incomplete = false;
   for (const r of rows) {
+    // Out of time: stop cleanly. The rest are still open and still filtered out of every read (expiresAt / status),
+    // so nothing leaks while they wait for tomorrow's run.
+    if (Date.now() - started >= budgetMs) {
+      incomplete = true;
+      break;
+    }
     try {
       const moved = await withTransaction(async (session) => {
         const u = await DeedOffer.updateOne({ _id: String(r._id), status: r.status }, { $set: { status: "expired", closedAt: now, purgeAt: offerPurgeAt(now) } }, { session });
@@ -458,5 +484,5 @@ export async function expireOffers(now = new Date()): Promise<{ expired: number;
     }
   }
   const purged = (await DeedOffer.deleteMany({ purgeAt: trusted({ $lte: now }) })).deletedCount ?? 0;
-  return { expired, failed, purged };
+  return { expired, failed, purged, incomplete };
 }

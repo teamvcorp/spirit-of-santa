@@ -81,3 +81,13 @@ test("public input: name + email required (email lower-cased), phone optional US
   // The child comes from the link, never from the form.
   assert.equal(publicRequestInputSchema.safeParse({ ...base, kidIds: [KID] }).success, false);
 });
+
+test("text fields refuse invisible / direction-flipping characters but keep accents and emoji (review H1)", () => {
+  const withWhere = (where: string) => helperOfferInputSchema.safeParse({ ...details, kidIds: [KID], where }).success;
+  // Bidi override (U+202E), isolate (U+2066), C1 control (U+0085 = "next line"), DEL.
+  for (const bad of ["Elm St ‮evil", "Park ⁦x⁩", "a\u0085b", "a\u007Fb"]) assert.equal(withWhere(bad), false, JSON.stringify(bad));
+  for (const good of ["Parque Señora Núñez", "Library 📚 front steps", "Café on 5th"]) assert.equal(withWhere(good), true, good);
+  const name = (n: string) => publicRequestInputSchema.safeParse({ ...details, requester: { name: n, email: "p@example.com" }, agree: true }).success;
+  assert.equal(name("Pat‮"), false);
+  assert.equal(name("José"), true);
+});

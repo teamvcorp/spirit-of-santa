@@ -182,6 +182,14 @@ try {
   const made: boolean[] = [];
   for (let i = 0; i < DEED_OFFERS_PER_HELPER_PER_DAY + 1; i += 1) made.push((await createHelperOffer(busy, offerInput([kidA1, kidA2]))).ok);
   check(`daily cap: ${DEED_OFFERS_PER_HELPER_PER_DAY} a day, then refused`, made.filter(Boolean).length === DEED_OFFERS_PER_HELPER_PER_DAY && made.at(-1) === false);
+  // Review H1: the allowed-children list is re-read INSIDE the transaction. The page resolved the helper with both
+  // kids; the parent then took Ben off the list (same link version): posting for Ben must be refused.
+  const uncle = await mkHelper(a.familyId, [kidA1, kidA2], "Uncle Lee");
+  await FamilyHelper.updateOne({ _id: uncle.id }, { $set: { kidIds: [kidA1] } });
+  const staleKid = await createHelperOffer(uncle, offerInput([kidA2]));
+  check("a child taken off the helper's list since the page loaded is refused", !staleKid.ok && staleKid.error === "notFound");
+  const stillOk = await createHelperOffer(uncle, offerInput([kidA1]));
+  check("the helper can still post for a child that is on the list", stillOk.ok);
 
   // 8. Expiry job: overdue open offers expire (audited), a stale unconfirmed request expires, others untouched.
   const busyOffers = await DeedOffer.find({ helperId: busy.id }).select("_id").lean();
@@ -192,6 +200,9 @@ try {
   if (stale.ok) await DeedOffer.collection.updateOne({ _id: new mongooseLib.Types.ObjectId(stale.offerId) }, { $set: { createdAt: new Date(Date.now() - 49 * 3_600_000) } });
   const approvedBefore = await parentDecideOffer(a.parent, overdue, "yes");
   check("an overdue offer can't be approved", !approvedBefore.ok);
+  // Review H1: out of time → stops cleanly (incomplete), touches nothing; the next run does the work.
+  const noTime = await expireOffers(new Date(), { budgetMs: 0 });
+  check("expiry with no time left: incomplete, nothing moved", noTime.incomplete && noTime.expired === 0 && (await DeedOffer.findById(overdue).lean())?.status === "pending_parent");
   const exp = await expireOffers();
   const [ov, fr, st] = await Promise.all([DeedOffer.findById(overdue).lean(), DeedOffer.findById(fresh).lean(), stale.ok ? DeedOffer.findById(stale.offerId).lean() : null]);
   check("expiry: overdue offer → expired with purgeAt + audit", exp.failed === 0 && ov?.status === "expired" && !!ov.purgeAt && (await audits(overdue, "deed_offer.expire")) === 1);

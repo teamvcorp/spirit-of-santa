@@ -1649,7 +1649,7 @@ approves every one before a child sees it; the place (`where`) and a requester's
   - Audit: deed_offer.create / confirm_email / decide / done / expire, helper.invite / accept / off; targetTypes
     deed_offer, family_helper; admin labels EN+ES. Details = ids + statuses only (never place, text or contacts).
   - Engine `@repo/deeds/offers`: createHelperOffer(resolvedHelper, raw) (allowed kids of THAT helper + same family +
-    registered; season open|frozen like recordDeed; re-checks helper active + linkVersion INSIDE the tx under lock
+    registered; season open|frozen like recordDeed; re-checks helper active + linkVersion + allowed kids (`$all`) INSIDE the tx under lock
     `helper-offers:<id>`; daily cap), createPublicRequest(kidToken, raw) (kid via `kidForDonationToken`, exported from
     donate.ts = ONE /k/ lookup; status unconfirmed; caps per kid + per email under lock `kid-requests:<kidId>`; returns
     {offerId, email, locale} for H3's confirm email), confirmRequestEmail(offerId, email) (unconfirmed → pending_parent
@@ -1659,17 +1659,22 @@ approves every one before a child sees it; the place (`where`) and a requester's
     `toKidBoardRow` copies only id/deed/from/when; public requester = "a neighbor"), linkOfferToDeed(session, offerId,
     deedId, {familyId, kidId, actorUserId}) for H4 (approved → done, call inside recordDeed's tx), expireOffers(now)
     (open offers past expiresAt / older season / unconfirmed > 48 h, or ALL open once the season stops taking deeds;
-    per-row CAS + audit; also deletes closed rows past purgeAt as TTL backup).
+    per-row CAS + audit; 60 s wall-clock budget → `incomplete`, the rest tomorrow; also deletes closed rows past purgeAt
+    as TTL backup).
     Note: listKidBoard takes the PARENT (family scoping, like listKidDeeds), not just a kid id.
   - Parent UI: /parent card "Good-deed offers waiting" (data-testid deed-offers; rows deed-offer, buttons offer-yes /
     offer-no): `offer-row.tsx` + `offer-actions.ts` decideOfferAction (unlockedParentOrNull → Zod → parentDecideOffer
     → refresh). Copy `DeedOffers.parent` EN+ES (ES uses "tú" like the rest of the parent area). Hidden when empty.
-  - Cron: money job step `deedOffers` (right after pay-later expiry); a failed row makes the job loud until fixed.
-  - Tests: lib deed-offers (4), deeds offers (4: CAS filter double decide / wrong family / wrong status / expired,
+  - Cron: money job step `deedOffers` (AFTER the money steps, next to the snap purge, so it never delays the Jan 1
+    reset or the wish-list lock); a failed row makes the job loud until fixed.
+  - Review fixes (H1): allowed kids re-read inside the tx; expiry time budget + later cron position; text fields also
+    refuse C1 controls + bidi marks (`UNSAFE_TEXT_RE` in @repo/lib/deed-offers).
+  - Tests: lib deed-offers (5), deeds offers (4: CAS filter double decide / wrong family / wrong status / expired,
     kid-board projection), db models (+2). E2E `scripts/e2e/deed-offers.ts` (service level, *_dev only, opens the
-    season only if needed and restores it): 41/41. turbo lint/check-types/test 47/47.
+    season only if needed and restores it): 44/44. turbo lint/check-types/test 47/47.
   - Left for later slices: erase/export of offers + helpers (H5; erasing a kid today leaves its offers until they expire
-    and purge), `Kid.publicAsks` check in createPublicRequest (H4), honeypot + per-visitor limit (H3 form).
+    and purge), `Kid.publicAsks` check in createPublicRequest (H4), honeypot + per-visitor limit (H3 form); H2 switch-off should cancel that helper's open offers (today the parent
+    queue still lists them and the parent decides).
 
 ## Open items / TODO
 

@@ -112,7 +112,16 @@ export const requestConfirmCutoff = (now: Date): Date => new Date(now.getTime() 
 // ── Input (Zod). The SERVER parses every form with these; never trust what the browser sends. ───────────────────────
 
 /**
- * Plain one-line text: trimmed, 1..max characters, no control characters (no line breaks or invisible bytes that could
+ * Characters a stranger could use to break an email header or to make text read differently from what it is:
+ * C0 controls (incl. line breaks), DEL, C1 controls, and the Unicode bidi embedding/override/isolate marks (U+202A-E,
+ * U+2066-9). A bidi override can flip "12 Elm St" into something else on the parent's screen (review H1: C1 + bidi were
+ * not refused). Emoji and accented letters stay allowed.
+ */
+// eslint-disable-next-line no-control-regex -- matching control characters is the point of this pattern
+export const UNSAFE_TEXT_RE = /[\u0000-\u001F\u007F-\u009F‪-‮⁦-⁩]/u;
+
+/**
+ * Plain one-line text: trimmed, 1..max characters, none of UNSAFE_TEXT_RE (no line breaks or invisible marks that could
  * break an email header or hide text from the parent). React escapes it when shown, so HTML is harmless anyway.
  */
 const plainText = (max: number) =>
@@ -121,7 +130,7 @@ const plainText = (max: number) =>
     .trim()
     .min(1)
     .max(max)
-    .refine((s) => ![...s].some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127), "control characters");
+    .refine((s) => !UNSAFE_TEXT_RE.test(s), "control characters");
 
 const objectId = z.string().regex(OBJECT_ID_RE);
 

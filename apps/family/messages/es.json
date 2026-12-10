@@ -84,6 +84,10 @@
         "title": "Foto de un regalo (fotos de regalos)",
         "body": "Foto de un regalo está APAGADO a menos que lo actives para un niño en el área de padres (protegida con tu PIN de padre). Puedes apagarlo para ese niño cuando quieras, en el mismo lugar; eso también cancela las fotos que aún se estén revisando.\nCuando está activado, tu hijo puede tomar una foto de un regalo que encontró. Nuestro servidor limpia la foto (quita la ubicación y los datos de la cámara) y la envía UNA sola vez a nuestro proveedor de servicios de IA, Anthropic, que la revisa por seguridad y nombra el producto. Spirit of Santa NUNCA guarda la foto: ni en nuestra base de datos, ni en nuestros archivos, ni en nuestros registros, y nuestro equipo nunca la ve. Anthropic trabaja para nosotros como proveedor de servicios: puede conservar una solicitud por poco tiempo para controles de seguridad y abuso, y no la usa para entrenar IA. Una foto que muestra a una persona o escritura personal (como un nombre o una dirección) se rechaza y se descarta de inmediato.\nLo que guardamos: solo las palabras revisadas del producto (marca, nombre del producto, número de modelo, rango de edad y tipo de producto), el estado de la solicitud y lo que encontró nuestro equipo (tienda, enlace del producto, precio y la foto del producto del vendedor). Nada más de la foto.\nPor cuánto tiempo: una solicitud que no podemos cumplir, que vence o que cancelas se borra {days} días después de cerrarse. Una solicitud que se convirtió en regalo se borra {days} días después de enviarte el regalo, junto con la tienda, el enlace del producto y la foto del vendedor que guardamos para comprarlo; el regalo en sí (su nombre y precio) queda en el historial de regalos de tu hijo, como cualquier otro regalo, hasta que elimines al niño o tu cuenta. Eliminar a un niño o tu cuenta borra sus solicitudes de inmediato. La descarga de tus datos (área de padres) muestra cada solicitud.\nFavoritos de los niños: un regalo que nuestro equipo aprueba también puede ofrecerse a todos los niños como \"Favorito de los niños\". Nunca muestra quién lo pidió. Solo mostramos un total (\"lo desean 12 niños\") y solo cuando al menos {min} niños lo desean.\nTu hijo nunca ve texto escrito por la IA: solo nuestros mensajes fijos y nombres de productos que revisó nuestro equipo."
       },
+      "helpers": {
+        "title": "Ayudantes de buenas acciones y solicitudes",
+        "body": "Ayudantes: los padres pueden invitar a adultos de confianza (por ejemplo un abuelo, un vecino o un entrenador) a ser ayudantes de buenas acciones. Los padres escriben el nombre y el correo del ayudante, o envían el enlace de invitación por mensaje de texto desde su propio teléfono, y eligen para qué niños puede sugerir buenas acciones. Un ayudante solo ve el nombre para mostrar de esos niños (y el apodo de la familia, si los padres eligieron mostrarlo), nunca su nombre real, y usa un enlace personal sin contraseña. Una buena acción de un ayudante llega a un niño solo después de que los padres la aprueban. Los padres ven el nombre y el correo del ayudante, pueden desactivar a un ayudante en cualquier momento, y un ayudante puede dejar de serlo cuando quiera en su propia página; en ambos casos el enlace deja de funcionar al instante.\nPedir una buena acción: alguien que tiene el código QR o el enlace compartido de un niño puede pedir una buena acción. Da su nombre, su correo (debe confirmarlo haciendo clic en un enlace que le enviamos) y, si quiere, un número de teléfono, y debe tener 18 años o más. Una solicitud que no se confirma en {confirmHours} horas se detiene. Los padres ven la solicitud y esos datos de contacto solo después de que se confirma el correo, y deciden. Si los padres dicen que sí, son ellos quienes contactan a la persona que pidió. Esa persona nunca recibe de nosotros el nombre ni los datos de contacto de la familia, y nunca se contacta a los niños.\nEl lugar donde se haría una buena acción solo lo ven los padres, nunca aparece en la página de un niño ni en ninguna página pública. Un niño ve una buena acción aprobada con de quién viene (el nombre de un ayudante, o \"un vecino\" si es alguien que la pidió) y el día.\nCompartir el enlace de un niño está ACTIVADO por defecto, para que la gente pueda pedir buenas acciones con él. Los padres pueden desactivarlo para cada niño en el área de padres (desactívalo si no es adecuado para la edad de tu hijo); las propinas por el enlace siguen funcionando.\nNoticias: donde un ayudante o alguien que pide una buena acción escribe su correo, hay una casilla marcada con la nota \"También te enviaremos noticias de Spirit of Santa. Date de baja cuando quieras con un clic.\" Si la deja marcada, agregamos ese correo a nuestra lista de noticias una vez confirmado. Puede desmarcarla para decir que no: ayudar o pedir funciona exactamente igual, así que las noticias nunca son una condición. Cada correo de noticias tiene un enlace para darse de baja con un clic, y una casilla marcada por sí sola nunca vuelve a agregar un correo que se dio de baja antes. Esa decisión sobre las noticias es del ayudante o de la persona que pidió, así que se mantiene aunque la familia elimine su cuenta.\nMensajes de texto: el único mensaje de texto que enviamos a un ayudante o a alguien que pidió es el de pagar más tarde, y solo después de que marque él mismo la casilla de consentimiento. Las invitaciones \"por mensaje de texto\" las envían los padres desde su propio teléfono, nunca nosotros.\nCuánto tiempo: una oferta o solicitud de buena acción, con los datos del ayudante o de quien la pidió y el lugar, se borra {purgeDays} días después de cerrarse (hecha, rechazada, vencida o cancelada). Un ayudante desactivado se borra {helperDays} días después. Al eliminar a un niño, se le quita de la lista de cada ayudante y se borran las ofertas y solicitudes que solo lo nombran a él; al eliminar tu cuenta familiar se borran al instante todos sus ayudantes, ofertas y solicitudes. Tu descarga de datos (área de padres) muestra tus ayudantes y las ofertas y solicitudes que te llegaron."
+      },
       "consent": {
         "title": "Tu consentimiento",
         "body": "Aceptas este aviso al crear tu cuenta y confirmar tu correo. Luego cada niño se registra con un pago de $5 con tarjeta, que confirma que un padre, madre o tutor da su consentimiento."
@@ -110,7 +114,7 @@
       },
       "news": {
         "title": "Correos de noticias",
-        "body": "Si pides nuestras noticias (en la página principal, al crear una cuenta familiar o al dar una propina o donación) y confirmas tu correo, agregamos ese correo a nuestra lista de noticias. La lista la guarda nuestro proveedor de correo (Resend), que envía las noticias por nosotros. Enviamos algunos correos al año sobre Spirit of Santa. Cada correo de noticias tiene un enlace para cancelar la suscripción, y los padres también pueden desactivar las noticias en su configuración de correos. Guardamos un registro de cuándo y dónde aceptaste, y una nota si cancelas, como prueba de que dejamos de enviarlos. Las noticias son solo para adultos: nunca agregamos a niños. No vendemos ni compartimos la lista. Al eliminar una cuenta familiar, su correo se quita de la lista por completo."
+        "body": "Si pides nuestras noticias (en la página principal, al crear una cuenta familiar, al dar una propina o donación, o como ayudante de buenas acciones o al pedir una buena acción) y confirmas tu correo, agregamos ese correo a nuestra lista de noticias. La lista la guarda nuestro proveedor de correo (Resend), que envía las noticias por nosotros. Enviamos algunos correos al año sobre Spirit of Santa. Cada correo de noticias tiene un enlace para cancelar la suscripción, y los padres también pueden desactivar las noticias en su configuración de correos. Guardamos un registro de cuándo y dónde aceptaste, y una nota si cancelas, como prueba de que dejamos de enviarlos. Las noticias son solo para adultos: nunca agregamos a niños. No vendemos ni compartimos la lista. Al eliminar una cuenta familiar, su correo se quita de la lista por completo."
       }
     }
   },
@@ -716,6 +720,10 @@
         "title": "Foto de un regalo",
         "body": "Con el permiso de un padre, un niño puede enviar una foto de un regalo que le gustaría. No todos los regalos se pueden hacer con Magia Navideña. Si Spirit of Santa no lo puede conseguir, no aparecerá en la lista de deseos.\nNuestro equipo revisa cada solicitud. Nunca aceptamos armas o réplicas, vapeadores o tabaco, alcohol, cannabis, productos para adultos, medicinas, tarjetas de regalo o dinero, criptomonedas o productos digitales, animales vivos, artículos usados, ni nada inseguro o no apropiado para la edad del niño. Revisamos los retiros de productos (recalls) antes de aprobar un regalo.\nSpirit of Santa compra el regalo aprobado por su cuenta, en una tienda de nuestra lista, lo recibe en nuestra propia dirección y te lo envía en diciembre junto con tus otros regalos. Nuestro equipo fija el precio con el precio de la tienda, los impuestos y el envío, más una pequeña cantidad por cambios de precio; la IA nunca fija un precio. Un regalo de foto entra en la lista de deseos solo cuando la Magia Navideña del niño ya cubre todo el precio, con pagos de al menos {holdDays} días que no fueron reembolsados ni disputados, y nunca por encima del precio máximo que hayas fijado.\nSi no podemos comprar un regalo asegurado (por ejemplo, se agotó, su precio subió mucho o fue retirado del mercado), ofrecemos un sustituto del mismo valor y lo enviamos solo con tu aprobación; si no, la Magia Navideña usada para él vuelve a tu hijo. La Magia Navideña nunca se reembolsa en dinero.\nTodas las demás reglas de la temporada se aplican como a cualquier regalo (límite de regalos, congelación de diciembre y el último día para enviar fotos, que se muestra en la página de fotos)."
       },
+      "helpers": {
+        "title": "Ayudantes de buenas acciones y solicitudes",
+        "body": "Si eres ayudante de buenas acciones o pides una buena acción: debes tener 18 años o más. Sugiere solo buenas acciones adecuadas para niños, en un lugar público y seguro. Los padres deciden siempre, y un \"no\" no necesita explicación. Nunca intentes contactar directamente a un niño: después de un \"sí\", son los padres quienes te contactan. No escribas nada sobre otras personas sin su permiso.\nUna propina sugerida es solo una sugerencia: las propinas nunca son obligatorias, y dar las gracias es gratis.\nLos padres pueden desactivar a un ayudante, o desactivar las solicitudes de buenas acciones para un niño, en cualquier momento. Podemos desactivar a un ayudante o rechazar solicitudes que no cumplan estas reglas. Spirit of Santa no revisa los antecedentes de los ayudantes ni de las personas que piden: cada padre decide en quién confiar y si una buena acción es adecuada para su hijo, y sigue siendo responsable de supervisar a su hijo."
+      },
       "texts": {
         "title": "Mensajes de texto (pagar más tarde)",
         "body": "Programa: enlaces de Spirit of Santa para pagar propinas más tarde. Si eliges \"Pagar más tarde por mensaje de texto\" y aceptas, te enviamos un mensaje de texto con un enlace de pago seguro para la propina que elegiste; el enlace vence a los {days} días. Un mensaje por solicitud; sin publicidad. Pueden aplicarse tarifas de mensajes y datos. Responde STOP para cancelar en cualquier momento, o HELP para ayuda. Las operadoras no son responsables de mensajes retrasados o no entregados. Consulta nuestra Política de privacidad para saber cómo tratamos tu número."
@@ -857,7 +865,8 @@
     "emailKinds": {
       "magic": "Magia Navideña recibida",
       "deeds": "Buenas acciones agradecidas",
-      "reminders": "Recordatorios de la temporada"
+      "reminders": "Recordatorios de la temporada",
+      "requests": "Ofertas de buenas acciones en espera"
     },
     "consent": "Tu consentimiento",
     "consentValue": "Versión {version}, aceptado el {date}",
@@ -916,7 +925,31 @@
       "cancelled": "cancelada"
     },
     "snapNote": "Nunca guardamos las fotos, solo estas palabras del producto. Las solicitudes cerradas se borran después de {days} días.",
-    "snapSwitch": "Tu interruptor para este niño"
+    "snapSwitch": "Tu interruptor para este niño",
+    "helpersTitle": "Ayudantes de buenas acciones ({count})",
+    "helperLine": "{name} ({status}) · {email} · puede sugerir buenas acciones para: {children}",
+    "helperStatus": {
+      "invited": "invitado, aún no acepta",
+      "active": "activo",
+      "off": "desactivado"
+    },
+    "offersTitle": "Ofertas y solicitudes de buenas acciones ({count})",
+    "offerLine": "{date}: {deed} para {children}, {part} en {where} ({status})",
+    "offerFromHelper": "De tu ayudante {name}.",
+    "offerFromGoneHelper": "De un ayudante que ya se borró.",
+    "offerFromPublic": "La pidió {name} ({contact}).",
+    "offerStatus": {
+      "unconfirmed": "correo aún sin confirmar",
+      "pending_parent": "esperando tu respuesta",
+      "approved": "aprobada",
+      "declined": "rechazada",
+      "done": "hecha",
+      "expired": "vencida",
+      "cancelled": "cancelada"
+    },
+    "unconfirmed": "{count, plural, one {# solicitud nunca confirmó su correo, así que nunca te llegó; no mostramos sus datos.} other {# solicitudes nunca confirmaron su correo, así que nunca te llegaron; no mostramos sus datos.}}",
+    "offersNote": "Las ofertas y solicitudes se borran {days} días después de cerrarse. Un ayudante desactivado se borra {helperDays} días después de desactivarse.",
+    "publicAsks": "Solicitudes de buenas acciones por el enlace"
   },
   "Giving": {
     "note": "Las donaciones cierran después del {date} para que cada regalo llegue para Navidad.",

@@ -219,6 +219,14 @@ export const DEED_OFFER_MAX_DAYS_AHEAD = 60;
  * index `purgeAt`, plus the daily job as a backup). Goes into the Privacy Policy as an ICU value (H5), never typed.
  */
 export const DEED_OFFER_PURGE_DAYS = 90;
+/**
+ * Privacy (H5): a helper the parent switched off (or who stopped) is DELETED this many days after `offAt` (name, email,
+ * children), by the daily expireOffers step. Same span as a closed offer: the helper's own offers were all closed at
+ * the switch-off, so they are deleted around the same time. Goes into the Privacy Policy as an ICU value, never typed.
+ */
+export const FAMILY_HELPER_PURGE_DAYS = 90;
+/** Most switched-off helpers the daily job deletes per run (the rest tomorrow; also bounded by the job's time budget). */
+export const FAMILY_HELPER_PURGE_PER_RUN = 200;
 /** A public request must have its email confirmed within this many hours, or it expires unseen by the parent. */
 export const DEED_REQUEST_CONFIRM_HOURS = 48;
 /** Text lengths (characters). "Other" deed text matches Deed.customDescription. */

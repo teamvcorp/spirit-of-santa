@@ -8,7 +8,8 @@
  *
  * PRIVACY (children first):
  *  - `where` (the place) and `requester` (a stranger's name, email, phone) are `select: false`: a normal query never
- *    loads them. Only the parent's queue asks for them by name ("+where +requester"). The child's board and any
+ *    loads them. Only the parent's queue and the parent's own data export (H5, @repo/families/data-export, PIN; it
+ *    leaves out requests whose email was never confirmed) ask for them by name ("+where +requester"). The child's board and any
  *    public page use a fixed field list without them, so a future "just show the offer" query can't leak them.
  *  - Closed offers (declined / done / expired / cancelled) carry `purgeAt` = closedAt + DEED_OFFER_PURGE_DAYS: the
  *    TTL index deletes them (the daily job deletes past-due rows too, as a backup).

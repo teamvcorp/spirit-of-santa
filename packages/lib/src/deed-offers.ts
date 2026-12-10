@@ -228,13 +228,36 @@ export const helperKidsSchema = z
   .transform((ids) => [...new Set(ids)]);
 
 /**
+ * Names of the `Lock` rows the deed-helper flows take (ensureLock outside the transaction, takeLock first inside).
+ * ONE place (H5): erasing a child or a family (@repo/families/erase) must take the SAME locks as the flows that add
+ * rows naming that child or family, and families can't import @repo/deeds (deeds already depends on families).
+ *  - kidRequests: a public request for this child (create + the confirm click);
+ *  - helperOffers: a helper's post, and switching that helper off;
+ *  - familyHelpers: inviting / switching back on a family's helpers (the helper cap).
+ */
+export const DEED_HELPER_LOCKS = {
+  kidRequests: (kidId: string) => `kid-requests:${kidId}`,
+  helperOffers: (helperId: string) => `helper-offers:${helperId}`,
+  familyHelpers: (familyId: string) => `family-helpers:${familyId}`,
+} as const;
+
+/**
+ * H5 security sweep: text that looks like a web or email address ("evil.com", "www.", "http://", "a@b"). The helper's
+ * name is the ONE typed value that goes into the invite email ("Hello {helperName}!"), and that email goes to an
+ * address the parent typed. Escaping stops HTML, but mail apps still turn "bit.ly/x" into a clickable link, so a
+ * paying account could use our sender to deliver a phishing link. A person's name never needs one, so it is refused.
+ * Deliberately narrow (common link endings only) so names like "J. Smith" or "St. Mary's coach" still pass.
+ */
+export const LINK_LIKE_RE = /(?:[a-z][a-z0-9+.-]*:\/\/|www\.|@|[a-z0-9-]\.(?:com|net|org|info|biz|io|co|ly|me|us|app|link|site|online|xyz|top|ru|cn|gg|tk)\b)/i;
+
+/**
  * The parent's "Invite a helper" form. `email` is OPTIONAL: "Invite by text" makes the invite with no email and the
  * parent sends the link from their OWN phone (the helper types their email on the accept page). `displayName` is the
- * only free text that ever goes into the invite email (escaped there, like every value).
+ * only free text that ever goes into the invite email (escaped there, like every value; no link-like text: LINK_LIKE_RE).
  */
 export const helperInviteInputSchema = z
   .object({
-    displayName: plainText(HELPER_NAME_MAX),
+    displayName: plainText(HELPER_NAME_MAX).refine((s) => !LINK_LIKE_RE.test(s), "no web or email addresses in a name"),
     email: z
       .union([z.literal(""), z.email().max(254)])
       .optional()

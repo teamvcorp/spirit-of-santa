@@ -84,6 +84,10 @@
         "title": "Snap a Gift (pictures of presents)",
         "body": "Snap a Gift is OFF unless you turn it on for a child in the parent area (behind your parent PIN). You can turn it off for that child at any time, in the same place; that also cancels any pictures still being checked.\nWhen it is on, your child can take a picture of a present they found. Our server cleans the picture (location and camera details removed) and sends it ONCE to our AI service provider, Anthropic, which checks it for safety and names the product. Spirit of Santa NEVER stores the picture: not in our database, our files or our logs, and our team never sees it. Anthropic works for us as a service provider: it may keep a request for a short time for safety and abuse checks, and it does not use it to train AI. A picture that shows a person or personal writing (like a name or an address) is refused and dropped at once.\nWhat we keep: only the checked product words (brand, product name, model number, age range and type of product), the request's status, and what our team found (retailer, product link, price and the seller's product picture). Nothing else from the picture.\nHow long: a request that we can't make, that expires or that you cancel is deleted {days} days after it closes. A request that became a gift is deleted {days} days after the gift is sent to you, together with the retailer, product link and seller's picture we kept to buy it; the gift itself (its name and price) stays in your child's gift history, like every other gift, until you delete the child or your account. Deleting a child or your account deletes their requests at once. Your data download (parent area) lists every request.\nKids' favorites: a present our team approves may also be offered to all children as a \"Kids' favorite\". It never shows who asked for it. We only ever show a total (\"wished by 12 kids\"), and only once at least {min} children wished for it.\nYour child never sees text written by the AI: only our fixed messages and product names our team checked."
       },
+      "helpers": {
+        "title": "Good-deed helpers and requests",
+        "body": "Helpers: a parent can invite trusted adults (like a grandparent, a neighbor or a coach) to be good-deed helpers. The parent types the helper's name and email, or sends the invite link by text from the parent's own phone, and chooses which children the helper may suggest good deeds for. A helper sees those children's display names only (and the family's nickname, if the parent chose to show it), never their real names, and uses a personal link with no password. A helper's good deed reaches a child only after a parent approves it. The parent sees the helper's name and email, can switch a helper off at any time, and a helper can stop at any time on their own page; either way the link stops working at once.\nAsking for a good deed: someone who has a child's QR code or shared link can ask for a good deed. They give their name, their email (they must confirm it by clicking a link we send) and, if they want, a phone number, and they must be 18 or older. A request that isn't confirmed within {confirmHours} hours stops. The parent sees the request and those contact details only after the email is confirmed, and decides. If the parent says yes, the parent contacts the person who asked. That person never gets the family's name or contact details from us, and children are never contacted.\nWhere a good deed would happen is shown only to the parent, never on a child's page or any public page. A child sees an approved good deed with who it is from (a helper's name, or \"a neighbor\" for someone who asked) and the day.\nSharing a child's link is ON by default, so people can ask for good deeds through it. A parent can switch it off for each child in the parent area (turn it off if it isn't right for your child's age); tips through the link still work.\nNews: where a helper or someone who asks types their email, a box starts ticked with the note \"We'll also send you Spirit of Santa news. Unsubscribe any time with one click.\" Leaving it ticked adds that address to our news list once it is confirmed. Untick it to say no: helping or asking works exactly the same, so news is never a condition. Every news email has a one-click unsubscribe, and a ticked box alone never puts back an address that unsubscribed earlier. That news choice belongs to the helper or the person who asked, so it stays if the family deletes its account.\nText messages: the only text message we ever send a helper or someone who asked is the pay-later text, and only after they tick its consent box themselves. Invites \"by text\" are sent by the parent from their own phone, never by us.\nHow long: a good-deed offer or request, with the helper's or requester's details on it and the place, is deleted {purgeDays} days after it closes (done, declined, expired or cancelled). A helper who was switched off is deleted {helperDays} days later. Deleting a child takes that child off every helper's list and deletes the offers and requests that name only that child; deleting your family account deletes all its helpers, offers and requests at once. Your data download (parent area) lists your helpers and the offers and requests that reached you."
+      },
       "consent": {
         "title": "Your consent",
         "body": "You agree to this notice when you create your account and confirm your email. Each child is then registered with a $5 card payment, which confirms that a parent or guardian is giving consent."
@@ -110,7 +114,7 @@
       },
       "news": {
         "title": "News emails",
-        "body": "If you ask for our news (on the home page, when you create a family account, or when you give a tip or donation) and confirm your email address, we add that address to our news list. The list is kept by our email provider (Resend), which sends the news for us. We send a few emails a year about Spirit of Santa. Every news email has a link to unsubscribe, and parents can also turn news off in their email settings. We keep a record of when and where you agreed, and a note if you unsubscribe, as proof that we stopped. News is only for adults: we never add children. We don't sell or share the list. Deleting a family account removes its address from the list completely."
+        "body": "If you ask for our news (on the home page, when you create a family account, when you give a tip or donation, or as a good-deed helper or someone who asks for a good deed) and confirm your email address, we add that address to our news list. The list is kept by our email provider (Resend), which sends the news for us. We send a few emails a year about Spirit of Santa. Every news email has a link to unsubscribe, and parents can also turn news off in their email settings. We keep a record of when and where you agreed, and a note if you unsubscribe, as proof that we stopped. News is only for adults: we never add children. We don't sell or share the list. Deleting a family account removes its address from the list completely."
       }
     }
   },
@@ -716,6 +720,10 @@
         "title": "Snap a Gift",
         "body": "With a parent's permission, a child can send a picture of a present they would like. Not every present can be made with Christmas Magic. If Spirit of Santa can't get it, it won't show up on the wish list.\nOur team checks every request. We never accept weapons or replicas, vapes or tobacco, alcohol, cannabis, adult products, medicine, gift cards or cash, crypto or digital goods, live animals, used items, or anything unsafe or not right for the child's age. We check product recalls before we approve a present.\nSpirit of Santa buys an approved present itself, from a listed retailer, has it sent to our own address and ships it to you in December with your other gifts. Our team sets the price from the retailer's price, tax and shipping, plus a small amount for price changes; the AI never sets a price. A snapped present goes on the wish list only when the child's Christmas Magic already covers the whole price, from payments at least {holdDays} days old that were not refunded or disputed, and never above a highest price you set.\nIf we can't buy a secured present (for example it sold out, its price rose a lot, or it was recalled), we offer an equal-value substitute and send it only with your OK; otherwise the Christmas Magic used for it goes back to your child. Christmas Magic is never refunded as cash.\nAll other season rules apply as for every gift (gift limit, December freeze, and the last day to send pictures, shown on the picture page)."
       },
+      "helpers": {
+        "title": "Good-deed helpers and requests",
+        "body": "If you are a good-deed helper or ask for a good deed: you must be 18 or older. Suggest only good deeds that are right for children, in a safe, public place. A parent decides every time, and a \"no\" needs no reason. Never try to contact a child directly: after a \"yes\", the parent contacts you. Don't type anything about other people without their permission.\nA suggested tip is only a suggestion: tips are never required, and saying thank you is free.\nParents can switch a helper off, or switch off good-deed requests for a child, at any time. We may switch off a helper or refuse requests that break these rules. Spirit of Santa does not check the background of helpers or of people who ask: each parent decides whom to trust and whether a good deed is right for their child, and stays responsible for supervising their child."
+      },
       "texts": {
         "title": "Text messages (pay later)",
         "body": "Program: Spirit of Santa pay-later tip links. If you choose \"Pay later by text\" and agree, we send you one text message with a secure payment link for the tip you chose; the link expires after {days} days. One message per request; no marketing. Message and data rates may apply. Reply STOP to opt out at any time, or HELP for help. Carriers are not liable for delayed or undelivered messages. See our Privacy Policy for how we handle your number."
@@ -857,7 +865,8 @@
     "emailKinds": {
       "magic": "Christmas Magic received",
       "deeds": "Good deeds thanked",
-      "reminders": "Season reminders"
+      "reminders": "Season reminders",
+      "requests": "Good-deed offers waiting"
     },
     "consent": "Your consent",
     "consentValue": "Version {version}, agreed {date}",
@@ -916,7 +925,31 @@
       "cancelled": "cancelled"
     },
     "snapNote": "We never store the pictures, only these product words. Closed requests are deleted after {days} days.",
-    "snapSwitch": "Your switch for this child"
+    "snapSwitch": "Your switch for this child",
+    "helpersTitle": "Good-deed helpers ({count})",
+    "helperLine": "{name} ({status}) · {email} · may suggest good deeds for: {children}",
+    "helperStatus": {
+      "invited": "invited, not accepted yet",
+      "active": "active",
+      "off": "switched off"
+    },
+    "offersTitle": "Good-deed offers and requests ({count})",
+    "offerLine": "{date}: {deed} for {children}, {part} at {where} ({status})",
+    "offerFromHelper": "From your helper {name}.",
+    "offerFromGoneHelper": "From a helper who was deleted.",
+    "offerFromPublic": "Asked by {name} ({contact}).",
+    "offerStatus": {
+      "unconfirmed": "email not confirmed yet",
+      "pending_parent": "waiting for your answer",
+      "approved": "approved",
+      "declined": "declined",
+      "done": "done",
+      "expired": "expired",
+      "cancelled": "cancelled"
+    },
+    "unconfirmed": "{count, plural, one {# request never had its email confirmed, so it never reached you; we don't show its details.} other {# requests never had their email confirmed, so they never reached you; we don't show their details.}}",
+    "offersNote": "Offers and requests are deleted {days} days after they close. A switched-off helper is deleted {helperDays} days after being switched off.",
+    "publicAsks": "Good-deed requests through the link"
   },
   "Giving": {
     "note": "Giving closes after {date} so every gift arrives by Christmas.",

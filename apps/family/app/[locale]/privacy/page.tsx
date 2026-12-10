@@ -7,7 +7,7 @@
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 import { PARENT_CONSENT_VERSION, PRIVACY_VERSION } from "@repo/lib/family";
-import { PHOTO_GIFT_FAVORITE_MIN_COUNT, PHOTO_GIFT_RETENTION_DAYS } from "@repo/lib/limits";
+import { DEED_OFFER_PURGE_DAYS, DEED_REQUEST_CONFIRM_HOURS, FAMILY_HELPER_PURGE_DAYS, PHOTO_GIFT_FAVORITE_MIN_COUNT, PHOTO_GIFT_RETENTION_DAYS } from "@repo/lib/limits";
 import { Card } from "@repo/ui/card";
 import { LegalSections } from "../../../components/legal-sections";
 
@@ -15,7 +15,10 @@ import { LegalSections } from "../../../components/legal-sections";
 // requirement: mobile numbers are not shared for marketing).
 // "snap" (2026-12-05, Snap a Gift S7): child-taken product photos (sent once to Anthropic, never stored), what is
 // kept and for how long, Kids' favorites totals. WORDING PENDING LAWYER REVIEW (docs/legal/lawyer-packet.md §5c).
-const SECTIONS = ["collect", "public", "share", "snap", "visitors", "texts", "news", "consent", "rights", "keep", "contact"] as const;
+// "helpers" (2026-12-09, deed helpers H5): trusted helpers (display names only, parent approves, switch off), public
+// "Ask for a good deed" requests (confirmed email, 18+, parent-only contact details + place), default-on sharing, the
+// pre-ticked news box, the only text = pay-later, retention. WORDING PENDING LAWYER REVIEW (lawyer-packet.md §5d).
+const SECTIONS = ["collect", "public", "share", "snap", "helpers", "visitors", "texts", "news", "consent", "rights", "keep", "contact"] as const;
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("Privacy");
@@ -30,8 +33,12 @@ export default async function PrivacyPage() {
         <h1 className="text-2xl font-bold">{t("title")}</h1>
         <p className="mb-4 mt-1 text-sm text-muted">{t("version", { version: PRIVACY_VERSION, childVersion: PARENT_CONSENT_VERSION })}</p>
         <p className="mb-6">{t("intro")}</p>
-        {/* Retention days + the Kids' favorites minimum come from the server constants (never hard-coded in the wording). */}
-        <LegalSections namespace="Privacy" keys={SECTIONS} values={{ days: PHOTO_GIFT_RETENTION_DAYS, min: PHOTO_GIFT_FAVORITE_MIN_COUNT }} />
+        {/* Retention days, hours + the Kids' favorites minimum come from the server constants (never hard-coded in the wording). */}
+        <LegalSections
+          namespace="Privacy"
+          keys={SECTIONS}
+          values={{ days: PHOTO_GIFT_RETENTION_DAYS, min: PHOTO_GIFT_FAVORITE_MIN_COUNT, purgeDays: DEED_OFFER_PURGE_DAYS, helperDays: FAMILY_HELPER_PURGE_DAYS, confirmHours: DEED_REQUEST_CONFIRM_HOURS }}
+        />
       </Card>
     </main>
   );

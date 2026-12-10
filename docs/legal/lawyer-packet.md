@@ -130,7 +130,7 @@ Questions:
   notice ("we keep only the product words ... deleted {days} days after the request closes or the gift is sent")
   clear enough, or should it mention the gift history too (that would need a new opt-in version)?*
 
-## 5d. Good-deed helpers and public deed requests (new 2026-12-09, being built; plan docs/plans/deed-helpers.md)
+## 5d. Good-deed helpers and public deed requests (new 2026-12-09, built on a branch, NOT yet live; plan docs/plans/deed-helpers.md)
 - **Helpers (trusted adults the parent invites).** Each helper gets a personal link with no password. They see the
   family's children by DISPLAY NAME only and post good deeds the children could do, with an optional suggested tip.
   A parent approves every posted deed before the child sees it, and can switch a helper off at any time.
@@ -151,6 +151,26 @@ Questions:
   is the double opt-in (the same news path as §5b).
   *Is a pre-ticked box with this disclosure acceptable (CAN-SPAM), or must it start unticked?*
 - **Retention.** Helper and requester details are deleted 90 days after an offer closes, and on family deletion.
+- **Built in H5 (2026-12-09; Privacy, Terms and the parent consent are now version `2026-12-09`, PENDING your review,
+  no forced re-accept, same as §1.4):**
+  - Privacy and Terms (EN + ES) have a new section "Good-deed helpers and requests". Terms add: helpers and people who
+    ask must be 18 or older; suggest only deeds right for children, in a safe, public place; never contact a child
+    directly (the parent contacts them after a yes); a parent stays responsible for supervising their child; tips are
+    never required; **Spirit of Santa does not check the background of helpers or people who ask** (the parent
+    decides who to trust). *Is that disclaimer enough, or should we say more?*
+  - Retention: an offer or request (with the requester's details and the place) is deleted 90 days after it closes
+    (declined, done, expired or cancelled); a switched-off helper is deleted 90 days after the switch-off (not while
+    one of their offers is still open); a request whose email is never confirmed within 48 hours stops and is deleted
+    90 days later. Deleting a child deletes the requests that named only that child; deleting the family deletes all
+    helpers, offers, requests and their links at once.
+  - The parent's data export (and "Our data" page) lists helpers and every offer/request that reached the parent,
+    with the requester's contact details. Requests never confirmed by email are only COUNTED: a stranger's unconfirmed
+    details are not shown to the family.
+  - Helpers' and requesters' own news subscriptions are NOT deleted with the family (their own confirmed consent, not
+    the family's data; one-click unsubscribe). A ticked box never re-subscribes an address that unsubscribed before.
+  - A child's request limit counts confirmed requests only, so unconfirmed spam cannot block a child.
+  *Open: invited helpers who never accept stay until the parent switches them off or deletes the account. Should we
+  delete them automatically after a set time? Should unconfirmed requests be deleted sooner than 90 days?*
 
 ## 6. Store agreement
 

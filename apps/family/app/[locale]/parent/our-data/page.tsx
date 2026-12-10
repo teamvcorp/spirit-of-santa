@@ -8,8 +8,9 @@ import { getLocale, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { familyDataExport } from "@repo/families/data-export";
 import { formatPoints } from "@repo/lib/format";
-import { PHOTO_GIFT_RETENTION_DAYS } from "@repo/lib/limits";
+import { DEED_OFFER_PURGE_DAYS, FAMILY_HELPER_PURGE_DAYS, PHOTO_GIFT_RETENTION_DAYS } from "@repo/lib/limits";
 import { intlLocale } from "@repo/lib/locales";
+import { startOfDayInZone } from "@repo/lib/season";
 import { localizePath } from "@repo/i18n/paths";
 import { Alert } from "@repo/ui/alert";
 import { buttonClass } from "@repo/ui/button";
@@ -34,7 +35,9 @@ function Row({ label, value }: { label: string; value: string }) {
 async function Content() {
   await connection();
   const parent = await requireUnlockedPage("/parent/our-data");
-  const [locale, t] = await Promise.all([getLocale(), getTranslations("OurData")]);
+  const [locale, t, tOffers] = await Promise.all([getLocale(), getTranslations("OurData"), getTranslations("DeedOffers.parent")]);
+  // Part of the day in the parent's words (the same labels the parent queue uses; unknown values shown as stored).
+  const tParts = (p: string) => (["morning", "afternoon", "evening", "any"].includes(p) ? tOffers(`parts.${p}` as never) : p);
   const data = await familyDataExport(parent, locale);
   if (!data) return <Alert tone="error">{t("notFound")}</Alert>;
   const il = intlLocale(locale);
@@ -100,6 +103,53 @@ async function Content() {
           </ul>
         )}
       </Card>
+      {/* Deed helpers (H5): shown only once the family has ever had a helper or an offer/request. The place and a
+          requester's contact details are the parent's to see (this page is behind the PIN); requests whose email was
+          never confirmed are only counted (the parent never saw them). */}
+      {(data.goodDeedHelpers.length > 0 || data.goodDeedOffers.length > 0 || data.unconfirmedRequests > 0) && (
+        <Card data-testid="helpers-data">
+          <h2 className="mb-2 text-lg font-semibold">{t("helpersTitle", { count: data.goodDeedHelpers.length })}</h2>
+          {data.goodDeedHelpers.length === 0 ? (
+            <p className="text-sm text-muted">{t("none")}</p>
+          ) : (
+            <ul className="list-disc pl-5 text-sm">
+              {data.goodDeedHelpers.map((h, i) => (
+                <li key={i}>
+                  {t("helperLine", { name: h.name, status: t(`helperStatus.${h.status}` as never), email: h.email ?? t("none"), children: h.children.join(", ") || "—" })}
+                </li>
+              ))}
+            </ul>
+          )}
+          <h2 className="mb-2 mt-4 text-lg font-semibold">{t("offersTitle", { count: data.goodDeedOffers.length })}</h2>
+          {data.goodDeedOffers.length === 0 ? (
+            <p className="text-sm text-muted">{t("none")}</p>
+          ) : (
+            <ul className="list-disc pl-5 text-sm" data-testid="offers-data">
+              {data.goodDeedOffers.map((o, i) => (
+                <li key={i}>
+                  {t("offerLine", {
+                    date: day(startOfDayInZone(o.day)),
+                    deed: o.ownWords || o.deed || t("aDeed"),
+                    children: o.children.join(", ") || "—",
+                    part: tParts(o.partOfDay),
+                    where: o.where,
+                    status: t(`offerStatus.${o.status}` as never),
+                  })}{" "}
+                  {o.from === "helper"
+                    ? o.helperName
+                      ? t("offerFromHelper", { name: o.helperName })
+                      : t("offerFromGoneHelper")
+                    : o.requester
+                      ? t("offerFromPublic", { name: o.requester.name, contact: [o.requester.email, o.requester.phone].filter(Boolean).join(", ") })
+                      : ""}
+                </li>
+              ))}
+            </ul>
+          )}
+          {data.unconfirmedRequests > 0 && <p className="mt-2 text-sm text-muted">{t("unconfirmed", { count: data.unconfirmedRequests })}</p>}
+          <p className="mt-2 text-sm text-muted">{t("offersNote", { days: DEED_OFFER_PURGE_DAYS, helperDays: FAMILY_HELPER_PURGE_DAYS })}</p>
+        </Card>
+      )}
       {data.children.map((k) => (
         <Card key={k.firstName + k.birthYear} data-testid="child-data">
           <h2 className="mb-2 text-lg font-semibold">{k.firstName}</h2>
@@ -109,6 +159,8 @@ async function Content() {
             <Row label={t("registered")} value={k.registered ? day(k.registeredAt) : t("no")} />
             <Row label={t("available")} value={pts(k.christmasMagic.availableCentipoints)} />
             <Row label={t("held")} value={pts(k.christmasMagic.heldForGiftsCentipoints)} />
+            {/* Deed helpers (H5): the parent's per-child sharing switch (Kid.publicAsks). */}
+            <Row label={t("publicAsks")} value={yes(k.goodDeedRequestsOn)} />
           </dl>
           <h3 className="mb-1 mt-4 font-semibold">{t("wishList", { count: k.wishList.length })}</h3>
           <ul className="list-disc pl-5 text-sm">

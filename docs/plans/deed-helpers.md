@@ -190,6 +190,18 @@ marketing campaigns), with a clear disclosure where they type it in:
 - `TIP_PRESETS_CENTS`, `MIN_TIP_CENTS` and `MAX_TIP_CENTS` (limits.ts)
 - new constants go in `packages/lib/src/limits.ts`
 
+## Owner launch checklist (added in H5, 2026-12-09)
+- [ ] Production indexes: `npm run db:sync-indexes` (H5 added FamilyHelper `{offAt:1}` partial status "off" and
+      ActionToken `{offerId:1}` partial; H1's DeedOffer `purgeAt` TTL must also exist there).
+- [ ] Lawyer: answer §5d of docs/legal/lawyer-packet.md (COPPA invite-as-choice, requester notice, default-ON sharing,
+      pre-ticked news box, retention 90/90 days + 48 h, no background checks wording). The Privacy/Terms `helpers`
+      sections are marked PENDING LAWYER REVIEW; versions are `2026-12-09` (no forced re-accept).
+- [ ] Spanish review: Privacy/Terms `helpers`, `OurData` helper/offer lines, `OurData.emailKinds.requests`.
+- [ ] Decide: should never-accepted helper invites ever be deleted (today they stay until the parent switches them off
+      or the family is deleted), and should never-confirmed public requests go sooner than 90 days after they expire?
+- [ ] After merge, watch the daily cron log line for `helpersPurged` / `incomplete` (the helper purge shares the offer
+      expiry time budget).
+
 ## Verification
 - **Unit tests:** offer status machine (compare-and-set, double decide), token HMAC and versioning, limits, and that
   "where" is never in a kid or public projection.

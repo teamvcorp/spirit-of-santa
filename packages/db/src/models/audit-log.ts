@@ -124,6 +124,8 @@ export const AUDIT_ACTIONS = [
   "helper.on",
   /** H2: the parent changed which children a helper may post for. */
   "helper.kids",
+  /** H5 privacy: a helper switched off for FAMILY_HELPER_PURGE_DAYS was deleted by the daily job (details: days only). */
+  "helper.purge",
   "settings.update",
   "donations.split",
 ] as const;

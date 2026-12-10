@@ -18,13 +18,19 @@
  *    gift uses: deleted. Their seller-picture files: a "delete this file" note (PendingFileDelete) is written in the SAME
  *    transaction, then (after the commit) the files are deleted within a short time budget; whatever fails or is left
  *    over is retried by the daily clean-up until it works (S7 review: never lose the reference to a file).
+ *  - Good-deed offers + requests (deed helpers H5): deleting a CHILD deletes the offers/requests that name only that
+ *    child (with their "confirm your request" links), takes the child off offers that also name brothers or sisters,
+ *    and off every helper's list of children. Deleting the FAMILY deletes all its helpers, offers and requests and
+ *    their links. A helper's or requester's own NEWS consent is theirs, not the family's: it stays (see
+ *    eraseFamilyHelpersInSession).
  *  - Ledger (append-only) and Payment rows: kept; their kidId/familyId now point at nothing (anonymised).
  *  - Family (name, alias, address, PIN, consent record) and the parent's User + their email tokens: deleted.
  *  - AuditLog: kept (ids only, never names); one "kid.delete" / "family.delete" row records the deletion.
  * Tips arriving later for a deleted child are never credited: the webhook flags them for admin review.
  */
 import "server-only";
-import { ActionToken, AuditLog, connectDb, Deed, ensureLock, Family, Item, Kid, KidVote, PayLaterRequest, PendingFileDelete, PhotoGiftRequest, takeLock, Transaction, trusted, User, WishListItem, withTransaction, type DbSession } from "@repo/db";
+import { ActionToken, AuditLog, connectDb, Deed, DeedOffer, ensureLock, Family, FamilyHelper, Item, Kid, KidVote, PayLaterRequest, PendingFileDelete, PhotoGiftRequest, takeLock, Transaction, trusted, User, WishListItem, withTransaction, type DbSession } from "@repo/db";
+import { DEED_HELPER_LOCKS } from "@repo/lib/deed-offers";
 import { normalizeObjectId } from "@repo/lib/ids";
 import { getSeasonYear, startOfDayInZone } from "@repo/lib/season";
 import { sendEmail } from "@repo/email";
@@ -58,11 +64,51 @@ async function closeKidPayLater(kidId: string): Promise<void> {
 }
 
 /**
+ * Deed helpers H5: create (OUTSIDE the transaction: ensureLock can't run inside one) the lock rows a child's erase
+ * takes, so nothing naming this child can be added while it is being deleted: the child's public-request lock
+ * (createPublicRequest + the confirm click) and the post lock of every helper allowed to post for this child
+ * (createHelperOffer). Returns those helper ids (the transaction takes their locks).
+ */
+async function prepareKidOfferLocks(kidId: string, familyId: string): Promise<string[]> {
+  await ensureLock(DEED_HELPER_LOCKS.kidRequests(kidId));
+  const helperIds = (await FamilyHelper.distinct("_id", { familyId, kidIds: kidId })).map(String);
+  for (const h of helperIds) await ensureLock(DEED_HELPER_LOCKS.helperOffers(h));
+  return helperIds;
+}
+
+type KidOfferCounts = { offersDeleted: number; offersChanged: number; helpersChanged: number };
+
+/**
+ * Deed helpers H5: this child's good-deed offers and requests, inside the child's erase transaction.
+ *  - Offers that name ONLY this child (every public request names one child; a helper may name one or more):
+ *    DELETED, whatever their status (the deed, the place, a requester's contact details are all about this child's
+ *    plans), together with the "confirm your request" links of those requests (they hold the requester's email).
+ *  - Offers that also name brothers or sisters: only this child's id is taken off (they may still do it).
+ *  - Every helper of the family: this child is taken off the children they may post for.
+ * "Only this child" = names this child and has no second entry (`kidIds.1` missing); checked in the same snapshot as
+ * the $pull below, so an offer is either deleted or keeps at least one other child (never an offer naming nobody).
+ */
+async function eraseKidOffersInSession(kidId: string, familyId: string, session: DbSession): Promise<KidOfferCounts> {
+  const only = (await DeedOffer.distinct("_id", { familyId, kidIds: kidId, "kidIds.1": trusted({ $exists: false }) }).session(session)).map(String);
+  if (only.length) {
+    await ActionToken.deleteMany({ purpose: "deed_request_confirm", offerId: trusted({ $in: only }) }, { session });
+    await DeedOffer.deleteMany({ _id: trusted({ $in: only }), familyId }, { session });
+  }
+  const changed = await DeedOffer.updateMany({ familyId, kidIds: kidId }, { $pull: { kidIds: kidId } }, { session });
+  const helpers = await FamilyHelper.updateMany({ familyId, kidIds: kidId }, { $pull: { kidIds: kidId } }, { session });
+  return { offersDeleted: only.length, offersChanged: changed.modifiedCount, helpersChanged: helpers.modifiedCount };
+}
+
+/**
  * Erase ONE child inside the caller's transaction. Idempotent per child (the forfeit has a unique key), and
  * every step is compare-and-set, so a concurrent change (a tip landing) aborts and the transaction retries.
+ * `helperIds` = from prepareKidOfferLocks (their locks are taken here, first, like the deed lock).
  */
-async function eraseKidInSession(kidId: string, familyId: string, actorUserId: string, session: DbSession, now: Date, pendingFiles: string[]): Promise<boolean> {
+async function eraseKidInSession(kidId: string, familyId: string, actorUserId: string, session: DbSession, now: Date, pendingFiles: string[], helperIds: string[]): Promise<boolean> {
   await takeLock(deedLock(kidId), session);
+  // Deed helpers H5: no public request / helper post naming this child can commit in between (they take these locks).
+  await takeLock(DEED_HELPER_LOCKS.kidRequests(kidId), session);
+  for (const h of helperIds) await takeLock(DEED_HELPER_LOCKS.helperOffers(h), session);
   const kid = await Kid.findOne({ _id: kidId, familyId }).select("_id").session(session).lean();
   if (!kid) return false;
 
@@ -137,8 +183,12 @@ async function eraseKidInSession(kidId: string, familyId: string, actorUserId: s
   const notes = unused.flatMap((i) => (i.photo?.pathname ? [{ _id: String(i._id), pathname: i.photo.pathname, folder: "items" as const, ownerId: String(i.storeId), kidId }] : []));
   if (notes.length) await PendingFileDelete.insertMany(notes, { session });
   for (const n of notes) pendingFiles.push(n._id);
+  // Deed helpers H5: offers/requests naming this child, and the helpers' lists of children (counts go in the audit row).
+  const offers = await eraseKidOffersInSession(kidId, familyId, session);
   await Kid.deleteOne({ _id: kidId, familyId }, { session });
-  await AuditLog.create([{ actorUserId, action: "kid.delete", targetType: "kid", targetId: kidId, details: { forfeitedCentipoints: magic, giftsReleased: open.length, ...(unused.length ? { privateItemsDeleted: unused.length } : {}), ...(escrowLeftCentipoints > 0 ? { escrowLeftCentipoints } : {}), ...(shortfallCentipoints > 0 ? { shortfallCentipoints } : {}) } }], { session });
+  // Only non-zero counts are written (ids and numbers, never names or places), like the other optional details.
+  const offerDetails = Object.fromEntries(Object.entries(offers).filter(([, n]) => n > 0));
+  await AuditLog.create([{ actorUserId, action: "kid.delete", targetType: "kid", targetId: kidId, details: { forfeitedCentipoints: magic, giftsReleased: open.length, ...(unused.length ? { privateItemsDeleted: unused.length } : {}), ...offerDetails, ...(escrowLeftCentipoints > 0 ? { escrowLeftCentipoints } : {}), ...(shortfallCentipoints > 0 ? { shortfallCentipoints } : {}) } }], { session });
   return true;
 }
 
@@ -148,11 +198,46 @@ async function eraseKidInSession(kidId: string, familyId: string, actorUserId: s
  */
 async function eraseKidTx(kidId: string, familyId: string, actorUserId: string, now: Date): Promise<{ done: boolean; pendingFiles: string[] }> {
   let pendingFiles: string[] = [];
+  const helperIds = await prepareKidOfferLocks(kidId, familyId);
   const done = await withTransaction((session) => {
     pendingFiles = [];
-    return eraseKidInSession(kidId, familyId, actorUserId, session, now, pendingFiles);
+    return eraseKidInSession(kidId, familyId, actorUserId, session, now, pendingFiles, helperIds);
   });
   return { done, pendingFiles };
+}
+
+/**
+ * Deed helpers H5: the family's helpers, offers and requests, inside the family's FINAL deletion transaction (both the
+ * "now" and the "deliver, then delete" path): every FamilyHelper and DeedOffer row of the family, plus the invite links
+ * and "confirm your request" links pointing at them. Those links are DELETED, not just used up: they hold the helper's
+ * or requester's email address, and there is nothing left for them to open.
+ * Locks: the family's helper lock (inviteHelper / switch back on) and each helper's post lock, created beforehand by
+ * prepareFamilyHelperLocks, so an invite or a post racing the deletion either commits first (and is deleted here) or
+ * runs after and finds the family gone (both re-check it inside their own transaction).
+ *
+ * NOT deleted, on purpose: a helper's or a requester's own NEWS subscription. They are adults who ticked "send me news"
+ * and proved their address themselves; that consent is theirs, not the family's, so the family closing its account
+ * doesn't withdraw it (and deleting it would also drop our proof that they agreed). They keep the one-click unsubscribe
+ * in every news email. (The PARENT's own address does leave the list: markNewsForDeletion below.)
+ */
+async function eraseFamilyHelpersInSession(fid: string, helperIds: string[], session: DbSession): Promise<{ helpersDeleted: number; offersDeleted: number }> {
+  await takeLock(DEED_HELPER_LOCKS.familyHelpers(fid), session);
+  for (const h of helperIds) await takeLock(DEED_HELPER_LOCKS.helperOffers(h), session);
+  const helpers = (await FamilyHelper.distinct("_id", { familyId: fid }).session(session)).map(String);
+  const offers = (await DeedOffer.distinct("_id", { familyId: fid }).session(session)).map(String);
+  if (helpers.length) await ActionToken.deleteMany({ purpose: "invite_helper", helperId: trusted({ $in: helpers }) }, { session });
+  if (offers.length) await ActionToken.deleteMany({ purpose: "deed_request_confirm", offerId: trusted({ $in: offers }) }, { session });
+  const offersDeleted = (await DeedOffer.deleteMany({ familyId: fid }, { session })).deletedCount ?? 0;
+  const helpersDeleted = (await FamilyHelper.deleteMany({ familyId: fid }, { session })).deletedCount ?? 0;
+  return { helpersDeleted, offersDeleted };
+}
+
+/** The lock rows eraseFamilyHelpersInSession takes, made OUTSIDE the transaction. Returns the helper ids to lock. */
+async function prepareFamilyHelperLocks(fid: string): Promise<string[]> {
+  await ensureLock(DEED_HELPER_LOCKS.familyHelpers(fid));
+  const ids = (await FamilyHelper.distinct("_id", { familyId: fid })).map(String);
+  for (const h of ids) await ensureLock(DEED_HELPER_LOCKS.helperOffers(h));
+  return ids;
 }
 
 /**
@@ -256,6 +341,8 @@ export async function eraseFamily(parent: Parent, opts: { mode?: EraseMode } & C
   // first (review 2026-11-07: never store a closing family with an expired deadline / email a past date).
   const deadline = giftSeason === null ? null : deletionDeadline(giftSeason);
   const deliver = (opts.mode ?? "deliverFirst") === "deliverFirst" && deadline !== null && deadline.getTime() > now.getTime() && (await usableAddress(fid));
+  // Deed helpers H5: lock rows for the helpers/offers step of either final transaction below.
+  const helperIds = await prepareFamilyHelperLocks(fid);
   if (deliver && deadline) {
     const contactEnc = sealJson({ email: user.email, locale } satisfies DeletionContact, deletionContactAad(fid), ADDRESS_KEY);
     await withTransaction(async (session) => {
@@ -284,10 +371,12 @@ export async function eraseFamily(parent: Parent, opts: { mode?: EraseMode } & C
       );
       // The sign-in goes NOW: every session is refused at its next check, old reset links die, and the email is
       // free to sign up again. The contact above is all that's kept.
+      // Helpers, offers and requests are not needed for delivery: they go NOW (H5), with their links.
+      const helpersOut = await eraseFamilyHelpersInSession(fid, helperIds, session);
       await ActionToken.deleteMany({ email: user.email }, { session });
       await markNewsForDeletion(user.email, session); // off the news list too (finished below / by the daily job)
       await User.deleteOne({ _id: parent.id }, { session });
-      await AuditLog.create([{ actorUserId: parent.id, action: "family.delete_requested", targetType: "family", targetId: fid, details: { children: kids.length, mode: "deliverFirst", deadline } }], { session });
+      await AuditLog.create([{ actorUserId: parent.id, action: "family.delete_requested", targetType: "family", targetId: fid, details: { children: kids.length, mode: "deliverFirst", deadline, ...helpersOut } }], { session });
     });
     await sendEmail({
       to: user.email,
@@ -310,10 +399,11 @@ export async function eraseFamily(parent: Parent, opts: { mode?: EraseMode } & C
       { session },
     );
     await Family.deleteOne({ _id: fid, ownerUserId: parent.id }, { session });
+    const helpersOut = await eraseFamilyHelpersInSession(fid, helperIds, session); // H5: helpers, offers, their links
     await ActionToken.deleteMany({ email: user.email }, { session });
     await markNewsForDeletion(user.email, session);
     await User.deleteOne({ _id: parent.id }, { session });
-    await AuditLog.create([{ actorUserId: parent.id, action: "family.delete", targetType: "family", targetId: fid, details: { children: kids.length, mode: opts.mode ?? "deliverFirst" } }], { session });
+    await AuditLog.create([{ actorUserId: parent.id, action: "family.delete", targetType: "family", targetId: fid, details: { children: kids.length, mode: opts.mode ?? "deliverFirst", ...helpersOut } }], { session });
   });
   await sendEmail({ to: user.email, locale, template: "accountDeleted", values: { link: `${familyAppOrigin()}/` }, idempotencyKey: `account-deleted/${fid}` }).catch((e: unknown) =>
     console.error("[families] account-deleted email failed:", e instanceof Error ? e.message : "unknown"),

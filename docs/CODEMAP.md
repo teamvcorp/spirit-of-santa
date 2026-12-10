@@ -1799,6 +1799,43 @@ approves every one before a child sees it; the place (`where`) and a requester's
     E2E `scripts/e2e/browser-deed-board.ts` 34/34 (frozen checks, then opens the season in the dev DB for tip/pay-later
     and restores it). Regressions: deed-offers 44/44, browser-deed-helpers 34/34, browser-deed-requests 38/38.
     No new pages (page audit list unchanged).
+- **H5 compliance (DONE, branch deed-helpers):**
+  - Legal: Privacy + Terms section `helpers` ("Good-deed helpers and requests", EN+ES, after `snap`; PENDING LAWYER
+    §5d). Privacy ICU values {confirmHours} {purgeDays} {helperDays} come from limits.ts. Privacy `news` names helpers
+    + people who ask. PRIVACY / TERMS / PARENT_CONSENT versions all `2026-12-09` (no forced re-accept, as S7).
+  - Shared names: `DEED_HELPER_LOCKS` {kidRequests, helperOffers, familyHelpers} in @repo/lib/deed-offers (families
+    can't import @repo/deeds, and erase must take the SAME locks as the engine). `LINK_LIKE_RE` refuses web/email
+    addresses in a helper's display name (it is printed in the invite email to a parent-typed address).
+  - Export (@repo/families/data-export): `goodDeedHelpers` (name, email, status, invitedBy, children first names, invited/accepted,
+    switchedOffAt, deleteOn = offAt + FAMILY_HELPER_PURGE_DAYS), `goodDeedOffers` via pure `offerForExport` (no ids;
+    requester only for CONFIRMED public requests), `unconfirmedRequests` = count only (pure `offerReachedParent`:
+    a stranger's never-confirmed details are not the family's data), per child `goodDeedRequestsOn`, deeds
+    `fromOffer` + `suggestedTipCents`. `/parent/our-data` card `helpers-data` (+ list `offers-data`), per-child
+    "Good-deed requests through the link" row, and the missing `OurData.emailKinds.requests` label (H2 bug) EN+ES.
+  - Erase child (erase.ts): `prepareKidOfferLocks` (outside tx) → in `eraseKidInSession` after the deed lock:
+    `eraseKidOffersInSession` = offers naming ONLY that child deleted (+ their deed_request_confirm tokens), the id
+    `$pull`ed from other offers and from helpers' kidIds; counts on the kid.delete audit.
+    Erase family: `prepareFamilyHelperLocks` + `eraseFamilyHelpersInSession` in BOTH final txs (deliverFirst + now):
+    every FamilyHelper + DeedOffer row and their invite_helper / deed_request_confirm tokens deleted (tokens deleted,
+    not marked used); helpersDeleted/offersDeleted on family.delete. Helper/requester NEWS rows are kept (their own
+    double-opt-in consent, not family data; one-click unsubscribe) - comment in erase.ts.
+  - Purge: `expireOffers` now also runs `purgeOffHelpers` (shares the time budget): FamilyHelper status off for
+    FAMILY_HELPER_PURGE_DAYS (90), oldest first, FAMILY_HELPER_PURGE_PER_RUN (200), skipped while an open offer
+    exists, CAS deleteOne on {status off, offAt}, invite_helper tokens deleted, audit `helper.purge` {days} (admin
+    label EN+ES). Pure `offHelperPurgeFilter(now)`. Result gains `helpersPurged`. New indexes: FamilyHelper
+    `{offAt:1}` partial status off; ActionToken `{offerId:1}` partial (run `npm run db:sync-indexes` in prod).
+    Verified: every close path sets purgeAt (declined, done, expired, cancelled); TTL purgeAt_1 expireAfterSeconds 0;
+    ActionToken TTL expiresAt + 30 d covers invite (7 d) + confirm (48 h) links.
+  - Security sweep fixes: createPublicRequest re-checks the kid (not archived/erased) inside the tx after the lock;
+    inviteHelper re-checks the family (no deletion requested) inside the tx; switchHelperOn's re-sent link email is
+    capped per address per day (same key as invites) and has idempotency `helper-link/<id>/<version>`.
+  - Tests: lib `deed-privacy.test.ts` (LINK_LIKE_RE, lock names), families `deed-export.test.ts`
+    (offerReachedParent, offerForExport keys + no ids, unconfirmed requester never copied), deeds offers
+    (+1 offHelperPurgeFilter). turbo lint/check-types/test 47/47. E2E `scripts/e2e/browser-deed-privacy.ts` 57/57
+    (legal EN/ES, export, data page EN/ES + JSON, close paths, purge x2, erase child, erase family incl. an orphan
+    offer only the family step can catch, requester news kept). Regressions: browser-snap-privacy 68/68 (version
+    checks now ">="), browser-family-our-data 12/12, deed-offers 44/44, browser-deed-requests 38/38,
+    browser-deed-helpers 34/34. No new pages.
 
 ## Open items / TODO
 

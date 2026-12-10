@@ -93,6 +93,9 @@ actionTokenSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 60 * 60 * 24 * 3
 actionTokenSchema.index({ email: 1, purpose: 1, createdAt: -1 });
 // "Cancel this helper's older invite links" (a new link, or the parent switched the helper off).
 actionTokenSchema.index({ helperId: 1, purpose: 1 }, { partialFilterExpression: { helperId: { $exists: true } } });
+// H5: deleting a child or a family deletes the "confirm your good-deed request" links of its requests (by offerId).
+// Partial: only those links carry an offerId. Prod: npm run db:sync-indexes.
+actionTokenSchema.index({ offerId: 1 }, { partialFilterExpression: { offerId: { $exists: true } } });
 // Rows WITH purgeAt are deleted at that time (rows without it never match this index's TTL).
 actionTokenSchema.index({ purgeAt: 1 }, { expireAfterSeconds: 0 });
 

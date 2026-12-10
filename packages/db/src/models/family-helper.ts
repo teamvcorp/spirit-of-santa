@@ -59,6 +59,9 @@ familyHelperSchema.index({ familyId: 1, email: 1 }, { unique: true, partialFilte
 // The /h/<token> lookup. Partial for the same reason (invited / switched-off helpers have no link).
 familyHelperSchema.index({ linkTokenHash: 1 }, { unique: true, partialFilterExpression: { linkTokenHash: { $type: "string" } } });
 familyHelperSchema.index({ familyId: 1, status: 1 });
+// H5 privacy: the daily job deletes helpers switched off FAMILY_HELPER_PURGE_DAYS ago (status "off", oldest offAt first).
+// Partial = only switched-off rows are in it (a query must say status "off" to use it). Prod: npm run db:sync-indexes.
+familyHelperSchema.index({ offAt: 1 }, { partialFilterExpression: { status: "off" } });
 
 export type FamilyHelperDoc = InferSchemaType<typeof familyHelperSchema>;
 export const FamilyHelper = (models.FamilyHelper ?? model("FamilyHelper", familyHelperSchema)) as Model<FamilyHelperDoc>;

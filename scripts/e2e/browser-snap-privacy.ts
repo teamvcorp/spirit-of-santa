@@ -153,7 +153,7 @@ try {
     snapP.slice(0, 160),
   );
   check("privacy EN: how to turn it off + what is kept", snapP.includes("You can turn it off for that child at any time") && snapP.includes("only the checked product words"));
-  check("privacy EN: new page + children's notice versions shown", pEn.includes(`Version ${PRIVACY_VERSION}`) && pEn.includes(PARENT_CONSENT_VERSION) && PRIVACY_VERSION === "2026-12-05b" && PARENT_CONSENT_VERSION === "2026-12-05b");
+  check("privacy EN: new page + children's notice versions shown", pEn.includes(`Version ${PRIVACY_VERSION}`) && pEn.includes(PARENT_CONSENT_VERSION) && PRIVACY_VERSION >= "2026-12-05b" && PARENT_CONSENT_VERSION >= "2026-12-05b"); // S7 or later (H5 bumped to 2026-12-09)
   check("privacy EN (S7 review): buying details go with the request; gift name + price stay in the gift history", snapP.includes("together with the retailer, product link and seller's picture we kept to buy it") && snapP.includes("the gift itself (its name and price) stays in your child's gift history"));
   const snapPEs = sectionText(pEs, "snap");
   check("privacy ES: section in Spanish (once to Anthropic, never stored, 30 days)", snapPEs.includes("Foto de un regalo") && snapPEs.includes("UNA sola vez a nuestro proveedor de servicios de IA, Anthropic") && snapPEs.includes("NUNCA guarda la foto") && snapPEs.includes(`se borra ${PHOTO_GIFT_RETENTION_DAYS} días después de cerrarse`));
@@ -169,7 +169,7 @@ try {
       snapT.includes("ships it to you in December"),
     snapT.slice(0, 160),
   );
-  check("terms EN: new version shown", tEn.includes(TERMS_VERSION) && TERMS_VERSION === "2026-12-05");
+  check("terms EN: new version shown", tEn.includes(TERMS_VERSION) && TERMS_VERSION >= "2026-12-05"); // S7 or later
   const snapTEs = sectionText(tEs, "snap");
   check("terms ES: section in Spanish", snapTEs.includes("No todos los regalos se pueden hacer con Magia Navideña") && snapTEs.includes("nunca se reembolsa en dinero") && snapTEs.includes("sustituto del mismo valor"));
   check("no raw message keys on the legal pages", !/Privacy\.sections|Terms\.sections/.test(snapP + snapPEs + snapT + snapTEs));

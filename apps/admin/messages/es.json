@@ -519,6 +519,7 @@
     "deed_offer_cancel": "Oferta de buena acción cancelada (ayudante desactivado)",
     "helper_on": "Ayudante activado de nuevo",
     "helper_kids": "Niños del ayudante cambiados",
+    "helper_purge": "Ayudante desactivado borrado (limpieza de privacidad)",
     "kid_add": "Niño agregado",
     "kid_update": "Niño editado",
     "kid_delete": "Niño eliminado",

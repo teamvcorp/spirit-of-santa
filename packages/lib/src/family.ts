@@ -22,8 +22,12 @@
 // per-child opt-in, PHOTO_GIFTS_CONSENT_VERSION (@repo/lib/photo-gifts), which IS enforced.
 // 2026-12-05b (S7 review): the "Snap a Gift" retention now says the buying details (retailer, link, seller's picture)
 // go with the request, and that a gift's name and price stay in the child's gift history like every gift.
+// 2026-12-09 (deed helpers H5): new /privacy section "Good-deed helpers and requests" (helpers see display names only,
+// the parent approves every deed, public requests reach the parent only after an email confirm, the place is
+// parent-only, sharing a child's link is ON by default, retention). It is about children, so this notice changes.
+// PENDING LAWYER REVIEW (lawyer-packet §5d). Still NO forced re-accept (§1.4): new families record this version.
 // Families that accepted an older version keep that record (re-consent: Phase 8).
-export const PARENT_CONSENT_VERSION = "2026-12-05b";
+export const PARENT_CONSENT_VERSION = "2026-12-09";
 
 /**
  * Version of the WHOLE /privacy page (bump with any change). Separate from PARENT_CONSENT_VERSION
@@ -37,10 +41,12 @@ export const PARENT_CONSENT_VERSION = "2026-12-05b";
 // g (2026-12-05, Snap a Gift S7): "Snap a Gift" section. PENDING LAWYER REVIEW (docs/legal/lawyer-packet.md §5c).
 // h (2026-12-05b, S7 review): "Snap a Gift" retention: buying details deleted with the request; gift name + price stay
 // in the child's gift history. PENDING LAWYER REVIEW.
-export const PRIVACY_VERSION = "2026-12-05b";
+// i (2026-12-09, deed helpers H5): "Good-deed helpers and requests" section + the news section names helpers and people
+// who ask. PENDING LAWYER REVIEW (lawyer-packet §5d).
+export const PRIVACY_VERSION = "2026-12-09";
 
 /** Terms of Service version shown on /terms (bump with any change). */
-export const TERMS_VERSION = "2026-12-05"; // 2026-11-06b: "Christmas Magic" · 2026-11-07: season section · 2026-11-07b: DRAFT label removed, Spanish fixes · 2026-11-08: what the rate covers + surprise gift payments · 2026-12-05: "Snap a Gift" section (banned categories, SoS buys + holds, substitutes, no cash refunds; PENDING LAWYER REVIEW)
+export const TERMS_VERSION = "2026-12-09"; // 2026-12-09: "Good-deed helpers and requests" section (18+, safe public places, never contact a child, no background checks; PENDING LAWYER REVIEW §5d) · 2026-11-06b: "Christmas Magic" · 2026-11-07: season section · 2026-11-07b: DRAFT label removed, Spanish fixes · 2026-11-08: what the rate covers + surprise gift payments · 2026-12-05: "Snap a Gift" section (banned categories, SoS buys + holds, substitutes, no cash refunds; PENDING LAWYER REVIEW)
 
 /**
  * Pay-later text consent (registered with the carriers, docs/vendor/twilio.md). Stored with each

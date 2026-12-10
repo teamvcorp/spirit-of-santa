@@ -34,6 +34,7 @@ import { createActionToken, hashToken, peekActionToken } from "@repo/auth/tokens
 import { sendEmail } from "@repo/email";
 import { localizePath } from "@repo/i18n/paths";
 import {
+  DEED_HELPER_LOCKS,
   helperEmailSchema,
   helperInviteInputSchema,
   helperKidsSchema,
@@ -187,10 +188,14 @@ export async function inviteHelper(parent: Parent, raw: unknown, c: LinkContext)
   const by = input.email ? "email" : "text";
 
   // Per-family lock: two invites at once take turns, so the helper cap can't be passed by racing.
-  const lock = `family-helpers:${fid}`;
+  const lock = DEED_HELPER_LOCKS.familyHelpers(fid);
   await ensureLock(lock);
   const result = await withTransaction(async (session): Promise<{ ok: true; helperId: string } | { ok: false; error: InviteError }> => {
     await takeLock(lock, session);
+    // H5 security sweep: deleting the family takes this same lock and deletes every helper row (@repo/families/erase).
+    // Re-check the family inside the transaction, so an invite racing the deletion can't leave a helper row (a third
+    // person's name + email) behind for a family that no longer exists. Same answer as any family we can't find.
+    if (!(await Family.exists({ _id: fid, deletionRequestedAt: null }).session(session))) return { ok: false, error: "notFound" };
     const existing = input.email
       ? await FamilyHelper.findOne({ familyId: fid, email: input.email }).select("status").session(session).lean<{ _id: unknown; status: FamilyHelperStatus }>()
       : null;
@@ -259,7 +264,7 @@ export async function reissueInvite(
  *  4. every OPEN offer (waiting for the parent, or approved and not done yet) → cancelled, each with its own audit row.
  */
 async function switchOffInSession(session: DbSession, helperId: string, familyId: string, actorUserId: string | undefined, by: "parent" | "helper", now: Date): Promise<boolean> {
-  await takeLock(`helper-offers:${helperId}`, session);
+  await takeLock(DEED_HELPER_LOCKS.helperOffers(helperId), session);
   const u = await FamilyHelper.updateOne(
     helperOffFilter(helperId, familyId),
     { $set: { status: "off", offAt: now }, $inc: { linkVersion: 1 }, $unset: { linkTokenHash: "" } },
@@ -288,7 +293,7 @@ export async function switchHelperOff(parent: Parent, rawHelperId: string, now =
   const id = normalizeObjectId(rawHelperId);
   const fid = await ownFamilyId(parent);
   if (!id || !fid) return { ok: false };
-  await ensureLock(`helper-offers:${id}`);
+  await ensureLock(DEED_HELPER_LOCKS.helperOffers(id));
   const ok = await withTransaction((session) => switchOffInSession(session, id, fid, parent.id, "parent", now));
   return { ok };
 }
@@ -305,7 +310,7 @@ export async function switchHelperOn(parent: Parent, rawHelperId: string, c: Lin
   const fid = await ownFamilyId(parent);
   if (!id || !fid) return { ok: false, error: "notFound" };
   if (!(await linkBudget(fid))) return { ok: false, error: "rateLimited" };
-  const lock = `family-helpers:${fid}`;
+  const lock = DEED_HELPER_LOCKS.familyHelpers(fid);
   await ensureLock(lock);
   type H = { displayName: string; email?: string | null; invitedBy?: string | null; acceptedAt?: Date | null; linkVersion: number };
   const r = await withTransaction(async (session): Promise<{ ok: true; mode: "active" | "invited"; version: number; h: H } | { ok: false; error: "notFound" | "limit" }> => {
@@ -333,7 +338,13 @@ export async function switchHelperOn(parent: Parent, rawHelperId: string, c: Lin
     return { ok: true, mode: "invited", ...inv };
   }
   const link = pageUrl(helperToken(id, r.version), c);
-  const emailed = await trySend(() => sendEmail({ to: r.h.email!, locale: c.locale, template: "helperLink", values: { link, helperName: r.h.displayName } }), "new link");
+  // H5 security sweep: the SAME per-address daily cap as invite emails. A text-invited helper typed this address
+  // themselves (never proven), and "Switch off" + "Switch back on" could otherwise mail it (with the parent-typed
+  // name) up to HELPER_LINKS_PER_FAMILY_PER_DAY times a day. Over the cap: not sent; the parent still sees the link.
+  const toEmail = r.h.email!;
+  const emailed =
+    (await hitRateLimit(`helper-invite:email:${emailKey(toEmail)}`, HELPER_INVITE_EMAILS_PER_ADDRESS_PER_DAY, DAY_SECONDS)) &&
+    (await trySend(() => sendEmail({ to: toEmail, locale: c.locale, template: "helperLink", values: { link, helperName: r.h.displayName }, idempotencyKey: `helper-link/${id}/${r.version}` }), "new link"));
   return { ok: true, mode: "active", link, emailed };
 }
 
@@ -563,7 +574,7 @@ export async function postHelperOffer(token: unknown, raw: unknown, now = new Da
 export async function helperStepDown(token: unknown, now = new Date()): Promise<{ ok: boolean }> {
   const h = await resolveHelperLink(token);
   if (!h) return { ok: false };
-  await ensureLock(`helper-offers:${h.id}`);
+  await ensureLock(DEED_HELPER_LOCKS.helperOffers(h.id));
   const ok = await withTransaction((session) => switchOffInSession(session, h.id, h.familyId, undefined, "helper", now));
   return { ok };
 }

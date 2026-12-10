@@ -108,3 +108,14 @@ test("H4 deed fields from an offer: catalog type or reviewed 'Other' text, prese
   const out = JSON.stringify(deedFieldsFromOffer(withExtras));
   assert.ok(!out.includes("SECRET") && !out.includes("Pat") && !out.includes("example.com"), out);
 });
+
+// H5 privacy: which helpers the daily job may delete. Only switched-off ones, and only FAMILY_HELPER_PURGE_DAYS after
+// the switch-off (a helper switched back on has no offAt, so it can never match).
+test("helper purge filter: status off + switched off at least FAMILY_HELPER_PURGE_DAYS ago", async () => {
+  const { offHelperPurgeFilter } = await import("../src/offers.ts");
+  const { FAMILY_HELPER_PURGE_DAYS } = await import("@repo/lib/limits");
+  const f = offHelperPurgeFilter(NOW) as unknown as { status: string; offAt: { $lte: Date } };
+  assert.equal(f.status, "off");
+  assert.equal(f.offAt.$lte.getTime(), NOW.getTime() - FAMILY_HELPER_PURGE_DAYS * 24 * 60 * 60 * 1000);
+  assert.equal(FAMILY_HELPER_PURGE_DAYS, 90, "the Privacy Policy shows this number (ICU value): change both together");
+});

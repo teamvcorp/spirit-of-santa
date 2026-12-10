@@ -18,10 +18,11 @@
  * createPublicRequest, and the email confirm link calls confirmRequestEmail. H4 = the deed form calls linkOfferToDeed.
  */
 import "server-only";
-import { AuditLog, connectDb, DeedOffer, DeedType, ensureLock, Family, FamilyHelper, Kid, takeLock, trusted, withTransaction, type DbSession } from "@repo/db";
+import { ActionToken, AuditLog, connectDb, DeedOffer, DeedType, ensureLock, Family, FamilyHelper, Kid, takeLock, trusted, withTransaction, type DbSession } from "@repo/db";
 import { ownFamilyId, type Parent } from "@repo/auth/family-owner";
 import {
   addDaysIso,
+  DEED_HELPER_LOCKS,
   helperOfferInputSchema,
   offerDecisionSchema,
   offerExpiresAt,
@@ -38,7 +39,8 @@ import {
   type WhenProblem,
 } from "@repo/lib/deed-offers";
 import { normalizeObjectId } from "@repo/lib/ids";
-import { DEED_OFFER_MAX_DAYS_AHEAD, DEED_OFFERS_PER_HELPER_PER_DAY, DEED_REQUESTS_PER_EMAIL_PER_DAY, DEED_REQUESTS_PER_KID_PER_DAY } from "@repo/lib/limits";
+import { DEED_OFFER_MAX_DAYS_AHEAD, DEED_OFFERS_PER_HELPER_PER_DAY, DEED_REQUESTS_PER_EMAIL_PER_DAY, DEED_REQUESTS_PER_KID_PER_DAY, FAMILY_HELPER_PURGE_DAYS, FAMILY_HELPER_PURGE_PER_RUN } from "@repo/lib/limits";
+import { DAY_MS } from "@repo/lib/time";
 import { isLocale, type Locale } from "@repo/lib/locales";
 import { REQUESTER_NEWS_CONSENT_VERSION } from "@repo/lib/news";
 import { calendarDateIn, isoDay, startOfDayInZone, type SeasonState } from "@repo/lib/season";
@@ -151,7 +153,7 @@ export async function createHelperOffer(helper: ResolvedHelper, raw: unknown, no
   if (!ready.ok) return ready;
 
   // Per-helper lock: two posts at the same moment take turns, so the daily cap can't be passed by racing.
-  const lock = `helper-offers:${helperId}`;
+  const lock = DEED_HELPER_LOCKS.helperOffers(helperId);
   await ensureLock(lock);
   const result = await withTransaction(async (session) => {
     await takeLock(lock, session);
@@ -200,10 +202,15 @@ export async function createPublicRequest(kidToken: unknown, raw: unknown, now =
   const ready = await prepare(input, await getSeasonState(now), now);
   if (!ready.ok) return ready;
 
-  const lock = `kid-requests:${kidId}`;
+  const lock = DEED_HELPER_LOCKS.kidRequests(kidId);
   await ensureLock(lock);
   const result = await withTransaction(async (session) => {
     await takeLock(lock, session);
+    // H5 security sweep: the child is checked AGAIN inside the transaction, after the per-child lock. Erasing a child
+    // takes this same lock (@repo/families/erase), so either the erase sees this request (and deletes it) or this
+    // re-read sees the child gone. Without it, a request typed while the parent deletes the child could be saved after
+    // the erase, keeping a stranger's contact details about a deleted child until the 90-day purge.
+    if (!(await Kid.exists({ _id: kidId, familyId, archivedAt: null }).session(session))) return { ok: false, error: "notFound" } as const;
     const since = trusted({ $gte: today(now).start });
     // Never Promise.all on one session (Mongo transactions run one operation at a time).
     // Per child: only requests that REACHED THE PARENT today count (review H3). Counting unconfirmed ones let anyone
@@ -282,7 +289,7 @@ export async function confirmRequestInSession(session: DbSession, rawOfferId: st
   // per-child lock as createPublicRequest (which made the lock row before creating this request), so two confirm clicks
   // at once take turns and can't pass the cap together.
   const kidId = String(offer.kidIds[0]);
-  await takeLock(`kid-requests:${kidId}`, session);
+  await takeLock(DEED_HELPER_LOCKS.kidRequests(kidId), session);
   // H4: the parent may have switched "strangers may ask" off since the request was typed: it never reaches them then.
   // Read inside the transaction (after the per-child lock), so the newest setting wins.
   if (!publicAsksOn(await Kid.findById(kidId).select("publicAsks").session(session).lean<{ publicAsks?: boolean | null }>())) return null;
@@ -537,12 +544,13 @@ export async function linkOfferToDeed(
  *    not confirmed within DEED_REQUEST_CONFIRM_HOURS.
  * Each one moves with its own compare-and-set + audit row, so a parent answering at the same moment wins or loses
  * cleanly. Also deletes closed offers past `purgeAt` (backup for the TTL index, which runs about once a minute but
- * may lag). One failing row is counted and retried tomorrow; it never stops the others.
+ * may lag), and (H5) helpers switched off FAMILY_HELPER_PURGE_DAYS ago, within the SAME time budget. One failing row
+ * is counted and retried tomorrow; it never stops the others.
  */
 export async function expireOffers(
   now = new Date(),
   opts: { budgetMs?: number } = {},
-): Promise<{ expired: number; failed: number; purged: number; incomplete: boolean }> {
+): Promise<{ expired: number; failed: number; purged: number; incomplete: boolean; helpersPurged: number }> {
   // Real clock (not `now`, which tests move around): how long THIS run has been working.
   const started = Date.now();
   const budgetMs = opts.budgetMs ?? EXPIRE_BUDGET_MS;
@@ -586,5 +594,54 @@ export async function expireOffers(
     }
   }
   const purged = (await DeedOffer.deleteMany({ purgeAt: trusted({ $lte: now }) })).deletedCount ?? 0;
-  return { expired, failed, purged, incomplete };
+  // H5 privacy: switched-off helpers, with whatever is left of this run's time budget (same pattern as above).
+  const helpers = await purgeOffHelpers(now, started + budgetMs);
+  return { expired, failed: failed + helpers.failed, purged, incomplete: incomplete || helpers.incomplete, helpersPurged: helpers.purged };
+}
+
+/**
+ * THE filter for "this helper may be deleted now" (exported for the unit test): switched off (by the parent, or they
+ * stopped) at least FAMILY_HELPER_PURGE_DAYS ago. Switching a helper back on clears `offAt`, so it never matches then.
+ */
+export function offHelperPurgeFilter(now: Date) {
+  return { status: "off" as const, offAt: trusted({ $lte: new Date(now.getTime() - FAMILY_HELPER_PURGE_DAYS * DAY_MS) }) };
+}
+
+/**
+ * H5 privacy (Privacy Policy "Good-deed helpers and requests"): a helper who was switched off FAMILY_HELPER_PURGE_DAYS
+ * ago is DELETED (their name, email and allowed children), with their old invite links. Nothing needs the row: the link
+ * is dead, the parent sees "switched off" (and can invite them again any time, as a new helper), and the helper's own
+ * offers were all closed at the switch-off (so they are purged by their own date; the parent's export then shows them
+ * without a helper name).
+ *
+ * Bounded like the offer loop: at most FAMILY_HELPER_PURGE_PER_RUN rows, oldest first, one transaction each, and it
+ * stops at `deadline` (real clock) → `incomplete`, the rest tomorrow. Each delete is compare-and-set on what was read
+ * (still "off" with the SAME offAt: a parent switching them back on at that moment wins) + an audit row in the same
+ * transaction. A helper who somehow still has an OPEN offer is skipped (never delete who an open offer is from).
+ */
+async function purgeOffHelpers(now: Date, deadline: number): Promise<{ purged: number; failed: number; incomplete: boolean }> {
+  const rows = await FamilyHelper.find(offHelperPurgeFilter(now)).sort({ offAt: 1 }).limit(FAMILY_HELPER_PURGE_PER_RUN).select("offAt").lean<{ _id: unknown; offAt: Date }[]>();
+  let purged = 0;
+  let failed = 0;
+  for (const r of rows) {
+    if (Date.now() >= deadline) return { purged, failed, incomplete: true };
+    const id = String(r._id);
+    try {
+      const gone = await withTransaction(async (session) => {
+        if (await DeedOffer.exists({ helperId: id, status: trusted({ $in: [...OPEN_OFFER_STATUSES] }) }).session(session)) return false;
+        const d = await FamilyHelper.deleteOne({ _id: id, status: "off", offAt: r.offAt }, { session });
+        if (d.deletedCount !== 1) return false; // switched back on (or already deleted) since we looked
+        // Their invite links (all used up at the switch-off) may still hold the address: they go too.
+        await ActionToken.deleteMany({ helperId: id, purpose: "invite_helper" }, { session });
+        // Audit: the id and the rule only (the name and the address are exactly what is being deleted).
+        await AuditLog.create([{ action: "helper.purge", targetType: "family_helper", targetId: id, details: { days: FAMILY_HELPER_PURGE_DAYS } }], { session });
+        return true;
+      });
+      if (gone) purged += 1;
+    } catch (e) {
+      failed += 1;
+      console.error("[deed-offers] helper purge failed (retried tomorrow):", e instanceof Error ? e.name : "unknown");
+    }
+  }
+  return { purged, failed, incomplete: false };
 }

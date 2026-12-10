@@ -519,6 +519,7 @@
     "deed_offer_cancel": "Good-deed offer cancelled (helper switched off)",
     "helper_on": "Helper switched back on",
     "helper_kids": "Helper's children changed",
+    "helper_purge": "Switched-off helper deleted (privacy clean-up)",
     "kid_add": "Child added",
     "kid_update": "Child edited",
     "kid_delete": "Child deleted",

@@ -17,6 +17,7 @@ import { buildPaymentMetadata, checkoutReturnStatus, creditReturnState, CHECKOUT
 import { closePayLaterForDeed } from "@repo/payments/pay-later-links";
 import { getSeasonState, giftWindow } from "@repo/stores/season";
 import { localized } from "./catalog.ts";
+import { otherTextShown } from "./other-text.ts";
 import { hashDeedToken, isDeedToken } from "./qr.ts";
 import { isThankNote, type ThankNote } from "@repo/lib/thank-notes";
 import { suggestedPreset } from "@repo/lib/deed-offers";
@@ -51,6 +52,7 @@ type DeedLite = {
   deedTypeId?: unknown;
   customDescription?: string | null;
   customReview?: string | null;
+  customParentOk?: boolean | null;
   status: string;
   outcome?: string | null;
   qrUsedAt?: Date | null;
@@ -58,21 +60,8 @@ type DeedLite = {
   suggestedTipCents?: number | null;
 };
 
-/**
- * THE rule for "may the public /d/ page show this deed's 'Other' text?" (single source; unit-tested).
- *
- * Owner decision 2026-12-09 ("parents approve good deeds, admin won't be able to keep up"): the PARENT's approval
- * counts. A parent typed the text themselves, or said Yes to a helper's / requester's offer that carried it, so the
- * text is shown straight away. The admin /moderation queue is an OPTIONAL spot-check, never a gate:
- *   - "pending"  = shown, not spot-checked yet;
- *   - "approved" = an admin checked it and it's fine (still shown);
- *   - "rejected" = an admin HID it: never shown again (the page says "A good deed").
- * Anything else (a missing or unknown value on hand-made/old data) is NOT shown: fail closed, so a typo in a
- * migration can never publish text nobody approved.
- */
-export function otherTextShown(review: string | null | undefined): boolean {
-  return review === "pending" || review === "approved";
-}
+// THE "Other" text rule lives in other-text.ts (tiny, so the admin app can use it without the payment code).
+export { otherTextShown } from "./other-text.ts";
 
 /** Visitor-level limit on QR lookups/actions (tokens are unguessable; this just blunts scripts). */
 export async function publicLimit(headers: Headers, scope: string, limit: number): Promise<boolean> {
@@ -83,7 +72,7 @@ async function findDeed(token: unknown): Promise<DeedLite | null> {
   if (!isDeedToken(token)) return null;
   await connectDb();
   return Deed.findOne({ qrTokenHash: hashDeedToken(token) })
-    .select("kidId familyId deedTypeId customDescription customReview status outcome qrUsedAt expiresAt suggestedTipCents")
+    .select("kidId familyId deedTypeId customDescription customReview customParentOk status outcome qrUsedAt expiresAt suggestedTipCents")
     .lean<DeedLite>();
 }
 
@@ -106,7 +95,7 @@ async function view(token: unknown, locale: string): Promise<View> {
   ]);
   // Only registered kids (consent verified) ever appear publicly.
   if (!kid || kid.registration?.status !== "registered") return { view: { state: "invalid" }, deed: d };
-  const deed = type ? localized(type.title ?? undefined, locale) : otherTextShown(d.customReview) ? (d.customDescription ?? undefined) : undefined;
+  const deed = type ? localized(type.title ?? undefined, locale) : otherTextShown(d.customReview, d.customParentOk) ? (d.customDescription ?? undefined) : undefined;
   return {
     view: {
       state: "open",

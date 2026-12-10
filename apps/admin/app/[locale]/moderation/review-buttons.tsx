@@ -5,7 +5,12 @@ import { Button } from "@repo/ui/button";
 import { useHydrated } from "@repo/ui/use-hydrated";
 import { reviewAction, type ReviewState } from "./actions";
 
-export function ReviewButtons({ id, kind = "deed" }: { id: string; kind?: "deed" | "alias" }) {
+/**
+ * hideOnly: a deed text already marked "Looks fine" (still public): only Hide is offered, so it can still come down.
+ * gate: an older deed text saved before the parent-approval rule, NOT shown yet: the button says "Approve" because
+ * here it really does publish the text.
+ */
+export function ReviewButtons({ id, kind = "deed", hideOnly = false, gate = false }: { id: string; kind?: "deed" | "alias"; hideOnly?: boolean; gate?: boolean }) {
   const t = useTranslations("Moderation");
   const [state, action, pending] = useActionState(reviewAction, { status: "idle" } as ReviewState);
   const hydrated = useHydrated();
@@ -24,7 +29,7 @@ export function ReviewButtons({ id, kind = "deed" }: { id: string; kind?: "deed"
       {/* Deed texts are already public (the parent approved them, owner 2026-12-09), so "approved" there only means
           "checked, fine": the button says so. Nicknames still need an admin's Approve before they show. Same action,
           same stored value: only the words differ. */}
-      {button("approved", t(kind === "deed" ? "looksFine" : "approve"), "primary")}
+      {!hideOnly && button("approved", t(kind === "deed" && !gate ? "looksFine" : "approve"), "primary")}
       {button("rejected", t("hide"), "secondary")}
       {state.status === "error" && <span role="alert" className="text-sm text-danger">{t(state.error === "failed" ? "errors.failed" : "errors.notFound")}</span>}
     </div>

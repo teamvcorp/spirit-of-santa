@@ -9,7 +9,8 @@
  *    still fund items until it closes.
  *  - A catalog deed must be ACTIVE. "Other" text starts customReview "pending" and IS shown publicly at once: the
  *    parent's approval counts (owner 2026-12-09). An admin may spot-check it later and hide it (public.ts
- *    `otherTextShown`, moderation.ts); admins are never a gate.
+ *    `otherTextShown`, moderation.ts); admins are never a gate. New texts carry customParentOk: true; older "pending"
+ *    rows (saved when the form promised admin review first) lack it and stay hidden until an admin approves them.
  *  - QR: single use; valid DEED_QR_DAYS but never past the season's close (qr.ts: token scheme).
  *  - MAX_DEEDS_PER_KID_PER_DAY counts the kid's actual deeds since midnight Chicago time, under a
  *    per-kid lock (concurrent submits take turns; a failed attempt uses nothing up).
@@ -59,7 +60,7 @@ export function deedFieldsFromOffer(offer: OfferForDeed): Record<string, unknown
   const base = { offerId: String(offer._id), ...(tip ? { suggestedTipCents: tip } : {}) };
   if (offer.deedTypeId) return { ...base, deedTypeId: String(offer.deedTypeId) };
   const text = offer.customText?.trim();
-  return text ? { ...base, customDescription: text, customReview: "pending" } : null;
+  return text ? { ...base, customDescription: text, customReview: "pending", customParentOk: true } : null;
 }
 
 /** Thrown inside the transaction when the offer could not be linked: aborts the deed too. */
@@ -104,7 +105,7 @@ export async function recordDeed(parent: Parent, rawKidId: string, input: Record
     if (!id || !(await DeedType.exists({ _id: id, active: true }))) return { ok: false, error: "deedUnavailable" };
     fields = { deedTypeId: id };
   } else {
-    fields = { customDescription: input.other, customReview: "pending" };
+    fields = { customDescription: input.other, customReview: "pending", customParentOk: true };
   }
   const todayStart = startOfDayInZone(isoDay(calendarDateIn(now)));
   // Never valid past the season's close (midnight starting the close day, Chicago time).

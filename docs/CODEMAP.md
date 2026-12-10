@@ -1853,7 +1853,7 @@ approves every one before a child sees it; the place (`where`) and a requester's
 - **Parent approval counts (owner 2026-12-09, "parents approve good deeds, admin won't be able to keep up"):** parents
   approve everything that decides whether a deed happens; admins are never a gate. "Other" deed text (a parent's own,
   or copied from a helper's/requester's offer the parent said Yes to) is SHOWN on `/d/` at once. THE rule:
-  `otherTextShown(review)` (@repo/deeds/public, pure, unit test `packages/deeds/test/public.test.ts`): "pending"
+  `otherTextShown(review, parentOk)` (@repo/deeds/public, pure, unit test `packages/deeds/test/public.test.ts`): "pending"
   (shown, not spot-checked) | "approved" (admin: "Looks fine") → shown; "rejected" (admin: "Hide") or a missing/unknown
   value → "A good deed" (fail closed). Stored values, CAS + audit `deed.text_review`, `listPendingTexts` filter (still
   usable QR) and dashboard count unchanged. Admin `/moderation`: deed rows say "Looks fine" / "Hide" (`Moderation.looksFine`,
@@ -1864,6 +1864,18 @@ approves every one before a child sees it; the place (`where`) and a requester's
   28/28 (dev servers; season opened in dev DB only for the tip steps, restored; `open()` now waits for streamed
   content), browser-admin-moderation 15/15, browser-family-deeds 19/19, browser-deed-board 34/34,
   browser-deed-requests 39/39; turbo 47/47 (296 unit).
+  **Review fixes:** (1) transition: new "Other" texts carry `Deed.customParentOk: true` (both paths in deeds.ts:
+  parent's own + `deedFieldsFromOffer`); `otherTextShown(review, parentOk)` now lives in `packages/deeds/src/other-text.ts`
+  (re-exported from public.ts; tiny so the admin app doesn't load payment code): "approved" → shown; "pending" → shown
+  ONLY with customParentOk; else hidden. Older "pending" rows (typed when the form promised "our team approves it")
+  keep that promise: hidden until an admin Approves; /moderation marks them "Not shown yet" (`Moderation.notShownYet`,
+  button says Approve). No migration/deploy step: QRs last DEED_QR_DAYS. (2) "Looks fine" is no longer final: Hide CAS
+  allows "pending" OR "approved" (`deedTextReviewableFrom`, unit test `moderation.test.ts`; Approve still only from
+  "pending", hidden stays hidden), audit details gain `from`; new "Checked, still shown" list (`listCheckedTexts`,
+  approved + live QR, Hide only, `checked-list`); lists say when they hit `MODERATION_LIST_LIMIT` (100,
+  `Moderation.moreWaiting`). E2E: browser-qr-page 29/29 (+older text hidden), browser-admin-moderation 23/23 (+Hide
+  after Looks fine with audit from=approved, older text marked + Approve shows it), family-deeds 19/19 and deed-board
+  34/34 (now also assert customParentOk), deed-offers 44/44.
 
 ## Open items / TODO
 

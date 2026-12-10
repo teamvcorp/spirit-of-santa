@@ -124,6 +124,8 @@ the existing "Send a tip", which needs no request.
 - **"Other" text (owner 2026-12-09, "parents approve good deeds, admin won't be able to keep up"):** the parent's Yes
   is the approval. A deed recorded from an offer with "Other" text shows that text on `/d/` at once (customReview
   "pending" = shown, not spot-checked); the admin `/moderation` queue is an optional spot-check whose Hide removes it.
+  Transition (review fix): only texts saved from this change on (`customParentOk: true`) show while "pending"; older
+  ones keep the old "our team approves it" promise until an admin approves them. Hide also works after "Looks fine".
   The parent's Yes/No row says the words will be on the thank-you page (`DeedOffers.parent.otherShown`).
 - A helper sees the done deed on their page. A public requester gets an email linking to the deed's `/d/<token>` page,
   where they thank or tip with the suggested tip pre-selected. Tipping uses the same Stripe flow and webhook.

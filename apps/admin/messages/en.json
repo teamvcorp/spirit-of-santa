@@ -578,14 +578,19 @@
     "approve": "Approve",
     "hide": "Hide",
     "looksFine": "Looks fine",
-    "deedTextsIntro": "\"Something else\" deed texts. A parent approved each one, so they are ALREADY SHOWN on the public thank-you page. Checking them is optional: nothing waits for you. \"Looks fine\" takes a text off this list. \"Hide\" removes it from the public page at once (it shows \"a good deed\" instead) and it is never shown again. Hide anything with names, addresses or other personal details. Only texts whose QR code can still be used are listed.",
+    "deedTextsIntro": "\"Something else\" deed texts. A parent approved each one, so they are ALREADY SHOWN on the public thank-you page. Checking them is optional: nothing waits for you. \"Looks fine\" moves a text to \"Checked, still shown\" below, where you can still hide it. \"Hide\" removes it from the public page at once (it shows \"a good deed\" instead) and it is never shown again. Hide anything with names, addresses or other personal details. Only texts whose QR code can still be used are listed.",
     "errors": {
       "notFound": "Already reviewed. Reload the page.",
       "failed": "Couldn't save. Please try again."
     },
     "deedTexts": "Deed texts",
     "aliases": "Family nicknames",
-    "aliasesIntro": "Shown on public QR pages as \"From the … family\". Hide real surnames, places or anything unkind."
+    "aliasesIntro": "Shown on public QR pages as \"From the … family\". Hide real surnames, places or anything unkind.",
+    "notShownYet": "Not shown yet: saved before a parent's approval counted, when the family was told our team would check it first. \"Approve\" shows it; \"Hide\" keeps it off.",
+    "checkedTexts": "Checked, still shown",
+    "checkedTextsIntro": "Texts marked \"Looks fine\" whose QR code can still be used. \"Hide\" still removes one from the public page at once.",
+    "checkedEmpty": "No checked texts on a live page.",
+    "moreWaiting": "Only the first {count} are listed. Deal with some of them to see the rest."
   },
   "Settings": {
     "title": "Settings",

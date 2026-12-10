@@ -78,6 +78,14 @@ const deedSchema = new Schema(
      * PUBLIC QR page says "a good deed" instead, for good. THE rule: `otherTextShown` (@repo/deeds/public).
      */
     customReview: { type: String, enum: ["pending", "approved", "rejected"] },
+    /**
+     * true = this "Other" text was saved under the parent-approval rule (2026-12-09 on: the form told the parent it is
+     * shown to the person their child helped), so "pending" shows at once. ABSENT on older rows: those were typed when
+     * the form promised "people see this text once our team approves it", so they keep that promise and stay hidden
+     * until an admin approves them (otherTextShown). No migration or deploy step needed: QR codes last DEED_QR_DAYS,
+     * so the old rows stop mattering on their own.
+     */
+    customParentOk: { type: Boolean },
     locale: { type: String, enum: LOCALES, default: "en" },
 
     status: {

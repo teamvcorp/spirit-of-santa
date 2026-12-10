@@ -102,7 +102,8 @@ test("H4 deed fields from an offer: catalog type or 'Other' text (shown, admin s
   assert.deepEqual(deedFieldsFromOffer({ _id: OFFER, deedTypeId: TYPE, suggestedTipCents: 500 }), { offerId: OFFER, suggestedTipCents: 500, deedTypeId: TYPE });
   // "Other" text was typed by a helper or a stranger and the parent said Yes to it: "pending" like a parent's own
   // "Other" text = shown publicly at once (otherTextShown), still listed for the optional admin spot-check.
-  assert.deepEqual(deedFieldsFromOffer({ _id: OFFER, customText: "  Rake leaves  " }), { offerId: OFFER, customDescription: "Rake leaves", customReview: "pending" });
+  // customParentOk marks it as saved under that rule (older rows without it keep the old "admin first" promise).
+  assert.deepEqual(deedFieldsFromOffer({ _id: OFFER, customText: "  Rake leaves  " }), { offerId: OFFER, customDescription: "Rake leaves", customReview: "pending", customParentOk: true });
   assert.equal(deedFieldsFromOffer({ _id: OFFER, suggestedTipCents: 123, deedTypeId: TYPE })?.suggestedTipCents, undefined, "not a preset any more → no suggestion");
   assert.equal(deedFieldsFromOffer({ _id: OFFER, customText: "   " }), null, "an offer that describes nothing is refused");
   const withExtras = { _id: OFFER, deedTypeId: TYPE, where: "SECRET PLACE", requester: { name: "Pat", email: "p@example.com" } } as Parameters<typeof deedFieldsFromOffer>[0];

@@ -47,9 +47,11 @@ async function deed(kidId: unknown, extra: Record<string, unknown>) {
   return { id: _id, token };
 }
 const dType = await deed(maya._id, { deedTypeId: type._id });
-const dPendingText = await deed(maya._id, { customDescription: `Helped Mrs ${tag} on Elm Street`, customReview: "pending" });
+const dPendingText = await deed(maya._id, { customDescription: `Helped Mrs ${tag} on Elm Street`, customReview: "pending", customParentOk: true });
 const dApproved = await deed(maya._id, { customDescription: "Helped at the library", customReview: "approved" });
-const dHide = await deed(maya._id, { customDescription: `Walked ${tag} dog`, customReview: "pending" });
+const dHide = await deed(maya._id, { customDescription: `Walked ${tag} dog`, customReview: "pending", customParentOk: true });
+// Saved before the parent-approval rule (no customParentOk): keeps the old "our team approves first" promise.
+const dLegacy = await deed(maya._id, { customDescription: `Before ${tag} rule`, customReview: "pending" });
 const dRejected = await deed(maya._id, { customDescription: `Hidden ${tag} text`, customReview: "rejected" });
 const dNoReview = await deed(maya._id, { customDescription: `Unreviewed ${tag} text` }); // hand-made data: fails closed
 const dExpired = await deed(maya._id, { deedTypeId: type._id, expiresAt: days(-1) });
@@ -96,6 +98,7 @@ try {
   check("spot-checked ('approved') 'Other' text is shown", (await open(dApproved.token)).includes("Helped at the library"));
   check("hidden ('rejected') 'Other' text is NOT shown ('A good deed' instead)", (await open(dRejected.token)).includes("A good deed") && !(await page.content()).includes(`Hidden ${tag}`));
   check("no review value at all (hand-made data) fails closed ('A good deed')", (await open(dNoReview.token)).includes("A good deed") && !(await page.content()).includes(`Unreviewed ${tag}`));
+  check("older 'pending' text saved before the parent rule (no customParentOk) is NOT shown ('A good deed')", (await open(dLegacy.token)).includes("A good deed") && !(await page.content()).includes(`Before ${tag} rule`));
   check("a text the admin will hide is shown until then", (await open(dHide.token)).includes(`Walked ${tag} dog`));
 
   // 3. Bad codes.

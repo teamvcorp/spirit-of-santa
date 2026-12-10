@@ -8,6 +8,9 @@
  *  3. Nickname "Hide" → never public on the QR page; another nickname "Approve" → shown; both audited.
  *  4. Reviewing the same item again (stale page / double click) changes nothing.
  *  5. A not-yet-checked deed text IS on the public page; "Looks fine" keeps it; "Hide" removes it at once.
+ *  6. Review fixes: a text marked "Looks fine" is listed under "Checked, still shown" and can STILL be hidden; an older
+ *     "pending" text saved before the parent-approval rule (no customParentOk) is NOT public, is marked "not shown yet"
+ *     in the queue, and "Approve" shows it.
  *
  *   family :3000 + admin :3002 dev servers, then:
  *   node --conditions=react-server --env-file=apps/admin/.env.local --env-file=apps/family/.env.local \
@@ -38,11 +41,15 @@ async function mkFamily(n: string, alias: string) {
   const kid = await Kid.create({ familyId: fam._id, firstName: `Kidfirst${n}${tag}`, birthYear: 2017, displayName: "K.", registration: { status: "registered", registeredAt: new Date(), method: "card" } });
   const _id = new mongoose.Types.ObjectId();
   const token = deedToken(String(_id));
-  await Deed.collection.insertOne({ _id, kidId: kid._id, familyId: fam._id, seasonYear: year, locale: "en", status: "pending", qrTokenHash: hashDeedToken(token), expiresAt: new Date(Date.now() + 7 * 86_400_000), customDescription: `Shoveled snow ${n}${tag}`, customReview: "pending", createdAt: new Date(), updatedAt: new Date() });
+  await Deed.collection.insertOne({ _id, kidId: kid._id, familyId: fam._id, seasonYear: year, locale: "en", status: "pending", qrTokenHash: hashDeedToken(token), expiresAt: new Date(Date.now() + 7 * 86_400_000), customDescription: `Shoveled snow ${n}${tag}`, customReview: "pending", customParentOk: true, createdAt: new Date(), updatedAt: new Date() });
   return { user, fam, kid, deedId: _id, token };
 }
 const A = await mkFamily("a", XSS); // will be HIDDEN
 const B = await mkFamily("b", `Snowmen${tag}`); // will be APPROVED
+// An older "Other" text, saved before the parent-approval rule (no customParentOk): keeps the old "team approves first" promise.
+const legacyId = new mongoose.Types.ObjectId();
+const legacyToken = deedToken(String(legacyId));
+await Deed.collection.insertOne({ _id: legacyId, kidId: B.kid._id, familyId: B.fam._id, seasonYear: year, locale: "en", status: "pending", qrTokenHash: hashDeedToken(legacyToken), expiresAt: new Date(Date.now() + 7 * 86_400_000), customDescription: `Old promise ${tag}`, customReview: "pending", createdAt: new Date(), updatedAt: new Date() });
 const admin = await createMfaAdmin(`e2e-mod-admin-${tag}@spiritofsanta.test`);
 
 const browser = await chromium.launch({ channel: "msedge", headless: true });
@@ -129,6 +136,30 @@ try {
   const hiddenNow = await publicDeed(A.token);
   check("'Hide' removes the deed text from the public page at once ('A good deed')", (await Deed.findById(A.deedId).lean())?.customReview === "rejected" && !hiddenNow.includes("Shoveled snow") && hiddenNow.includes("A good deed"));
   check("both deed-text decisions are audited", (await AuditLog.countDocuments({ actorUserId: new mongoose.Types.ObjectId(admin.id), action: "deed.text_review" })) === 2);
+
+  // 6a. "Looks fine" is not final: B's text is under "Checked, still shown" and Hide still takes it down.
+  await page.goto(`${adminBase}/moderation`);
+  await hydrated(page);
+  const checkedList = page.locator('[data-testid="checked-list"]');
+  check("'Looks fine' text is listed under 'Checked, still shown' (not in the to-check list)", (await checkedList.innerText()).includes(`Shoveled snow b${tag}`) && !(await page.locator('[data-testid="moderation-list"]').innerText()).includes(`Shoveled snow b${tag}`));
+  check("checked texts offer Hide only", (await checkedList.locator("li", { hasText: `Shoveled snow b${tag}` }).locator("button").count()) === 1);
+  await checkedList.locator("li", { hasText: `Shoveled snow b${tag}` }).locator("button", { hasText: "Hide" }).click();
+  await waitFor(async () => (await Deed.findById(B.deedId).lean())?.customReview === "rejected");
+  const bHidden = await publicDeed(B.token);
+  check("Hide after 'Looks fine' removes the text from the public page", (await Deed.findById(B.deedId).lean())?.customReview === "rejected" && !bHidden.includes("Shoveled snow") && bHidden.includes("A good deed"));
+  check("…audited with where it came from (approved → rejected)", (await AuditLog.countDocuments({ actorUserId: new mongoose.Types.ObjectId(admin.id), action: "deed.text_review", targetId: B.deedId, "details.decision": "rejected", "details.from": "approved" })) === 1);
+
+  // 6b. Older text (no customParentOk): not public until an admin approves it, and the queue says so.
+  const legacyBefore = await publicDeed(legacyToken);
+  check("older 'pending' text saved before the parent rule is NOT public ('A good deed')", !legacyBefore.includes(`Old promise ${tag}`) && legacyBefore.includes("A good deed"));
+  await page.goto(`${adminBase}/moderation`);
+  await hydrated(page);
+  const legacyRow = page.locator('[data-testid="moderation-list"] li', { hasText: `Old promise ${tag}` });
+  check("queue marks the older text 'Not shown yet' with an Approve button", (await legacyRow.locator('[data-testid="not-shown-yet"]').count()) === 1 && (await legacyRow.locator("button", { hasText: "Approve" }).count()) === 1);
+  await legacyRow.locator("button", { hasText: "Approve" }).click();
+  await waitFor(async () => (await Deed.findById(legacyId).lean())?.customReview === "approved");
+  check("Approve shows the older text on the public page", (await publicDeed(legacyToken)).includes(`Old promise ${tag}`));
+  check("all four deed-text decisions are audited", (await AuditLog.countDocuments({ actorUserId: new mongoose.Types.ObjectId(admin.id), action: "deed.text_review" })) === 4);
 
   check("no browser errors", errors.length === 0, errors.slice(0, 3).join(" | "));
 } catch (err) {

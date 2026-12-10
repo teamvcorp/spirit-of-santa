@@ -241,7 +241,7 @@ try {
   await esPage.locator('main:visible [data-testid="helpers-data"]').waitFor({ timeout: 60_000 });
   const esText = await esPage.locator('main:visible [data-testid="helpers-data"]').innerText();
   check("data page ES: Spanish labels", esText.includes("Ayudantes de buenas acciones (6)") && esText.includes("desactivado") && esText.includes("esperando tu respuesta") && esText.includes("nunca confirmó su correo"), esText.slice(0, 120));
-  check("data page ES: 'requests' email kind in Spanish", (await esPage.locator("main:visible").innerText()).includes("Ofertas de buenas acciones en espera"));
+  check("data page ES: 'requests' email kind in Spanish", (await esPage.locator("main:visible").innerText()).includes("Buenas acciones ofrecidas que esperan tu respuesta"));
   await esCtx.close();
 
   // ── 4. Every close path sets purgeAt (+DEED_OFFER_PURGE_DAYS); TTL indexes; the helper purge job ──────────────

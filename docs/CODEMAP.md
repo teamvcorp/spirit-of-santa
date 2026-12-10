@@ -99,6 +99,7 @@ the command line; stop by PID only. Old servers silently answer tests with stale
 - Next.js 16: `node_modules/next/dist/docs/` (breaking changes vs. training data)
 - Turborepo: `node_modules/turbo/docs/`
 - Our notes: `docs/vendor/*.md`
+- Spanish copy: style rules + open fix list `docs/i18n/es-glossary.md` (follow it for every es.json edit); last full review + owner report with back-translations and legal appendix `docs/i18n/es-review-2026-12-10.md`
 
 ## Phase 1 status vs. SpiritOfSanta.md (reviewed 2026-11-04)
 

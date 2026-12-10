@@ -199,7 +199,7 @@ export async function moveDeedType(adminId: string, rawId: string, direction: "u
  */
 export const STARTER_DEEDS: { en: string; es: string; min: number; max: number }[] = [
   { en: "Raked leaves for a neighbor", es: "Rastrillé las hojas de un vecino", min: 500, max: 1500 },
-  { en: "Shoveled snow for someone", es: "Paleé la nieve para alguien", min: 500, max: 2000 },
+  { en: "Shoveled snow for someone", es: "Le quité la nieve con pala a alguien", min: 500, max: 2000 },
   { en: "Read a story to someone", es: "Le leí un cuento a alguien", min: 200, max: 1000 },
   { en: "Helped carry groceries", es: "Ayudé a cargar las compras", min: 200, max: 1000 },
   { en: "Visited or made a card for an older neighbor", es: "Visité o le hice una tarjeta a un vecino mayor", min: 200, max: 1000 },

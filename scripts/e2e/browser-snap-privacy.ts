@@ -171,7 +171,7 @@ try {
   );
   check("terms EN: new version shown", tEn.includes(TERMS_VERSION) && TERMS_VERSION >= "2026-12-05"); // S7 or later
   const snapTEs = sectionText(tEs, "snap");
-  check("terms ES: section in Spanish", snapTEs.includes("No todos los regalos se pueden hacer con Magia Navideña") && snapTEs.includes("nunca se reembolsa en dinero") && snapTEs.includes("sustituto del mismo valor"));
+  check("terms ES: section in Spanish", snapTEs.includes("No todos los regalos se pueden obtener con Magia Navideña") && snapTEs.includes("nunca se reembolsa en dinero") && snapTEs.includes("sustituto del mismo valor"));
   check("no raw message keys on the legal pages", !/Privacy\.sections|Terms\.sections/.test(snapP + snapPEs + snapT + snapTEs));
 
   // ── 2. Data export (in-process + the page + the JSON download) ───────────────────────────────────────────────

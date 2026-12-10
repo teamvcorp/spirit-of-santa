@@ -10,6 +10,7 @@
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import { ActionToken, trusted, type ActionTokenPurpose } from "@repo/db";
+import { DEED_REQUEST_CONFIRM_HOURS } from "@repo/lib/limits";
 
 /** How long each kind of link works. */
 export const TOKEN_TTL_MS: Record<ActionTokenPurpose, number> = {
@@ -21,6 +22,8 @@ export const TOKEN_TTL_MS: Record<ActionTokenPurpose, number> = {
   store_signup: 14 * 24 * 60 * 60 * 1000,
   store_gift: 7 * 24 * 60 * 60 * 1000,
   invite_helper: 7 * 24 * 60 * 60 * 1000,
+  // Deed helpers H3: the SAME window confirmRequestEmail accepts (one constant), so a link never outlives its request.
+  deed_request_confirm: DEED_REQUEST_CONFIRM_HOURS * 60 * 60 * 1000,
 };
 
 /** Purposes whose row (and its email address) is deleted as soon as the link expires (owner 2026-11-19). */
@@ -42,8 +45,10 @@ type TokenTarget = {
   /** invite_helper only: which family invites, and the FamilyHelper row the link activates. */
   familyId?: Id;
   helperId?: Id;
+  /** deed_request_confirm only: the public request the link confirms. */
+  offerId?: Id;
   /** news_confirm only (see the ActionToken model). */
-  newsSource?: "public" | "donor" | "tip" | "helper";
+  newsSource?: "public" | "donor" | "tip" | "helper" | "requester";
   locale?: "en" | "es";
   newsConsentVersion?: string;
 };
@@ -63,8 +68,9 @@ export async function createActionToken(
   // Fail loudly in code, not in the database: only a helper invite may go without an address, and it must name its helper.
   if (!email && purpose !== "invite_helper") throw new Error(`createActionToken(${purpose}): email required`);
   if (purpose === "invite_helper" && (target.helperId == null || target.familyId == null)) throw new Error("createActionToken(invite_helper): familyId + helperId required");
+  if (purpose === "deed_request_confirm" && target.offerId == null) throw new Error("createActionToken(deed_request_confirm): offerId required");
   const now = new Date();
-  if (opts.cancelOlder !== false) await cancelOtherTokens(purpose, { email, storeId: target.storeId, helperId: target.helperId });
+  if (opts.cancelOlder !== false) await cancelOtherTokens(purpose, { email, storeId: target.storeId, helperId: target.helperId, offerId: target.offerId });
   const raw = randomBytes(32).toString("base64url");
   const doc = await ActionToken.create({
     purpose,
@@ -75,6 +81,7 @@ export async function createActionToken(
     createdByUserId: idString(target.createdByUserId),
     familyId: idString(target.familyId),
     helperId: idString(target.helperId),
+    offerId: idString(target.offerId),
     ...(target.newsSource ? { newsSource: target.newsSource } : {}),
     ...(target.locale ? { locale: target.locale } : {}),
     ...(target.newsConsentVersion ? { newsConsentVersion: target.newsConsentVersion } : {}),
@@ -114,13 +121,20 @@ export async function peekActionToken(raw: unknown, purpose: ActionTokenPurpose)
  * same person (review finding 2026-11-05).
  * Helper invites (H2) are scoped to the HELPER row instead (they may have no email, and one person may help two
  * families): only that helper's older links die.
+ * Good-deed request confirm links (H3) are scoped to the REQUEST: one person may ask for deeds for up to
+ * DEED_REQUESTS_PER_EMAIL_PER_DAY children a day, and each request's link must keep working.
  */
 export async function cancelOtherTokens(
   purpose: ActionTokenPurpose,
-  target: { email?: string; storeId?: Id; helperId?: Id },
+  target: { email?: string; storeId?: Id; helperId?: Id; offerId?: Id },
   keepId?: string,
 ): Promise<void> {
   const keep = keepId ? { _id: trusted({ $ne: keepId }) } : {};
+  if (purpose === "deed_request_confirm") {
+    if (target.offerId == null) return;
+    await ActionToken.updateMany({ offerId: idString(target.offerId), purpose, usedAt: null, ...keep }, { $set: { usedAt: new Date() } });
+    return;
+  }
   if (purpose === "invite_helper") {
     if (target.helperId == null) return;
     await ActionToken.updateMany({ helperId: idString(target.helperId), purpose, usedAt: null, ...keep }, { $set: { usedAt: new Date() } });

@@ -11,6 +11,8 @@
  *    if a read hits its cap, the boundary moves back to the last row read and the rest waits a day.
  *    Snap a Gift S5: the same summary also counts photo gifts the elves couldn't get (rejected / expired, not the
  *    ones the parent declined), by closedAt, so the parent hears about it even without opening the parent area.
+ *    Deed helpers H3: a family line "N good-deed offers are waiting for your answer" when an offer started waiting
+ *    since the last summary (helper post, or a public request whose email was confirmed), if "requests" is on.
  *  - Season REMINDERS ("reminders"): 3 days before the freeze date (lists freeze) and 3 days before
  *    the last pay-up day (only families with an unfinished gift of a registered child: exactly what
  *    /parent/payup shows). Once per season each (notify.cutoffSentYear / payUpSentYear).
@@ -18,7 +20,7 @@
  * Respects each family's settings; skips parents whose account isn't active.
  */
 import "server-only";
-import { Deed, Family, Kid, PhotoGiftRequest, Transaction, trusted, User, WishListItem } from "@repo/db";
+import { Deed, DeedOffer, Family, Kid, PhotoGiftRequest, toObjectId, Transaction, trusted, User, WishListItem } from "@repo/db";
 import { digestLines, sendEmailBatch, type EmailTemplateName, type SendEmailInput } from "@repo/email";
 import { localizePath } from "@repo/i18n/paths";
 import { formatLongDate } from "@repo/lib/format";
@@ -41,7 +43,7 @@ export const REMINDER_DAYS_BEFORE = 3;
 const NEWS_TYPES = ["earn_tip", "earn_donation"] as const;
 const FAMILY_PAGE = 5000;
 
-type Notify = { magic?: boolean; deeds?: boolean; reminders?: boolean; lastDigestAt?: Date; cutoffSentYear?: number; payUpSentYear?: number };
+type Notify = { magic?: boolean; deeds?: boolean; reminders?: boolean; requests?: boolean; lastDigestAt?: Date; cutoffSentYear?: number; payUpSentYear?: number };
 type FamilyRow = { _id: unknown; ownerUserId: unknown; notify?: Notify };
 type Parent = { email: string; locale: Locale };
 
@@ -73,7 +75,7 @@ export type DigestResult = { families: number; sent: number; failed: number };
 export async function sendFamilyDigests(now = new Date()): Promise<DigestResult> {
   const since = new Date(now.getTime() - LOOK_BACK_DAYS * DAY_MS);
   let boundary = new Date(now.getTime() - SETTLE_MS);
-  const [money, deeds, snaps] = await Promise.all([
+  const [money, deeds, snaps, offers] = await Promise.all([
     Transaction.find({ type: trusted({ $in: [...NEWS_TYPES] }), createdAt: trusted({ $gte: since, $lte: boundary }) })
       .select("familyId kidId amountCentipoints createdAt")
       .sort({ createdAt: 1, _id: 1 })
@@ -89,6 +91,20 @@ export async function sendFamilyDigests(now = new Date()): Promise<DigestResult>
       .sort({ closedAt: 1, _id: 1 })
       .limit(READ_CAP)
       .lean<{ familyId: unknown; kidId: unknown; closedAt: Date }[]>(),
+    // Deed helpers H3: good-deed offers that STARTED waiting for the parent in the window (a helper's post, or a public
+    // request whose email was just confirmed). Ids + time only: never who, what or where.
+    DeedOffer.find({
+      status: "pending_parent",
+      expiresAt: trusted({ $gt: now }),
+      // sanitizeFilter walks into $or branches: every operator inside is wrapped in trusted() (reuse-map rule).
+      $or: [
+        { source: "helper", createdAt: trusted({ $gte: since, $lte: boundary }) },
+        { source: "public", emailConfirmedAt: trusted({ $gte: since, $lte: boundary }) },
+      ],
+    })
+      .select("familyId source createdAt emailConfirmedAt")
+      .limit(READ_CAP)
+      .lean<{ familyId: unknown; source: string; createdAt: Date; emailConfirmedAt?: Date }[]>(),
   ]);
   // Hit a cap → only report up to the last row read (oldest first); the rest is tomorrow's news.
   if (money.length === READ_CAP) boundary = new Date(Math.min(boundary.getTime(), new Date(money[money.length - 1]!.createdAt).getTime()));
@@ -103,8 +119,24 @@ export async function sendFamilyDigests(now = new Date()): Promise<DigestResult>
   for (const r of deeds) if (new Date(r.confirmedAt).getTime() <= end) group(deedsBy, String(r.familyId), r);
   const snapsBy = new Map<string, typeof snaps>();
   for (const r of snaps) if (new Date(r.closedAt).getTime() <= end) group(snapsBy, String(r.familyId), r);
-  const fids = [...new Set([...moneyBy.keys(), ...deedsBy.keys(), ...snapsBy.keys()])];
+  // When each offer started waiting for the parent (see the read above). Only offers up to the boundary count (later
+  // ones are the next run's news, like every other line); the offer read needs no cap rule of its own: a family's
+  // line shows the TOTAL waiting, and that read is capped by how many offers a family can get per day anyway.
+  const waitingSince = (r: (typeof offers)[number]) => new Date(r.source === "public" && r.emailConfirmedAt ? r.emailConfirmedAt : r.createdAt).getTime();
+  const newOffersBy = new Map<string, number[]>();
+  for (const r of offers) if (waitingSince(r) <= end) group(newOffersBy, String(r.familyId), waitingSince(r));
+  const fids = [...new Set([...moneyBy.keys(), ...deedsBy.keys(), ...snapsBy.keys(), ...newOffersBy.keys()])];
   if (fids.length === 0) return { families: 0, sent: 0, failed: 0 };
+  // ALL offers waiting for these families right now (the line says how many wait, not only the new ones).
+  const waitingTotals = new Map(
+    (
+      await DeedOffer.aggregate<{ _id: unknown; n: number }>([
+        // aggregate() doesn't cast ids (toObjectId) and isn't run through sanitizeFilter: these operators are our own.
+        { $match: { familyId: { $in: [...newOffersBy.keys()].map(toObjectId) }, status: "pending_parent", expiresAt: { $gt: now } } },
+        { $group: { _id: "$familyId", n: { $sum: 1 } } },
+      ])
+    ).map((r) => [String(r._id), r.n]),
+  );
 
   const families = await Family.find({ _id: trusted({ $in: fids }) }).select("ownerUserId notify").lean<FamilyRow[]>();
   const [parents, kids] = await Promise.all([
@@ -137,12 +169,17 @@ export async function sendFamilyDigests(now = new Date()): Promise<DigestResult>
         return { kid: k.firstName, centipoints: cp || undefined, deeds: n || undefined, snapMissed: sm || undefined };
       })
       .filter((r) => r.centipoints || r.deeds || r.snapMissed);
-    if (rows.length === 0) continue;
+    // Deed helpers H3: "N good-deed offers are waiting for your answer". Rides along in the summary (so the digest's
+    // own unsubscribe link stops it too) and only when the parent keeps "Good-deed offers" emails on. Sent when a NEW
+    // offer started waiting since the last summary (not every day for the same old offer); the count is all waiting.
+    const newWaiting = prefs.requests ? (newOffersBy.get(fid) ?? []).filter((t) => t > after).length : 0;
+    const offersWaiting = newWaiting > 0 ? Math.max(newWaiting, waitingTotals.get(fid) ?? 0) : 0;
+    if (rows.length === 0 && offersWaiting === 0) continue;
     inputs.push({
       to: parent.email,
       locale: parent.locale,
       template: "familyDigest",
-      values: { link: familyLink(parent.locale, "/"), lines: digestLines(parent.locale, rows) },
+      values: { link: familyLink(parent.locale, "/"), lines: digestLines(parent.locale, rows, { offersWaiting }) },
       optOutLinks: optOutLinksFor(fid, "digest", parent.locale),
     });
     emailed.push(fid);

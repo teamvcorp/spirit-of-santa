@@ -83,3 +83,23 @@ test("deed helpers H2: the invite escapes the parent-typed helper name and expla
   const wait = renderEmail("deedOfferWaiting", { link: "https://www.spiritofsanta.com/parent" }, "en", links);
   assert.ok(wait.text.includes("Stop emails like this") && !wait.text.includes("you can ignore this email"));
 });
+
+test("deed helpers H3: requester emails carry only our link (no typed text), both languages; digest offers line", () => {
+  const link = "https://www.spiritofsanta.com/ask/confirm?token=abc";
+  for (const locale of ["en", "es"] as const) {
+    const c = renderEmail("deedRequestConfirm", { link }, locale);
+    assert.ok(c.text.includes(link) && c.text.includes("48"), "confirm link + its 48 h lifetime");
+    // Unknown extra values must never be printed (the template has no slot for any typed text).
+    const sneaky = renderEmail("deedRequestConfirm", { link, name: "BUY CHEAP PILLS" } as never, locale);
+    assert.ok(!sneaky.text.includes("BUY CHEAP") && !sneaky.html.includes("BUY CHEAP"));
+    const yes = renderEmail("deedRequestYes", { link: "https://www.spiritofsanta.com/" }, locale);
+    const no = renderEmail("deedRequestNo", { link: "https://www.spiritofsanta.com/" }, locale);
+    assert.ok(!yes.text.includes("you can ignore this email") && !no.text.includes("you can ignore this email"));
+  }
+  assert.ok(renderEmail("deedRequestYes", { link: "https://www.spiritofsanta.com/" }, "en").text.includes("A parent will contact you"));
+  assert.ok(renderEmail("deedRequestNo", { link: "https://www.spiritofsanta.com/" }, "en").text.includes("can't do it this time"));
+  assert.ok(renderEmail("deedRequestYes", { link: "https://www.spiritofsanta.com/" }, "es").text.includes("se pondrán en contacto contigo"));
+  assert.equal(digestLines("en", [{ kid: "Mia", deeds: 1 }], { offersWaiting: 2 }), "Mia: 1 good deed thanked\n\n2 good-deed offers are waiting for your answer in the parent area.");
+  assert.equal(digestLines("es", [], { offersWaiting: 1 }), "1 oferta de buena acción espera tu respuesta en el área de padres.");
+  assert.equal(digestLines("en", [{ kid: "Mia", deeds: 1 }]), "Mia: 1 good deed thanked", "no offers line without offers");
+});

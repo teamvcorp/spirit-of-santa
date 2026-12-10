@@ -19,3 +19,10 @@ export const NEWS_MAX_SYNC_ATTEMPTS = 10;
  * because the wording differs from the public form's NEWS_CONSENT_VERSION (never reuse a version: see above).
  */
 export const HELPER_NEWS_CONSENT_VERSION = "2026-12-09-helper";
+
+/**
+ * Deed helpers H3: the PRE-TICKED box on the public "Ask for a good deed" form (family messages "DeedRequest.news",
+ * same owner wording as the helper box, but a different page and context, so its own version). Stored on the request
+ * when ticked and used when the requester clicks the confirm link (that click proves the address = double opt-in).
+ */
+export const REQUESTER_NEWS_CONSENT_VERSION = "2026-12-09-requester";

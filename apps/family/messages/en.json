@@ -1080,6 +1080,56 @@
       "helpersLink": "Helpers"
     }
   },
+  "DeedRequest": {
+    "title": "Ask for a good deed",
+    "intro": "Would you like {name} to do a good deed for you or for someone you know, for example raking leaves or carrying groceries? Ask here. A parent decides.",
+    "safety": "Suggest a public place. A parent decides and will contact you. Kids are never contacted directly.",
+    "name": "Your name",
+    "email": "Your email",
+    "news": "We'll also send you Spirit of Santa news. Unsubscribe any time with one click.",
+    "newsNote": "Untick this if you don't want our news. Asking works the same either way.",
+    "phone": "Your phone (optional)",
+    "phoneHint": "A US number, so the parent can call or text you if they prefer.",
+    "whichDeed": "Which good deed?",
+    "other": "Something else",
+    "otherLabel": "Describe the good deed",
+    "day": "Day",
+    "part": "Time of day",
+    "parts": {
+      "morning": "Morning",
+      "afternoon": "Afternoon",
+      "evening": "Evening",
+      "any": "Any time"
+    },
+    "where": "A public place",
+    "whereHint": "A short public place, for example \"Elm Park playground\". Only the parent sees this.",
+    "tip": "Suggested tip (optional)",
+    "noTip": "No tip",
+    "tipNote": "Tips are never required.",
+    "agree": "The parent will see my name and contact details.",
+    "adult": "I'm 18 or older.",
+    "submit": "Ask the family",
+    "sent": "Thank you! Check your email for a link to confirm your request. The parent only sees it after you confirm, and the link works for 48 hours.",
+    "closed": "Good deeds can't be asked for right now (the season is closed).",
+    "errors": {
+      "rateLimited": "Too many tries. Please wait a few minutes and try again.",
+      "invalid": "Please check the form: your name and email, a deed, a day, a short public place, and both ticks.",
+      "notFound": "This link can't take requests any more. Ask the family for their current link.",
+      "seasonClosed": "Good deeds can't be asked for right now (the season is closed).",
+      "deedUnavailable": "That good deed is no longer offered. Pick another.",
+      "past": "Pick today or a later day.",
+      "tooFar": "Pick a day within the next {days} days.",
+      "afterClose": "Pick a day before the season ends."
+    },
+    "confirm": {
+      "title": "Confirm your good-deed request",
+      "intro": "Press the button to send your request to the child's parent. A parent decides, and if they say yes, they will contact you. Children are never contacted directly.",
+      "submit": "Yes, confirm",
+      "done": "Confirmed! Your request is now with the parent. We'll email you their answer.",
+      "invalidLink": "This link has already been used or has expired. Requests that aren't confirmed within 48 hours are dropped; you can ask again from the child's page.",
+      "rateLimited": "Too many tries. Please wait a few minutes and try again."
+    }
+  },
   "Helpers": {
     "parent": {
       "title": "Good-deed helpers",

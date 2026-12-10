@@ -103,11 +103,12 @@ async function Dashboard() {
       <Tiles
         title={t("newsTitle")}
         tiles={[
-          { label: t("news.total"), value: s.news.parent + s.news.public + s.news.donor + s.news.helper },
+          { label: t("news.total"), value: s.news.parent + s.news.public + s.news.donor + s.news.helper + s.news.requester },
           { label: t("news.parent"), value: s.news.parent },
           { label: t("news.public"), value: s.news.public },
           { label: t("news.donor"), value: s.news.donor },
           { label: t("news.helper"), value: s.news.helper },
+          { label: t("news.requester"), value: s.news.requester },
           { label: t("news.waiting"), value: s.news.waiting },
           { label: t("news.stuck"), value: s.news.stuck },
         ]}

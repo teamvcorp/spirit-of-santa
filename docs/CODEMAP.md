@@ -1673,7 +1673,7 @@ approves every one before a child sees it; the place (`where`) and a requester's
     kid-board projection), db models (+2). E2E `scripts/e2e/deed-offers.ts` (service level, *_dev only, opens the
     season only if needed and restores it): 44/44. turbo lint/check-types/test 47/47.
   - Left for later slices: erase/export of offers + helpers (H5; erasing a kid today leaves its offers until they expire
-    and purge), `Kid.publicAsks` check in createPublicRequest (H4), honeypot + per-visitor limit (H3 form). (H2 switch-off
+    and purge), `Kid.publicAsks` check in createPublicRequest (H4), honeypot + per-visitor limit (done in H3). (H2 switch-off
     now cancels that helper's open offers: done in H2.)
 - **H2 helpers (DONE, branch deed-helpers):**
   - Service `@repo/deeds/helpers` (ONE place for helper rules): parent side `listHelpers`, `inviteHelper(parent, raw,
@@ -1718,9 +1718,42 @@ approves every one before a child sees it; the place (`where`) and a requester's
     link / switch on, error "rateLimited") and `HELPER_INVITE_EMAILS_PER_ADDRESS_PER_DAY` 3 (across families; over =
     not sent, parent sees "emailFailed"), so a parent account can't mail-bomb an address with its typed name. Browser
     E2E 34/34 (+ link-not-shown + reissue cancels the older link).
-  - Still open (plan "Notifications"): the waiting-offers line in the parent's DAILY DIGEST is not built yet (only the
-    "offer waiting" email, max 1/family/hour; a 2nd offer in the same hour after the parent already answered gets no
-    mail until the parent opens /parent). Do it with H3 (public requests use the same notice).
+  - (Was open: the waiting-offers line in the parent's DAILY DIGEST. DONE in H3, see below.)
+- **H3 public requests (DONE, branch deed-helpers):**
+  - Service `@repo/deeds/requests` (the flow around the H1 engine): `requestFormFor(kidToken, locale)` (null = link
+    can't take requests; `canAsk` = season open|frozen; TODO(H4) publicAsks), pure `publicRequestFromForm` (form →
+    engine shape, only reshapes) + `visibleOutcome` (dailyLimit answers like success = no enumeration),
+    `submitPublicRequest` (createPublicRequest → ActionToken `deed_request_confirm` with `{cancelOlder:false}` → email;
+    mail failure voids the token), `confirmDeedRequest(rawToken)` (token used + `confirmRequestInSession` in ONE tx;
+    a failed confirm aborts so nothing changes; after commit `notifyOfferWaiting` + news via `subscribeProvenEmail`
+    source "requester" with the version stored on the offer).
+  - `@repo/deeds/request-notify`: `sendRequestConfirmEmail` + `notifyRequesterDecision(offerId, yes|no)` (called by
+    H1 `parentDecideOffer` after commit for source public; reads `+requester` for the requester's OWN email only;
+    idempotency `deed-request-confirm/<id>`, `deed-request-decision/<id>`; never throws).
+  - offers.ts: `offerFormOptions(locale)` = THE deed catalog + date range + open flag for any "describe a deed" form
+    (helpers.ts getHelperPage now uses it too); `confirmRequestInSession` (H1 `confirmRequestEmail` wraps it);
+    createPublicRequest records `newsConsentVersion` when the box was ticked (DeedOffer field, audit `news` bool).
+  - lib: `publicRequestInputSchema` gained `adult: true` (required "I'm 18 or older", like the news form) and optional
+    `news`; `REQUESTER_NEWS_CONSENT_VERSION` "2026-12-09-requester" (@repo/lib/news).
+  - db/auth: ActionToken purpose `deed_request_confirm` (+ `offerId`; TTL = DEED_REQUEST_CONFIRM_HOURS, same constant
+    as requestConfirmCutoff; cancelOtherTokens scopes it by offerId); newsSource/NEWS_SOURCES + "requester"; admin
+    dashboard news tile "Asked for a good deed".
+  - Emails: `deedRequestConfirm` / `deedRequestYes` / `deedRequestNo` take ONLY `{link}` (no typed text, no family,
+    child or place: anti spam-relay + privacy). Digest: `digestLines(locale, rows, { offersWaiting })` family line;
+    `sendFamilyDigests` reads offers that STARTED waiting in the window (helper createdAt / public emailConfirmedAt),
+    line = all currently waiting; only when the summary is on AND notify "requests" is on.
+  - Pages (family): `/k/[token]` section "Ask for a good deed" (`request-form.tsx`, `request-actions.ts`
+    askDeedAction: publicLimit "deed-request" 10/15 min, honeypot → same "sent", 1.5 s floor). Tip form untouched.
+    `/ask/confirm?token=` (GET shows a button only; POST confirms; noindex, no-referrer). Shared fields component
+    `apps/family/components/offer-details-fields.tsx` (`OfferDetailsFields` + `HoneypotField`; the /h/ helper form
+    uses it too). Messages `DeedRequest` EN+ES. Page audit list + /ask/confirm (audit not run in H3).
+  - Tests: deeds requests.test (4), email render (+1), db models (+1), lib deed-offers (adult/news). turbo 47/47.
+    E2E `scripts/e2e/browser-deed-requests.ts` 35/35 (resets its own per-visitor counter on *_dev; opens the season
+    only for the tip check and restores it). Regressions: deed-offers 44/44, browser-deed-helpers 34/34.
+  - Decisions: confirm path `/ask/confirm` (not under /k/: the link must not carry the child's token); daily caps are
+    silent (the visitor can't learn whether an address asked today), a known trade-off: a real person over a cap is
+    told "check your email" and gets nothing. Per-kid cap counts unconfirmed requests too (5 junk requests can block
+    a child's asks for a day; acceptable spam cap, revisit if abused).
 
 ## Open items / TODO
 

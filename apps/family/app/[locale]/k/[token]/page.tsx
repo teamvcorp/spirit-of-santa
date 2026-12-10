@@ -1,14 +1,18 @@
 /**
  * /k/<token>: a kid's shareable donation page (no deed). PUBLIC (no account). Shows only the kid's
  * DISPLAY NAME (+ approved family nickname). Never indexed; no referrer (the token is in the URL).
+ * Two things a visitor can do: "Send a tip" (DonateForm, unchanged) and, deed helpers H3, "Ask for a good deed"
+ * (RequestForm): the parent approves before the child ever sees it, and the confirm email comes first.
  */
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { connection } from "next/server";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { getDonationPage } from "@repo/deeds/donate";
 import { publicLimit } from "@repo/deeds/public";
+import { requestFormFor } from "@repo/deeds/requests";
+import { RequestForm } from "./request-form";
 import { Alert } from "@repo/ui/alert";
 import { Card } from "@repo/ui/card";
 import { DonateForm } from "./donate-form";
@@ -23,10 +27,12 @@ export async function generateMetadata(): Promise<Metadata> {
 
 async function Content({ params }: { params: PageProps<"/[locale]/k/[token]">["params"] }) {
   await connection();
-  const [{ token }, t] = await Promise.all([params, getTranslations("Donate")]);
+  const [{ token }, t, tr, locale] = await Promise.all([params, getTranslations("Donate"), getTranslations("DeedRequest"), getLocale()]);
   if (!(await publicLimit(await headers(), "view", 120))) return <Alert tone="error">{t("errors.rateLimited")}</Alert>;
   const page = await getDonationPage(token);
   if (page.state !== "open") return <Alert tone="error">{t("invalid")}</Alert>;
+  // Deed helpers H3: "Ask for a good deed" (null = this link can't take requests; TODO(H4): the parent's publicAsks).
+  const ask = await requestFormFor(token, locale === "es" ? "es" : "en");
   return (
     <div className="flex flex-col gap-4">
       <h1 className="text-3xl font-bold" data-testid="kid-name">
@@ -41,6 +47,13 @@ async function Content({ params }: { params: PageProps<"/[locale]/k/[token]">["p
         </>
       ) : (
         <GivingClosed paused={page.givingPaused} />
+      )}
+      {ask && (
+        <section className="mt-2 flex flex-col gap-3 border-t border-foreground/10 pt-4" data-testid="ask-section">
+          <h2 className="text-xl font-semibold">{tr("title")}</h2>
+          <p>{tr("intro", { name: page.kidName })}</p>
+          {ask.canAsk ? <RequestForm token={token} deeds={ask.deeds} minDay={ask.minDay} maxDay={ask.maxDay} /> : <p className="text-muted">{tr("closed")}</p>}
+        </section>
       )}
     </div>
   );

@@ -458,6 +458,7 @@
       "public": "Formulario de la página principal",
       "donor": "Donantes y propinas",
       "helper": "Ayudantes de buenas acciones",
+      "requester": "Pidieron una buena acción",
       "waiting": "Esperando a Resend",
       "stuck": "Rechazados por Resend (revisar)"
     }

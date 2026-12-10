@@ -98,6 +98,12 @@ const deedOfferSchema = new Schema(
     status: { type: String, enum: DEED_OFFER_STATUSES, required: true },
     /** Public requests: when the requester clicked the confirm link. */
     emailConfirmedAt: Date,
+    /**
+     * Public requests (H3): the requester left the PRE-TICKED news box ticked = the version of the wording they saw
+     * (REQUESTER_NEWS_CONSENT_VERSION). Only a RECORD of the tick: nobody is subscribed until the confirm link is
+     * clicked (that click proves the address). Missing = unticked.
+     */
+    newsConsentVersion: { type: String, maxlength: 40 },
     /** The parent's Yes/No. */
     decidedAt: Date,
     decidedByUserId: objectId("User", false),

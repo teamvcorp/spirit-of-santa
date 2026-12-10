@@ -19,9 +19,10 @@ import { objectId } from "./_shared.ts";
 
 /**
  * Where the person said yes: parent sign-up/settings, the public form, the donate/tip pages, or (deed helpers H2) a
- * good-deed helper accepting a parent's invite.
+ * good-deed helper accepting a parent's invite, or (H3) a member of the public who asked for a good deed and confirmed
+ * their email with the link we sent.
  */
-export const NEWS_SOURCES = ["parent", "public", "donor", "tip", "helper"] as const;
+export const NEWS_SOURCES = ["parent", "public", "donor", "tip", "helper", "requester"] as const;
 export type NewsSource = (typeof NEWS_SOURCES)[number];
 export const NEWS_STATUSES = ["subscribed", "unsubscribed"] as const;
 

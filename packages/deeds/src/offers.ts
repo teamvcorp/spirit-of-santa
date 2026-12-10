@@ -21,6 +21,7 @@ import "server-only";
 import { AuditLog, connectDb, DeedOffer, DeedType, ensureLock, Family, FamilyHelper, Kid, takeLock, trusted, withTransaction, type DbSession } from "@repo/db";
 import { ownFamilyId, type Parent } from "@repo/auth/family-owner";
 import {
+  addDaysIso,
   helperOfferInputSchema,
   offerDecisionSchema,
   offerExpiresAt,
@@ -36,12 +37,14 @@ import {
   type WhenProblem,
 } from "@repo/lib/deed-offers";
 import { normalizeObjectId } from "@repo/lib/ids";
-import { DEED_OFFERS_PER_HELPER_PER_DAY, DEED_REQUESTS_PER_EMAIL_PER_DAY, DEED_REQUESTS_PER_KID_PER_DAY } from "@repo/lib/limits";
-import type { Locale } from "@repo/lib/locales";
+import { DEED_OFFER_MAX_DAYS_AHEAD, DEED_OFFERS_PER_HELPER_PER_DAY, DEED_REQUESTS_PER_EMAIL_PER_DAY, DEED_REQUESTS_PER_KID_PER_DAY } from "@repo/lib/limits";
+import { isLocale, type Locale } from "@repo/lib/locales";
+import { REQUESTER_NEWS_CONSENT_VERSION } from "@repo/lib/news";
 import { calendarDateIn, isoDay, startOfDayInZone, type SeasonState } from "@repo/lib/season";
 import { getSeasonState } from "@repo/stores/season";
 import { localized } from "./catalog.ts";
 import { kidForDonationToken } from "./donate.ts";
+import { notifyRequesterDecision } from "./request-notify.ts";
 
 /** Most rows one read returns (queues are short: a parent answers them; the board shows what's coming). */
 const LIST_LIMIT = 50;
@@ -82,6 +85,31 @@ async function prepare(d: Details, season: SeasonState, now: Date): Promise<{ ok
       ...(d.suggestedTipCents ? { suggestedTipCents: d.suggestedTipCents } : {}),
       expiresAt: offerExpiresAt(d.when.day, season.dates.close),
     },
+  };
+}
+
+/**
+ * What every "describe a good deed" form needs (the helper page, H2, and the public request form, H3: ONE rule): the
+ * active deed catalog in the reader's language, the date picker's range ("YYYY-MM-DD", season time zone; the server
+ * re-checks with whenProblem), and whether offers can be made at all (season open or frozen, like recordDeed).
+ */
+export type OfferFormOptions = { open: boolean; deeds: { id: string; title: string }[]; minDay: string; maxDay: string };
+
+export async function offerFormOptions(locale: Locale, now = new Date(), season?: SeasonState): Promise<OfferFormOptions> {
+  await connectDb();
+  const s = season ?? (await getSeasonState(now));
+  const types = await DeedType.find({ active: true }).sort({ sortOrder: 1, createdAt: 1 }).limit(200).select("title").lean<{ _id: unknown; title?: { en?: string; es?: string | null } }[]>();
+  const day = today(now).day;
+  const ahead = addDaysIso(day, DEED_OFFER_MAX_DAYS_AHEAD) ?? day;
+  const lastOpen = addDaysIso(s.dates.close, -1) ?? day; // the close day itself is not allowed (whenProblem)
+  return {
+    open: s.phase === "open" || s.phase === "frozen",
+    deeds: types.flatMap((t) => {
+      const title = localized(t.title ?? undefined, locale);
+      return title ? [{ id: String(t._id), title }] : [];
+    }),
+    minDay: day,
+    maxDay: ahead < lastOpen ? ahead : lastOpen,
   };
 }
 
@@ -153,7 +181,7 @@ export type PublicRequestResult = { ok: true; offerId: string; email: string; lo
  * A stranger holding the child's QR / shared link (/k/<token>) asks for a good deed. Stored as "unconfirmed": the
  * parent sees NOTHING until the requester clicks the link in the confirm email (H3 sends it with the returned email +
  * locale; the link carries no text they typed, so it can't relay spam). Caps: per child and per email, per day.
- * (H4 adds the parent's per-child "publicAsks" switch; H3 adds the honeypot + per-visitor limit on the form.)
+ * (H3: the /k/ form adds the honeypot + per-visitor limit in its action, and @repo/deeds/requests sends the email.)
  */
 export async function createPublicRequest(kidToken: unknown, raw: unknown, now = new Date()): Promise<PublicRequestResult> {
   const parsed = publicRequestInputSchema.safeParse(raw);
@@ -161,6 +189,9 @@ export async function createPublicRequest(kidToken: unknown, raw: unknown, now =
   const input = parsed.data;
   const kid = await kidForDonationToken(kidToken);
   if (!kid || kid.registration?.status !== "registered") return { ok: false, error: "notFound" };
+  // TODO(H4): refuse ("notFound") when the parent switched this child's `publicAsks` off. Keep it HERE (the engine),
+  // not only on the page, so a form left open or a scripted POST is refused too; requestFormFor (requests.ts) hides
+  // the form with the same check.
   const kidId = String(kid._id);
   const familyId = String(kid.familyId);
   if (!(await familyKidsOk(familyId, [kidId]))) return { ok: false, error: "notFound" };
@@ -181,10 +212,22 @@ export async function createPublicRequest(kidToken: unknown, raw: unknown, now =
     if (byEmail >= DEED_REQUESTS_PER_EMAIL_PER_DAY) return { ok: false, error: "dailyLimit" } as const;
     const requester = { name: input.requester.name, email: input.requester.email, ...(input.requester.phone ? { phoneE164: input.requester.phone } : {}) };
     const [doc] = await DeedOffer.create(
-      [{ ...ready.fields, familyId, kidIds: [kidId], source: "public", requester, locale: input.locale ?? "en", status: "unconfirmed" }],
+      [
+        {
+          ...ready.fields,
+          familyId,
+          kidIds: [kidId],
+          source: "public",
+          requester,
+          locale: input.locale ?? "en",
+          status: "unconfirmed",
+          // Only a RECORD of the ticked news box (with the wording's version): subscribing waits for the confirm click.
+          ...(input.news ? { newsConsentVersion: REQUESTER_NEWS_CONSENT_VERSION } : {}),
+        },
+      ],
       { session },
     );
-    await AuditLog.create([{ action: "deed_offer.create", targetType: "deed_offer", targetId: doc!._id, details: { source: "public", kidId } }], { session });
+    await AuditLog.create([{ action: "deed_offer.create", targetType: "deed_offer", targetId: doc!._id, details: { source: "public", kidId, news: Boolean(input.news) } }], { session });
     return { ok: true, offerId: String(doc!._id), email: input.requester.email, locale: input.locale ?? "en" } as const;
   });
   return result;
@@ -196,25 +239,42 @@ export async function createPublicRequest(kidToken: unknown, raw: unknown, now =
  * family id so H3 can tell the parent a request is waiting.
  */
 export async function confirmRequestEmail(rawOfferId: string, email: string, now = new Date()): Promise<{ ok: true; familyId: string } | { ok: false }> {
-  const id = normalizeObjectId(rawOfferId);
-  if (!id || typeof email !== "string") return { ok: false };
   await connectDb();
-  return withTransaction(async (session) => {
-    const before = await DeedOffer.findOneAndUpdate(
-      {
-        _id: id,
-        status: "unconfirmed",
-        "requester.email": email.trim().toLowerCase(),
-        createdAt: trusted({ $gt: requestConfirmCutoff(now) }),
-        expiresAt: trusted({ $gt: now }),
-      },
-      { $set: { status: "pending_parent", emailConfirmedAt: now } },
-      { session, runValidators: true, returnDocument: "before", projection: { familyId: 1 } },
-    ).lean<{ familyId: unknown }>();
-    if (!before) return { ok: false } as const;
-    await AuditLog.create([{ action: "deed_offer.confirm_email", targetType: "deed_offer", targetId: id, details: { from: "unconfirmed", to: "pending_parent" } }], { session });
-    return { ok: true, familyId: String(before.familyId) } as const;
-  });
+  const r = await withTransaction((session) => confirmRequestInSession(session, rawOfferId, email, now));
+  return r ? { ok: true, familyId: r.familyId } : { ok: false };
+}
+
+/** What a confirmed request tells its caller (H3): who to notify, and the news tick to apply now the address is proven. */
+export type ConfirmedRequest = { offerId: string; familyId: string; locale: Locale; newsConsentVersion?: string; requestedAt: Date };
+
+/**
+ * THE unconfirmed → pending_parent move (compare-and-set + audit), run inside the caller's transaction: H3's confirm
+ * page uses up the single-use link in the SAME transaction, so the link and the request change together or not at all.
+ * null = nothing matched (wrong email, already confirmed, older than DEED_REQUEST_CONFIRM_HOURS, or expired).
+ */
+export async function confirmRequestInSession(session: DbSession, rawOfferId: string, email: string, now = new Date()): Promise<ConfirmedRequest | null> {
+  const id = normalizeObjectId(rawOfferId);
+  if (!id || typeof email !== "string") return null;
+  const before = await DeedOffer.findOneAndUpdate(
+    {
+      _id: id,
+      status: "unconfirmed",
+      "requester.email": email.trim().toLowerCase(),
+      createdAt: trusted({ $gt: requestConfirmCutoff(now) }),
+      expiresAt: trusted({ $gt: now }),
+    },
+    { $set: { status: "pending_parent", emailConfirmedAt: now } },
+    { session, runValidators: true, returnDocument: "before", projection: { familyId: 1, locale: 1, newsConsentVersion: 1, createdAt: 1 } },
+  ).lean<{ familyId: unknown; locale?: string; newsConsentVersion?: string; createdAt: Date }>();
+  if (!before) return null;
+  await AuditLog.create([{ action: "deed_offer.confirm_email", targetType: "deed_offer", targetId: id, details: { from: "unconfirmed", to: "pending_parent" } }], { session });
+  return {
+    offerId: id,
+    familyId: String(before.familyId),
+    locale: isLocale(before.locale) ? before.locale : "en",
+    ...(before.newsConsentVersion ? { newsConsentVersion: before.newsConsentVersion } : {}),
+    requestedAt: before.createdAt,
+  };
 }
 
 // ── The parent decides ──────────────────────────────────────────────────────────────────────────────────────────────
@@ -252,7 +312,11 @@ export async function parentDecideOffer(parent: Parent, rawOfferId: string, rawD
     await AuditLog.create([{ actorUserId: parent.id, action: "deed_offer.decide", targetType: "deed_offer", targetId: id, details: { from: "pending_parent", to, source: before.source } }], { session });
     return before.source;
   });
-  return source ? { ok: true, outcome: to as "approved" | "declined", source } : { ok: false, error: "notFound" };
+  if (!source) return { ok: false, error: "notFound" };
+  // H3: tell a PUBLIC requester the answer (after the commit; best-effort, never throws; idempotent per offer). Only
+  // "yes, a parent will contact you" or "not this time": never the family, the children or the place.
+  if (source === "public") await notifyRequesterDecision(id, to === "approved" ? "yes" : "no");
+  return { ok: true, outcome: to as "approved" | "declined", source };
 }
 
 // ── Reads ───────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -306,7 +370,8 @@ async function helperNames(familyId: string, docs: { helperId?: unknown }[]): Pr
 
 /**
  * The parent's queue (/parent, PIN): offers waiting for a Yes/No, oldest first. The ONLY read that loads `where` and
- * a requester's contact details, and only for the parent's own family.
+ * a requester's contact details for SHOWING, and only for the parent's own family. (The other read of `requester` is
+ * request-notify.ts, which loads only the requester's OWN email to send them their transactional emails.)
  */
 export async function listParentQueue(parent: Parent, locale: Locale, now = new Date()): Promise<ParentQueueRow[]> {
   const fid = await ownFamilyId(parent);

@@ -146,7 +146,7 @@ try {
   // 5. Public request: unconfirmed (hidden) → confirm → queue with contacts → Yes → board says "a neighbor".
   const link = await donationLink(a.parent, kidA2, "http://localhost:3010");
   const kidToken = link ? new URL(link).pathname.split("/").pop() : null;
-  const pubInput = { deed: { other: `Shovel snow ${tag}` }, when: { day: today, part: "morning" }, where: `PUBLIC-PLACE-${tag}`, requester: { name: "Pat Neighbor", email: `E2E-Pat-${tag}@SpiritOfSanta.test`, phone: "(555) 234-5678" }, agree: true };
+  const pubInput = { deed: { other: `Shovel snow ${tag}` }, when: { day: today, part: "morning" }, where: `PUBLIC-PLACE-${tag}`, requester: { name: "Pat Neighbor", email: `E2E-Pat-${tag}@SpiritOfSanta.test`, phone: "(555) 234-5678" }, agree: true, adult: true };
   const noTick = await createPublicRequest(kidToken, { ...pubInput, agree: false });
   check("public request without the consent tick is refused", !noTick.ok && noTick.error === "invalid");
   check("public request with a bad link is refused", !(await createPublicRequest("x".repeat(43), pubInput)).ok);

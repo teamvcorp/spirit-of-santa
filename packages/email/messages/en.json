@@ -125,7 +125,8 @@
       "button": "Open the family area",
       "magic": "{points} Christmas Magic",
       "snapMissed": "{count, plural, one {# Snap a Gift present Santa's elves couldn't get} other {# Snap a Gift presents Santa's elves couldn't get}}",
-      "deeds": "{count, plural, one {# good deed thanked} other {# good deeds thanked}}"
+      "deeds": "{count, plural, one {# good deed thanked} other {# good deeds thanked}}",
+      "offersWaiting": "{count, plural, one {# good-deed offer is waiting for your answer in the parent area.} other {# good-deed offers are waiting for your answer in the parent area.}}"
     },
     "cutoffReminder": {
       "subject": "Wish lists freeze on {date}",
@@ -202,6 +203,25 @@
       "heading": "A good deed is waiting for your answer",
       "body": "A helper or a neighbor offered your children a good deed. Nothing happens until you say yes, and your children only see the ones you approve. Open the parent area to answer.",
       "button": "Open the parent area"
+    },
+    "deedRequestConfirm": {
+      "subject": "Confirm your good-deed request on Spirit of Santa",
+      "heading": "Confirm your good-deed request",
+      "body": "Someone asked a Spirit of Santa family for a good deed and gave this email address. Spirit of Santa is a site where children earn Christmas gifts by doing good deeds.\n\nIf it was you, press the button below, then \"Yes, confirm\" on the page. Only then does the request go to the child's parent. A parent decides, and if they say yes, they will contact you. Children are never contacted directly.\n\nOpening this email changes nothing.",
+      "button": "Confirm my request",
+      "expiry": "This link works once and expires in 48 hours. Requests that aren't confirmed are dropped."
+    },
+    "deedRequestYes": {
+      "subject": "Good news about your good-deed request",
+      "heading": "The family said yes",
+      "body": "The family said yes to the good deed you asked for on Spirit of Santa. A parent will contact you, using the details you gave, to plan it together.\n\nThank you for helping a child learn the power of good deeds!",
+      "button": "Visit Spirit of Santa"
+    },
+    "deedRequestNo": {
+      "subject": "About your good-deed request",
+      "heading": "Not this time",
+      "body": "Thank you for asking a Spirit of Santa family for a good deed. The family can't do it this time. Parents decide for many reasons, and this says nothing about you.\n\nThank you for thinking of the children!",
+      "button": "Visit Spirit of Santa"
     }
   }
 }

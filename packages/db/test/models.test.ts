@@ -229,3 +229,10 @@ test("deed helpers H2: a text invite has no email yet (helper + invite token), a
   assert.deepEqual(errorPaths(new ActionToken({ purpose: "invite_helper", tokenHash: "a".repeat(64), expiresAt: new Date(), familyId: id(), helperId: id() })), []);
   assert.ok(errorPaths(new ActionToken({ purpose: "reset_password", tokenHash: "a".repeat(64), expiresAt: new Date() })).includes("email"), "every other link still needs an address");
 });
+
+test("deed helpers H3: request confirm link (email + offerId), news source 'requester', the request's news tick record", () => {
+  assert.deepEqual(errorPaths(new ActionToken({ purpose: "deed_request_confirm", tokenHash: "a".repeat(64), expiresAt: new Date(), email: "pat@example.com", offerId: id() })), []);
+  assert.ok(errorPaths(new ActionToken({ purpose: "deed_request_confirm", tokenHash: "a".repeat(64), expiresAt: new Date(), offerId: id() })).includes("email"), "the confirm link always goes to an address");
+  assert.deepEqual(errorPaths(new ActionToken({ purpose: "news_confirm", tokenHash: "a".repeat(64), expiresAt: new Date(), email: "pat@example.com", newsSource: "requester" })), []);
+  assert.ok(errorPaths(new DeedOffer({ newsConsentVersion: "x".repeat(41) })).includes("newsConsentVersion"));
+});

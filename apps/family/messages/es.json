@@ -1080,6 +1080,56 @@
       "helpersLink": "Ayudantes"
     }
   },
+  "DeedRequest": {
+    "title": "Pide una buena acción",
+    "intro": "¿Te gustaría que {name} hiciera una buena acción para ti o para alguien que conoces, por ejemplo rastrillar hojas o cargar las compras? Pídela aquí. Los padres deciden.",
+    "safety": "Sugiere un lugar público. Los padres deciden y se pondrán en contacto contigo. Nunca se contacta directamente a los niños.",
+    "name": "Tu nombre",
+    "email": "Tu correo electrónico",
+    "news": "También te enviaremos noticias de Spirit of Santa. Date de baja cuando quieras con un clic.",
+    "newsNote": "Desmarca esta casilla si no quieres nuestras noticias. Tu pedido funciona igual de las dos formas.",
+    "phone": "Tu teléfono (opcional)",
+    "phoneHint": "Un número de EE. UU., para que los padres puedan llamarte o escribirte si lo prefieren.",
+    "whichDeed": "¿Qué buena acción?",
+    "other": "Otra cosa",
+    "otherLabel": "Describe la buena acción",
+    "day": "Día",
+    "part": "Momento del día",
+    "parts": {
+      "morning": "Mañana",
+      "afternoon": "Tarde",
+      "evening": "Noche",
+      "any": "Cualquier momento"
+    },
+    "where": "Un lugar público",
+    "whereHint": "Un lugar público corto, por ejemplo \"parque de la calle Elm\". Solo los padres lo ven.",
+    "tip": "Propina sugerida (opcional)",
+    "noTip": "Sin propina",
+    "tipNote": "Las propinas nunca son obligatorias.",
+    "agree": "Los padres verán mi nombre y mis datos de contacto.",
+    "adult": "Tengo 18 años o más.",
+    "submit": "Pedir a la familia",
+    "sent": "¡Gracias! Revisa tu correo: te enviamos un enlace para confirmar tu pedido. Los padres solo lo ven después de que confirmes, y el enlace funciona durante 48 horas.",
+    "closed": "Ahora no se pueden pedir buenas acciones (la temporada está cerrada).",
+    "errors": {
+      "rateLimited": "Demasiados intentos. Espera unos minutos y vuelve a intentarlo.",
+      "invalid": "Revisa el formulario: tu nombre y correo, una acción, un día, un lugar público corto y las dos casillas.",
+      "notFound": "Este enlace ya no acepta pedidos. Pide a la familia su enlace actual.",
+      "seasonClosed": "Ahora no se pueden pedir buenas acciones (la temporada está cerrada).",
+      "deedUnavailable": "Esa buena acción ya no se ofrece. Elige otra.",
+      "past": "Elige hoy o un día posterior.",
+      "tooFar": "Elige un día dentro de los próximos {days} días.",
+      "afterClose": "Elige un día antes de que termine la temporada."
+    },
+    "confirm": {
+      "title": "Confirma tu pedido de buena acción",
+      "intro": "Pulsa el botón para enviar tu pedido a los padres del niño. Los padres deciden y, si dicen que sí, se pondrán en contacto contigo. Nunca se contacta directamente a los niños.",
+      "submit": "Sí, confirmar",
+      "done": "¡Confirmado! Tu pedido ya está con los padres. Te enviaremos su respuesta por correo.",
+      "invalidLink": "Este enlace ya se usó o venció. Los pedidos que no se confirman en 48 horas se descartan; puedes pedir de nuevo desde la página del niño.",
+      "rateLimited": "Demasiados intentos. Espera unos minutos y vuelve a intentarlo."
+    }
+  },
   "Helpers": {
     "parent": {
       "title": "Ayudantes de buenas acciones",

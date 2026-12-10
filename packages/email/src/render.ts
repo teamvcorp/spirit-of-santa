@@ -111,10 +111,18 @@ export type EmailTemplates = {
   helperLink: { link: string; helperName: string };
   /** H2, to the PARENT (notify kind "requests", with opt-out links): an offer waits for a Yes/No. No user-typed text. */
   deedOfferWaiting: { link: string };
+  /**
+   * Deed helpers H3, to a PUBLIC REQUESTER (transactional). All three carry NO text anyone typed (no name, no deed, no
+   * place, no family or child name): the confirm email goes to an address nobody has proven yet, so a stranger can't
+   * use our form to deliver their own words to someone else's inbox; the answers must never reveal the family.
+   */
+  deedRequestConfirm: { link: string };
+  deedRequestYes: { link: string };
+  deedRequestNo: { link: string };
 };
 
 /** Security alerts and "you already have an account": "ignore this email" would be wrong advice. */
-const NO_IGNORE_LINE: ReadonlySet<EmailTemplateName> = new Set(["accountExists", "mfaEnabled", "passwordChanged", "accountDeleted", "accountDeletionStarted", "giftOnItsWayClosing", "donationReceipt", "storeOrders", "giftOnItsWay", "surpriseOnItsWay", "photoGiftAdded", "photoGiftCheck", "familyDigest", "cutoffReminder", "payUpReminder", "partnerFeeInvoice", "partnerFeePaid", "deedOfferWaiting"]);
+const NO_IGNORE_LINE: ReadonlySet<EmailTemplateName> = new Set(["accountExists", "mfaEnabled", "passwordChanged", "accountDeleted", "accountDeletionStarted", "giftOnItsWayClosing", "donationReceipt", "storeOrders", "giftOnItsWay", "surpriseOnItsWay", "photoGiftAdded", "photoGiftCheck", "familyDigest", "cutoffReminder", "payUpReminder", "partnerFeeInvoice", "partnerFeePaid", "deedOfferWaiting", "deedRequestYes", "deedRequestNo"]);
 
 /**
  * Winter Night look for emails (Phase 8.5.4). Same values as the site palette in
@@ -245,10 +253,18 @@ ${showIgnore ? `<p style="margin:0;color:${c.muted};font-size:13px">${e(tt("igno
  * "Maya: 12.5 Christmas Magic · 1 good deed thanked" (points are called "Christmas Magic" in all copy;
  * user 2026-11-06). The amount is formatted HERE in the reader's number format.
  */
-export function digestLines(locale: unknown, rows: { kid: string; centipoints?: number; deeds?: number; snapMissed?: number }[]): string {
+export function digestLines(
+  locale: unknown,
+  rows: { kid: string; centipoints?: number; deeds?: number; snapMissed?: number }[],
+  /**
+   * Deed helpers H3: good-deed offers/requests waiting for this parent's Yes/No (whole family, not one child), added as
+   * its own last line. A count only: never who asked, the deed or the place (the parent reads those behind the PIN).
+   */
+  extra: { offersWaiting?: number } = {},
+): string {
   const safeLocale = isLocale(locale) ? locale : DEFAULT_LOCALE;
   const t = createTranslator({ locale: safeLocale, messages: MESSAGES[safeLocale], namespace: "Email" }) as unknown as (key: string, v?: Record<string, string | number>) => string;
-  return rows
+  const kidLines = rows
     .map((r) => {
       const parts = [(r.centipoints ?? 0) > 0 ? t("familyDigest.magic", { points: formatPoints(r.centipoints!, intlLocale(safeLocale)) }) : "", r.deeds ? t("familyDigest.deeds", { count: r.deeds }) : "",
         // Snap a Gift S5: photo gifts the elves couldn't get (rejected / expired) since the last summary.
@@ -256,4 +272,6 @@ export function digestLines(locale: unknown, rows: { kid: string; centipoints?: 
       return `${r.kid}: ${parts.join(" · ")}`;
     })
     .join("\n");
+  const waiting = extra.offersWaiting ? t("familyDigest.offersWaiting", { count: extra.offersWaiting }) : "";
+  return [kidLines, waiting].filter(Boolean).join("\n\n");
 }

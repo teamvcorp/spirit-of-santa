@@ -14,7 +14,9 @@
     "./pay-later": "./src/pay-later.ts",
     "./offers": "./src/offers.ts",
     "./offer-notify": "./src/offer-notify.ts",
-    "./helpers": "./src/helpers.ts"
+    "./helpers": "./src/helpers.ts",
+    "./requests": "./src/requests.ts",
+    "./request-notify": "./src/request-notify.ts"
   },
   "scripts": {
     "lint": "eslint . --max-warnings 0",

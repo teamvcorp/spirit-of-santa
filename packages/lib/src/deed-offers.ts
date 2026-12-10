@@ -203,6 +203,12 @@ export const publicRequestInputSchema = z
       })
       .strict(),
     agree: z.literal(true),
+    // H3: the required "I'm 18 or older" tick. A stranger asking a child to do something must be an adult, and our news
+    // list is adults only (same rule as the news form). Children never get an email field anywhere in the app.
+    adult: z.literal(true),
+    // H3: the PRE-TICKED news box (owner 2026-12-09). Never a condition: false/missing still makes the request. Nothing
+    // is subscribed until the requester clicks the confirm link we email (that click is the double opt-in).
+    news: z.boolean().optional(),
     locale: z.enum(["en", "es"]).optional(),
   })
   .strict();

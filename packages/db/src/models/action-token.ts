@@ -39,6 +39,12 @@ export const ACTION_TOKEN_PURPOSES = [
    * helper types their email when accepting (then that address is NOT proven: news needs its own confirm email).
    */
   "invite_helper",
+  /**
+   * Deed helpers H3: "confirm your good-deed request" link to a public requester, 48 h (DEED_REQUEST_CONFIRM_HOURS, the
+   * same window confirmRequestEmail allows). Carries offerId. The parent sees nothing until it is used, and the email
+   * carries NO text the requester typed (it can't relay spam to someone else's inbox).
+   */
+  "deed_request_confirm",
 ] as const;
 export type ActionTokenPurpose = (typeof ACTION_TOKEN_PURPOSES)[number];
 
@@ -62,9 +68,11 @@ const actionTokenSchema = new Schema(
     /** invite_helper only: the family that invites, and the FamilyHelper row (status "invited") the link activates. */
     familyId: objectId("Family", false),
     helperId: objectId("FamilyHelper", false),
+    /** deed_request_confirm only: the DeedOffer (status "unconfirmed") the link confirms. */
+    offerId: objectId("DeedOffer", false),
     createdByUserId: objectId("User", false), // the admin/owner who sent an invite
     /** news_confirm only: where they asked (NewsSubscription source) and the language to answer in. */
-    newsSource: { type: String, enum: ["public", "donor", "tip", "helper"] },
+    newsSource: { type: String, enum: ["public", "donor", "tip", "helper", "requester"] },
     locale: { type: String, enum: ["en", "es"] },
     /** news_confirm: version of the opt-in wording shown when they ticked the box (proof, even if it changes later). */
     newsConsentVersion: { type: String, maxlength: 40 },

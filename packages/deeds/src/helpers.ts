@@ -34,7 +34,6 @@ import { createActionToken, hashToken, peekActionToken } from "@repo/auth/tokens
 import { sendEmail } from "@repo/email";
 import { localizePath } from "@repo/i18n/paths";
 import {
-  addDaysIso,
   helperEmailSchema,
   helperInviteInputSchema,
   helperKidsSchema,
@@ -44,15 +43,13 @@ import {
   type FamilyHelperStatus,
 } from "@repo/lib/deed-offers";
 import { normalizeObjectId } from "@repo/lib/ids";
-import { DEED_OFFER_MAX_DAYS_AHEAD, HELPER_INVITE_EMAILS_PER_ADDRESS_PER_DAY, HELPER_LINKS_PER_FAMILY_PER_DAY, MAX_HELPERS_PER_FAMILY } from "@repo/lib/limits";
+import { HELPER_INVITE_EMAILS_PER_ADDRESS_PER_DAY, HELPER_LINKS_PER_FAMILY_PER_DAY, MAX_HELPERS_PER_FAMILY } from "@repo/lib/limits";
 import { DAY_MS } from "@repo/lib/time";
 import type { Locale } from "@repo/lib/locales";
 import { HELPER_NEWS_CONSENT_VERSION } from "@repo/lib/news";
-import { calendarDateIn, isoDay } from "@repo/lib/season";
-import { getSeasonState } from "@repo/stores/season";
 import { localized } from "./catalog.ts";
 import { notifyOfferWaiting } from "./offer-notify.ts";
-import { createHelperOffer, type CreateResult, type ResolvedHelper } from "./offers.ts";
+import { createHelperOffer, offerFormOptions, type CreateResult, type ResolvedHelper } from "./offers.ts";
 import { publicFamilyAlias } from "./public.ts";
 import { hashDeedToken, helperToken, isDeedToken } from "./qr.ts";
 
@@ -491,11 +488,10 @@ export type HelperPage = {
 export async function getHelperPage(token: unknown, locale: Locale, now = new Date()): Promise<HelperPage | null> {
   const h = await resolveHelperLink(token);
   if (!h) return null;
-  const [fam, season] = [await Family.findById(h.familyId).select("alias showAliasPublicly aliasReview").lean(), await getSeasonState(now)];
+  const [fam, form] = [await Family.findById(h.familyId).select("alias showAliasPublicly aliasReview").lean(), await offerFormOptions(locale, now)];
   const kids = await Kid.find({ _id: trusted({ $in: h.kidIds }), familyId: h.familyId, archivedAt: null, "registration.status": "registered" })
     .select("displayName")
     .lean<{ _id: unknown; displayName: string }[]>();
-  const types = await DeedType.find({ active: true }).sort({ sortOrder: 1, createdAt: 1 }).limit(200).select("title").lean<{ _id: unknown; title?: { en?: string; es?: string | null } }[]>();
   // Their own offers only (helperId + familyId), and an explicit field list without `where`.
   const rows = await DeedOffer.find({ helperId: h.id, familyId: h.familyId })
     .sort({ createdAt: -1, _id: -1 })
@@ -508,7 +504,7 @@ export async function getHelperPage(token: unknown, locale: Locale, now = new Da
     ? await Kid.find({ _id: trusted({ $in: offerKidIds }), familyId: h.familyId }).select("displayName").lean<{ _id: unknown; displayName: string }[]>()
     : [];
   const kidName = new Map(offerKids.map((k) => [String(k._id), k.displayName]));
-  const titles = new Map(types.map((t) => [String(t._id), localized(t.title ?? undefined, locale) ?? ""]));
+  const titles = new Map(form.deeds.map((d) => [d.id, d.title]));
   const offerTypeIds = rows.map((r) => (r.deedTypeId ? String(r.deedTypeId) : null)).filter((v): v is string => !!v && !titles.has(v));
   if (offerTypeIds.length) {
     // An offer may name a deed the admin switched off since: still show its title on the helper's own list.
@@ -516,14 +512,11 @@ export async function getHelperPage(token: unknown, locale: Locale, now = new Da
       titles.set(String(t._id), localized(t.title ?? undefined, locale) ?? "");
     }
   }
-  const today = isoDay(calendarDateIn(now));
-  const ahead = addDaysIso(today, DEED_OFFER_MAX_DAYS_AHEAD) ?? today;
-  const lastOpen = addDaysIso(season.dates.close, -1) ?? today; // the close day itself is not allowed (whenProblem)
   return {
     helperName: h.displayName,
     familyAlias: publicFamilyAlias(fam),
     kids: kids.map((k) => ({ id: String(k._id), name: k.displayName })),
-    deeds: types.flatMap((t) => (titles.get(String(t._id)) ? [{ id: String(t._id), title: titles.get(String(t._id))! }] : [])),
+    deeds: form.deeds,
     offers: rows.map((r) => ({
       id: String(r._id),
       deed: (r.deedTypeId ? titles.get(String(r.deedTypeId)) : r.customText) || null,
@@ -532,9 +525,9 @@ export async function getHelperPage(token: unknown, locale: Locale, now = new Da
       status: r.status,
       ...(r.suggestedTipCents ? { suggestedTipCents: r.suggestedTipCents } : {}),
     })),
-    canPost: (season.phase === "open" || season.phase === "frozen") && kids.length > 0,
-    minDay: today,
-    maxDay: ahead < lastOpen ? ahead : lastOpen,
+    canPost: form.open && kids.length > 0,
+    minDay: form.minDay,
+    maxDay: form.maxDay,
   };
 }
 

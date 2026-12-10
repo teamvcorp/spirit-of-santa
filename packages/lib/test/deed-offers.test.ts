@@ -70,13 +70,17 @@ test("helper input: kids required + de-duplicated, tips only from the presets, u
 });
 
 test("public input: name + email required (email lower-cased), phone optional US only, the tick is required", () => {
-  const base = { ...details, requester: { name: "Pat Neighbor", email: "Pat@Example.COM" }, agree: true };
+  const base = { ...details, requester: { name: "Pat Neighbor", email: "Pat@Example.COM" }, agree: true, adult: true };
   const ok = publicRequestInputSchema.parse(base);
   assert.equal(ok.requester.email, "pat@example.com");
   assert.equal(ok.requester.phone, undefined);
   assert.equal(publicRequestInputSchema.parse({ ...base, requester: { ...base.requester, phone: "(555) 234-5678" } }).requester.phone, "+15552345678");
   assert.equal(publicRequestInputSchema.safeParse({ ...base, requester: { ...base.requester, phone: "12345" } }).success, false);
   assert.equal(publicRequestInputSchema.safeParse({ ...base, agree: false }).success, false);
+  // H3: the "I'm 18 or older" tick is required; the news box is optional and never a condition.
+  assert.equal(publicRequestInputSchema.safeParse({ ...base, adult: undefined }).success, false);
+  assert.equal(publicRequestInputSchema.parse({ ...base, news: false }).news, false);
+  assert.equal(publicRequestInputSchema.parse(base).news, undefined);
   assert.equal(publicRequestInputSchema.safeParse({ ...base, requester: { name: "Pat" } }).success, false);
   // The child comes from the link, never from the form.
   assert.equal(publicRequestInputSchema.safeParse({ ...base, kidIds: [KID] }).success, false);
@@ -87,7 +91,7 @@ test("text fields refuse invisible / direction-flipping characters but keep acce
   // Bidi override (U+202E), isolate (U+2066), C1 control (U+0085 = "next line"), DEL.
   for (const bad of ["Elm St ‮evil", "Park ⁦x⁩", "a\u0085b", "a\u007Fb"]) assert.equal(withWhere(bad), false, JSON.stringify(bad));
   for (const good of ["Parque Señora Núñez", "Library 📚 front steps", "Café on 5th"]) assert.equal(withWhere(good), true, good);
-  const name = (n: string) => publicRequestInputSchema.safeParse({ ...details, requester: { name: n, email: "p@example.com" }, agree: true }).success;
+  const name = (n: string) => publicRequestInputSchema.safeParse({ ...details, requester: { name: n, email: "p@example.com" }, agree: true, adult: true }).success;
   assert.equal(name("Pat‮"), false);
   assert.equal(name("José"), true);
 });

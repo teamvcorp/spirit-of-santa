@@ -458,6 +458,7 @@
       "public": "Home page form",
       "donor": "Donors and tippers",
       "helper": "Good-deed helpers",
+      "requester": "Asked for a good deed",
       "waiting": "Waiting for Resend",
       "stuck": "Resend refused (check)"
     }

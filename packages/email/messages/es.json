@@ -125,7 +125,8 @@
       "button": "Abrir el área familiar",
       "magic": "{points} de Magia Navideña",
       "snapMissed": "{count, plural, one {# regalo de Foto de un regalo que los duendes no pudieron conseguir} other {# regalos de Foto de un regalo que los duendes no pudieron conseguir}}",
-      "deeds": "{count, plural, one {# buena acción agradecida} other {# buenas acciones agradecidas}}"
+      "deeds": "{count, plural, one {# buena acción agradecida} other {# buenas acciones agradecidas}}",
+      "offersWaiting": "{count, plural, one {# oferta de buena acción espera tu respuesta en el área de padres.} other {# ofertas de buenas acciones esperan tu respuesta en el área de padres.}}"
     },
     "cutoffReminder": {
       "subject": "Las listas de deseos se congelan el {date}",
@@ -202,6 +203,25 @@
       "heading": "Una buena acción espera tu respuesta",
       "body": "Un ayudante o un vecino ofreció una buena acción a tus hijos. No pasa nada hasta que digas que sí, y tus hijos solo ven las que apruebes. Abre el área de padres para responder.",
       "button": "Abrir el área de padres"
+    },
+    "deedRequestConfirm": {
+      "subject": "Confirma tu pedido de buena acción en Spirit of Santa",
+      "heading": "Confirma tu pedido de buena acción",
+      "body": "Alguien pidió una buena acción a una familia de Spirit of Santa y dio esta dirección de correo. Spirit of Santa es un sitio donde los niños ganan regalos de Navidad haciendo buenas acciones.\n\nSi fuiste tú, pulsa el botón de abajo y luego \"Sí, confirmar\" en la página. Solo entonces el pedido llega a los padres del niño. Los padres deciden y, si dicen que sí, se pondrán en contacto contigo. Nunca se contacta directamente a los niños.\n\nAbrir este correo no cambia nada.",
+      "button": "Confirmar mi pedido",
+      "expiry": "Este enlace funciona una vez y vence en 48 horas. Los pedidos que no se confirman se descartan."
+    },
+    "deedRequestYes": {
+      "subject": "Buenas noticias sobre tu pedido de buena acción",
+      "heading": "La familia dijo que sí",
+      "body": "La familia dijo que sí a la buena acción que pediste en Spirit of Santa. Los padres se pondrán en contacto contigo, con los datos que diste, para planearla juntos.\n\n¡Gracias por ayudar a un niño a descubrir el poder de las buenas acciones!",
+      "button": "Visitar Spirit of Santa"
+    },
+    "deedRequestNo": {
+      "subject": "Sobre tu pedido de buena acción",
+      "heading": "Esta vez no",
+      "body": "Gracias por pedir una buena acción a una familia de Spirit of Santa. Esta vez la familia no puede hacerla. Los padres deciden por muchas razones, y esto no dice nada sobre ti.\n\n¡Gracias por pensar en los niños!",
+      "button": "Visitar Spirit of Santa"
     }
   }
 }

@@ -5,7 +5,8 @@
  *
  *  - invited: the invite email went out (ActionToken "invite_helper", H2); nothing can be posted yet.
  *  - active:  the helper accepted with a button press (never by just opening the link: email scanners pre-fetch links).
- *  - off:     the parent switched them off. `linkVersion` goes up at the same time, so every old link dies at once.
+ *  - off:     the parent switched them off, or the helper stopped (`offBy`). `linkVersion` goes up at the same time, so
+ *             every old link dies at once.
  *
  * `kidIds` = which of the family's children this helper may post for (chosen by the parent). The helper sees those
  * children's DISPLAY names only. `displayName` is what the parent typed ("Grandma Rose"); the children see it as
@@ -49,6 +50,12 @@ const familyHelperSchema = new Schema(
     linkTokenHash: { type: String, match: /^[a-f0-9]{64}$/, select: false },
     acceptedAt: Date,
     offAt: Date,
+    /**
+     * H5 review fix: WHO switched this helper off. "helper" = they pressed "Stop being a helper" themselves; then the
+     * parent's "Switch back on" may NOT make them active again (that would undo the person's own decision and email
+     * them a working link): it sends a fresh invite they must accept. Removed whenever the helper is on again.
+     */
+    offBy: { type: String, enum: ["parent", "helper"] },
   },
   { timestamps: true, versionKey: false },
 );

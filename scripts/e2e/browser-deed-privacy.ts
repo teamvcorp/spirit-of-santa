@@ -180,7 +180,17 @@ try {
   check("no raw message keys / ICU braces on the legal pages", !/Privacy\.sections|Terms\.sections|\{purgeDays\}|\{helperDays\}|\{confirmHours\}/.test(hP + hPEs + hT + hTEs));
 
   // ── 2. Data export (in-process) ──────────────────────────────────────────────────────────────────────────────
+  // H5 review fix: capture the export's DeedOffer READ (mongoose debug hook) to prove unconfirmed requests are excluded
+  // by the database query itself (never loaded, only counted), not loaded and filtered afterwards.
+  const offerFinds: Record<string, unknown>[] = [];
+  mongoose.set("debug", (coll: string, method: string, filter: unknown) => {
+    if (coll === "deedoffers" && method === "find") offerFinds.push(filter as Record<string, unknown>);
+  });
   const ex = await familyDataExport(parent, "en");
+  mongoose.set("debug", false);
+  const exportFind = offerFinds.find((f) => "$or" in f);
+  const loadedIds = exportFind ? (await DeedOffer.collection.find(exportFind).project({ _id: 1 }).toArray()).map((d) => String(d._id)) : [];
+  check("export: the DeedOffer query itself excludes the unconfirmed request (never loaded)", offerFinds.length === 1 && !!exportFind && loadedIds.length === 7 && !loadedIds.includes(String(o3)), JSON.stringify(offerFinds).slice(0, 200));
   const helperNamed = (n: string) => ex?.goodDeedHelpers.find((h) => h.name === `${n} ${tag}`);
   check("export: all 6 helpers with name, email, status", ex?.goodDeedHelpers.length === 6 && helperNamed("Rose")?.status === "active" && helperNamed("Rose")?.email === `e2e-rose-${tag}@spiritofsanta.test` && helperNamed("Ivy")?.status === "invited");
   check("export: helper children by first name", JSON.stringify(helperNamed("Rose")?.children) === JSON.stringify([`Ava${tag}`, `Ben${tag}`]));

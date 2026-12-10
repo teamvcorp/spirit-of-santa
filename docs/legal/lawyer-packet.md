@@ -158,6 +158,12 @@ Questions:
     directly (the parent contacts them after a yes); a parent stays responsible for supervising their child; tips are
     never required; **Spirit of Santa does not check the background of helpers or people who ask** (the parent
     decides who to trust). *Is that disclaimer enough, or should we say more?*
+  - A helper agrees on the accept page with a required, unticked box: "I'm 18 or older and I agree to the Terms of
+    Service and the Privacy Policy" (both linked). It is checked on our server, and the helper is not saved or added
+    to news without it. People who ask for a deed tick a required "I'm 18 or older" box. *Is a self-declared 18+ box
+    enough here (the same question as §5b)?*
+  - A helper who stops on their own page is not made active again by the parent's "Switch back on". They get a new
+    invite, which they must accept again.
   - Retention: an offer or request (with the requester's details and the place) is deleted 90 days after it closes
     (declined, done, expired or cancelled); a switched-off helper is deleted 90 days after the switch-off (not while
     one of their offers is still open); a request whose email is never confirmed within 48 hours stops and is deleted

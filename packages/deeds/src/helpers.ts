@@ -214,7 +214,7 @@ export async function inviteHelper(parent: Parent, raw: unknown, c: LinkContext)
         {
           $set: { displayName: input.displayName, kidIds: input.kidIds, status: "invited", invitedBy: by, invitedByUserId: parent.id },
           // A re-invited helper must accept again: old acceptance and any link are gone.
-          $unset: { linkTokenHash: "", acceptedAt: "", offAt: "" },
+          $unset: { linkTokenHash: "", acceptedAt: "", offAt: "", offBy: "" },
         },
         { session, runValidators: true },
       );
@@ -267,7 +267,8 @@ async function switchOffInSession(session: DbSession, helperId: string, familyId
   await takeLock(DEED_HELPER_LOCKS.helperOffers(helperId), session);
   const u = await FamilyHelper.updateOne(
     helperOffFilter(helperId, familyId),
-    { $set: { status: "off", offAt: now }, $inc: { linkVersion: 1 }, $unset: { linkTokenHash: "" } },
+    // offBy (H5 review fix): kept on the row so "Switch back on" can respect a helper's own decision to stop.
+    { $set: { status: "off", offAt: now, offBy: by }, $inc: { linkVersion: 1 }, $unset: { linkTokenHash: "" } },
     { session },
   );
   if (u.modifiedCount !== 1) return false;
@@ -304,6 +305,8 @@ export type SwitchOnResult = { ok: true; mode: "active" | "invited"; link?: stri
 /**
  * Parent: "Switch back on". A helper who had accepted is active again with a NEW personal link (new linkVersion: the
  * old link stays dead) which is emailed to them and shown to the parent; one who never accepted gets a new invite.
+ * H5 review fix: a helper who STOPPED THEMSELVES (offBy "helper") also gets a new invite, never an active link: the
+ * parent can't undo the person's own decision. Their old acceptance is cleared, so they must press Accept again.
  */
 export async function switchHelperOn(parent: Parent, rawHelperId: string, c: LinkContext): Promise<SwitchOnResult> {
   const id = normalizeObjectId(rawHelperId);
@@ -312,24 +315,27 @@ export async function switchHelperOn(parent: Parent, rawHelperId: string, c: Lin
   if (!(await linkBudget(fid))) return { ok: false, error: "rateLimited" };
   const lock = DEED_HELPER_LOCKS.familyHelpers(fid);
   await ensureLock(lock);
-  type H = { displayName: string; email?: string | null; invitedBy?: string | null; acceptedAt?: Date | null; linkVersion: number };
+  type H = { displayName: string; email?: string | null; invitedBy?: string | null; acceptedAt?: Date | null; linkVersion: number; offBy?: "parent" | "helper" | null };
   const r = await withTransaction(async (session): Promise<{ ok: true; mode: "active" | "invited"; version: number; h: H } | { ok: false; error: "notFound" | "limit" }> => {
     await takeLock(lock, session);
-    const h = await FamilyHelper.findOne({ _id: id, familyId: fid, status: "off" }).select("displayName email invitedBy acceptedAt linkVersion").session(session).lean<H>();
+    const h = await FamilyHelper.findOne({ _id: id, familyId: fid, status: "off" }).select("displayName email invitedBy acceptedAt linkVersion offBy").session(session).lean<H>();
     if (!h) return { ok: false, error: "notFound" };
     if ((await FamilyHelper.countDocuments({ familyId: fid, status: trusted({ $in: COUNTED }) }).session(session)) >= MAX_HELPERS_PER_FAMILY) return { ok: false, error: "limit" };
-    // Accepted before AND has an address = back to active. (An accepted helper always has one; checked anyway.)
-    const mode = h.acceptedAt && h.email ? "active" : "invited";
+    // Accepted before AND has an address AND the PARENT switched them off = back to active. (An accepted helper always
+    // has an address; checked anyway.) A helper who stopped themselves must accept a new invite (see the doc comment).
+    const selfStopped = h.offBy === "helper";
+    const mode = h.acceptedAt && h.email && !selfStopped ? "active" : "invited";
     const version = h.linkVersion + 1;
     const u = await FamilyHelper.updateOne(
       { _id: id, familyId: fid, status: "off", linkVersion: h.linkVersion }, // compare-and-set on what we read
       mode === "active"
-        ? { $set: { status: "active", linkVersion: version, linkTokenHash: hashDeedToken(helperToken(id, version)) }, $unset: { offAt: "" } }
-        : { $set: { status: "invited", linkVersion: version }, $unset: { offAt: "" } },
+        ? { $set: { status: "active", linkVersion: version, linkTokenHash: hashDeedToken(helperToken(id, version)) }, $unset: { offAt: "", offBy: "" } }
+        : // Back to "invited": any old acceptance is gone (like a re-invite), so only a fresh Accept makes them active.
+          { $set: { status: "invited", linkVersion: version }, $unset: { offAt: "", offBy: "", acceptedAt: "" } },
       { session },
     );
     if (u.modifiedCount !== 1) return { ok: false, error: "notFound" };
-    await AuditLog.create([{ actorUserId: parent.id, action: "helper.on", targetType: "family_helper", targetId: id, details: { to: mode } }], { session });
+    await AuditLog.create([{ actorUserId: parent.id, action: "helper.on", targetType: "family_helper", targetId: id, details: { to: mode, selfStopped } }], { session });
     return { ok: true, mode, version, h };
   });
   if (!r.ok) return r;
@@ -381,7 +387,7 @@ export async function peekHelperInvite(raw: unknown): Promise<{ helperName: stri
   return liveInvite(raw);
 }
 
-export type AcceptResult = { ok: true; link: string; newsConfirmSent: boolean } | { ok: false; error: "invalidLink" | "email" | "emailTaken" };
+export type AcceptResult = { ok: true; link: string; newsConfirmSent: boolean } | { ok: false; error: "invalidLink" | "email" | "emailTaken" | "adult" };
 class NoLongerValid extends Error {}
 
 /**
@@ -390,11 +396,15 @@ class NoLongerValid extends Error {}
  * their personal link, and handle the news box (see the file comment). Returns the personal link to show at once.
  *  - Emailed invite: the address is the one we emailed (a different typed one is ignored: the click proved THIS one).
  *  - Text invite: the helper types their address (required); news then needs the confirm email.
+ *  - H5 review fix: `adult` = the required "I'm 18 or older and agree to the Terms and Privacy Policy" tick. The Terms
+ *    say helpers must be 18+ and the news list is adults only, so it is checked HERE (not just the browser's
+ *    `required`): without it nothing is saved, the invite is not used, and nobody is subscribed.
  */
-export async function acceptHelperInvite(raw: unknown, input: { email?: unknown; news: boolean }, c: LinkContext, now = new Date()): Promise<AcceptResult> {
+export async function acceptHelperInvite(raw: unknown, input: { email?: unknown; news: boolean; adult: boolean }, c: LinkContext, now = new Date()): Promise<AcceptResult> {
   await connectDb();
   const invite = await liveInvite(raw);
   if (!invite || typeof raw !== "string") return { ok: false, error: "invalidLink" };
+  if (input.adult !== true) return { ok: false, error: "adult" };
   let email = invite.email;
   const proven = Boolean(email);
   if (!email) {
@@ -422,7 +432,7 @@ export async function acceptHelperInvite(raw: unknown, input: { email?: unknown;
         { session, runValidators: true },
       );
       if (u.modifiedCount !== 1) throw new NoLongerValid();
-      await AuditLog.create([{ action: "helper.accept", targetType: "family_helper", targetId: id, details: { emailProven: proven, news: input.news } }], { session });
+      await AuditLog.create([{ action: "helper.accept", targetType: "family_helper", targetId: id, details: { emailProven: proven, news: input.news, adult: true } }], { session });
       return { helperId: id, version: h.linkVersion };
     }));
   } catch (err) {

@@ -256,19 +256,25 @@ export async function familyDataExport(parent: Parent, locale = "en"): Promise<F
       .sort({ createdAt: 1 })
       .lean(),
   ]);
-  // Deed helpers (H5): the family's helpers and EVERY stored offer/request (closed ones too, until purged). The
-  // parent-only fields are named on purpose (+where +requester: select:false in the model); requests whose email was
-  // never confirmed are filtered out below (offerReachedParent) and only counted.
-  const [helperRows, offerRows] = await Promise.all([
+  // Deed helpers (H5): the family's helpers and every stored offer/request that REACHED the parent (closed ones too,
+  // until purged). The parent-only fields are named on purpose (+where +requester: select:false in the model).
+  // H5 review fix: requests whose email was never confirmed are excluded IN THE DATABASE and only counted. Anyone with
+  // a child's link can create those (no per-child cap until the confirm click), so loading them here would let a
+  // stranger swell this page's memory and output, and would read unproven strangers' details for nothing. The filter
+  // is offerReachedParent's rule as a query (sanitizeFilter walks into $or: every operator is wrapped in trusted()).
+  const [helperRows, offerRows, unconfirmedRequests] = await Promise.all([
     FamilyHelper.find({ familyId: fid })
       .select("displayName email status invitedBy kidIds createdAt acceptedAt offAt")
       .sort({ createdAt: 1 })
       .lean<{ _id: unknown; displayName: string; email?: string | null; status: string; invitedBy?: string | null; kidIds?: unknown[]; createdAt?: Date; acceptedAt?: Date | null; offAt?: Date | null }[]>(),
-    DeedOffer.find({ familyId: fid })
+    DeedOffer.find({ familyId: fid, $or: [{ source: trusted({ $ne: "public" }) }, { emailConfirmedAt: trusted({ $ne: null }) }] })
       .select("+where +requester kidIds source helperId deedTypeId customText when suggestedTipCents status createdAt emailConfirmedAt decidedAt deedId closedAt purgeAt")
       .sort({ createdAt: 1 })
       .lean<OfferDoc[]>(),
+    // `emailConfirmedAt: null` also matches a missing field (never confirmed).
+    DeedOffer.countDocuments({ familyId: fid, source: "public", emailConfirmedAt: null }),
   ]);
+  // Belt and braces: the same rule in code (pure, unit-tested), in case the query above is ever loosened.
   const shownOffers = offerRows.filter(offerReachedParent);
   const typeIds = [...deeds.map((d) => d.deedTypeId), ...shownOffers.map((o) => o.deedTypeId)].filter(Boolean).map(String);
   const [items, deedTypes] = await Promise.all([
@@ -396,6 +402,6 @@ export async function familyDataExport(parent: Parent, locale = "en"): Promise<F
       deleteOn: h.status === "off" && h.offAt ? new Date(new Date(h.offAt).getTime() + FAMILY_HELPER_PURGE_DAYS * DAY_MS) : null,
     })),
     goodDeedOffers: shownOffers.map((o) => offerForExport(o, { kid: nameOf, helper: helperName, deed: deedTitle })),
-    unconfirmedRequests: offerRows.length - shownOffers.length,
+    unconfirmedRequests,
   };
 }

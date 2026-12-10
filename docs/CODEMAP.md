@@ -1804,7 +1804,7 @@ approves every one before a child sees it; the place (`where`) and a requester's
     §5d). Privacy ICU values {confirmHours} {purgeDays} {helperDays} come from limits.ts. Privacy `news` names helpers
     + people who ask. PRIVACY / TERMS / PARENT_CONSENT versions all `2026-12-09` (no forced re-accept, as S7).
   - Shared names: `DEED_HELPER_LOCKS` {kidRequests, helperOffers, familyHelpers} in @repo/lib/deed-offers (families
-    can't import @repo/deeds, and erase must take the SAME locks as the engine). `LINK_LIKE_RE` refuses web/email
+    can't import @repo/deeds, and erase must take the SAME locks as the engine). `looksLinkLike` refuses web/email
     addresses in a helper's display name (it is printed in the invite email to a parent-typed address).
   - Export (@repo/families/data-export): `goodDeedHelpers` (name, email, status, invitedBy, children first names, invited/accepted,
     switchedOffAt, deleteOn = offAt + FAMILY_HELPER_PURGE_DAYS), `goodDeedOffers` via pure `offerForExport` (no ids;
@@ -1836,6 +1836,19 @@ approves every one before a child sees it; the place (`where`) and a requester's
     offer only the family step can catch, requester news kept). Regressions: browser-snap-privacy 68/68 (version
     checks now ">="), browser-family-our-data 12/12, deed-offers 44/44, browser-deed-requests 38/38,
     browser-deed-helpers 34/34. No new pages.
+  - Review fixes (H5): (1) helper accept page has a REQUIRED unticked "I'm 18 or older and agree to the Terms of
+    Service and the Privacy Policy" box (links, `Helpers.accept.adult` + `errors.adult` EN+ES); the action maps
+    `adult`, `acceptHelperInvite(raw, {email, news, adult})` refuses false (`error: "adult"`) before anything is
+    used/saved/subscribed; audit helper.accept `adult: true`. (2) `FamilyHelper.offBy` ("parent" | "helper") set
+    by `switchOffInSession`; `switchHelperOn` with offBy "helper" → mode "invited" (acceptedAt cleared: a person's
+    own stop can't be undone by the parent), offBy cleared on any switch-on / re-invite; audit helper.on
+    `selfStopped`. (3) Export reads only offers that reached the parent IN THE QUERY (`$or` source≠public |
+    emailConfirmedAt≠null, trusted()) + `countDocuments` for `unconfirmedRequests` (a stranger can't swell the
+    export with unconfirmed junk); `offerReachedParent` kept as belt and braces. (4) `looksLinkLike(s)` (NFKC, then
+    `LINK_LIKE_RE` = scheme:// | www. | @ | letter/digit + dot/。 + 2+ letters: ANY ending) replaces the ending list.
+    Tests: lib deed-privacy +1 (endings, fullwidth, IDN, more real names); E2E privacy +1 (the export's DeedOffer
+    find captured via mongoose debug excludes the unconfirmed row), helpers +5 (18+ box shown/links, server refusal
+    with nothing saved, email kept, offBy parent/helper, self-stopped switch-on → invited).
 
 ## Open items / TODO
 

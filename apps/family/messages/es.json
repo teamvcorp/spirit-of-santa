@@ -1267,6 +1267,7 @@
       "emailHint": "Para enviarte tu enlace personal de ayudante.",
       "news": "También te enviaremos noticias de Spirit of Santa. Cancela la suscripción cuando quieras con un clic.",
       "newsNote": "Puedes desmarcar esta casilla: ayudar funciona igual.",
+      "adult": "Tengo 18 años o más y acepto los <terms>Términos del servicio</terms> y la <privacy>Política de privacidad</privacy>.",
       "accept": "Aceptar y ser ayudante",
       "invalid": "Este enlace de invitación ya no es válido (usado, vencido o retirado). Pide uno nuevo a los padres.",
       "done": "¡Ya eres ayudante! Gracias.",
@@ -1277,6 +1278,7 @@
         "rateLimited": "Demasiados intentos. Espera unos minutos y vuelve a intentarlo.",
         "email": "Escribe un correo válido.",
         "emailTaken": "Este correo ya pertenece a uno de los ayudantes de esta familia.",
+        "adult": "Marca la casilla para confirmar que tienes 18 años o más y aceptas los Términos del servicio y la Política de privacidad.",
         "invalidLink": "Este enlace de invitación ya no es válido (usado, vencido o retirado). Pide uno nuevo a los padres."
       }
     },

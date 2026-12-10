@@ -246,18 +246,26 @@ export const DEED_HELPER_LOCKS = {
  * name is the ONE typed value that goes into the invite email ("Hello {helperName}!"), and that email goes to an
  * address the parent typed. Escaping stops HTML, but mail apps still turn "bit.ly/x" into a clickable link, so a
  * paying account could use our sender to deliver a phishing link. A person's name never needs one, so it is refused.
- * Deliberately narrow (common link endings only) so names like "J. Smith" or "St. Mary's coach" still pass.
+ *
+ * H5 review fix: NOT a list of link endings. Mail apps link ANY real ending (.de, .shop, .store, .click, ...), so the
+ * rule is "a letter/digit, a dot, then 2+ letters" (a domain's last dot always looks like that). Names still pass
+ * because a person's dot is followed by a space or by one initial: "J. Smith", "Dr. Li", "St. Mary's", "Coach J.R.".
+ * Use looksLinkLike (below), which NFKC-normalises first so fullwidth look-alikes ("gift\uFF0Ecom", "\uFF48\uFF54\uFF54\uFF50\uFF1A\uFF0F\uFF0F")
+ * become the plain characters; "\u3002" (U+3002) survives NFKC, so it is listed as a dot on purpose.
  */
-export const LINK_LIKE_RE = /(?:[a-z][a-z0-9+.-]*:\/\/|www\.|@|[a-z0-9-]\.(?:com|net|org|info|biz|io|co|ly|me|us|app|link|site|online|xyz|top|ru|cn|gg|tk)\b)/i;
+export const LINK_LIKE_RE = /(?:[a-z][a-z0-9+.-]*:\/\/|www\.|@|[\p{L}\p{N}-][.\u3002]\p{L}{2,})/iu;
+
+/** True when `s` (after NFKC) looks like a web or email address. The ONE check for names that go into emails. */
+export const looksLinkLike = (s: string): boolean => LINK_LIKE_RE.test(s.normalize("NFKC"));
 
 /**
  * The parent's "Invite a helper" form. `email` is OPTIONAL: "Invite by text" makes the invite with no email and the
  * parent sends the link from their OWN phone (the helper types their email on the accept page). `displayName` is the
- * only free text that ever goes into the invite email (escaped there, like every value; no link-like text: LINK_LIKE_RE).
+ * only free text that ever goes into the invite email (escaped there, like every value; no link-like text: looksLinkLike).
  */
 export const helperInviteInputSchema = z
   .object({
-    displayName: plainText(HELPER_NAME_MAX).refine((s) => !LINK_LIKE_RE.test(s), "no web or email addresses in a name"),
+    displayName: plainText(HELPER_NAME_MAX).refine((s) => !looksLinkLike(s), "no web or email addresses in a name"),
     email: z
       .union([z.literal(""), z.email().max(254)])
       .optional()

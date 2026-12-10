@@ -1267,6 +1267,7 @@
       "emailHint": "So we can send you your personal helper link.",
       "news": "We'll also send you Spirit of Santa news. Unsubscribe any time with one click.",
       "newsNote": "You can untick this: helping works the same either way.",
+      "adult": "I'm 18 or older and I agree to the <terms>Terms of Service</terms> and the <privacy>Privacy Policy</privacy>.",
       "accept": "Accept and become a helper",
       "invalid": "This invitation link isn't valid any more (used, expired, or withdrawn). Ask the parent for a new one.",
       "done": "You're a helper now. Thank you!",
@@ -1277,6 +1278,7 @@
         "rateLimited": "Too many tries. Please wait a few minutes and try again.",
         "email": "Please enter a valid email address.",
         "emailTaken": "This email already belongs to one of this family's helpers.",
+        "adult": "Please tick the box to confirm you are 18 or older and agree to the Terms of Service and the Privacy Policy.",
         "invalidLink": "This invitation link isn't valid any more (used, expired, or withdrawn). Ask the parent for a new one."
       }
     },

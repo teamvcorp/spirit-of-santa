@@ -27,7 +27,12 @@ const stripePromise = publishableKey ? loadStripe(publishableKey) : null;
  * `payLater` = the "Pay later by text" section (server-rendered, passed in so it can be HIDDEN while Stripe's form is
  * open: on phones it sat right under the card form and people took it for the only way to pay, owner 2026-11-08).
  */
-export function QrActions({ token, kidName, rate, canTip, giving, payLater }: { token: string; kidName: string; rate: string; canTip: boolean; giving: ReactNode; payLater?: ReactNode }) {
+/**
+ * suggestedCents (deed helpers H4) = the deed came from an offer and the person who asked suggested this tip (a current
+ * preset, checked on the server): it starts selected, with a line saying tips are never required. Still optional, and
+ * the amount is re-checked on the server like any other.
+ */
+export function QrActions({ token, kidName, rate, canTip, giving, payLater, suggestedCents }: { token: string; kidName: string; rate: string; canTip: boolean; giving: ReactNode; payLater?: ReactNode; suggestedCents?: number }) {
   const t = useTranslations("Qr");
   const [thank, thankFormAction, thanking] = useActionState(thankAction, { status: "idle" } as ThankState);
   const [tip, tipFormAction, tipping] = useActionState(tipAction, { status: "idle" } as TipState);
@@ -107,7 +112,12 @@ export function QrActions({ token, kidName, rate, canTip, giving, payLater }: { 
           )}
           <LocaleField />
           <input type="hidden" name="token" value={token} />
-          <AmountPicker values={tip.values} initial={TIP_PRESETS_CENTS[0]} legend={t("tipTitle")} otherLabel={t("other")} otherAmountLabel={t("otherAmount")} />
+          {suggestedCents && (
+            <p className="text-sm font-medium" data-testid="suggested-tip">
+              {t("suggestedTip", { amount: formatCents(suggestedCents) })}
+            </p>
+          )}
+          <AmountPicker values={tip.values} initial={suggestedCents ?? TIP_PRESETS_CENTS[0]} legend={t("tipTitle")} otherLabel={t("other")} otherAmountLabel={t("otherAmount")} />
           <NewsOptInBox />
           <Button type="submit" variant="secondary" pending={tipping} disabled={!hydrated} className="self-start">
             {t("tipButton")}

@@ -23,7 +23,10 @@
  *    subscribeProvenEmail, which never re-subscribes someone who unsubscribed.
  */
 import "server-only";
-import { ActionToken, connectDb, Family, trusted, withTransaction } from "@repo/db";
+import { ActionToken, AuditLog, connectDb, Family, Kid, trusted, withTransaction } from "@repo/db";
+import { ownFamilyId, type Parent } from "@repo/auth/family-owner";
+import { publicAsksOn } from "@repo/lib/deed-offers";
+import { normalizeObjectId } from "@repo/lib/ids";
 import { subscribeProvenEmail } from "@repo/auth/news";
 import { createActionToken, hashToken, voidToken } from "@repo/auth/tokens";
 import { localizePath } from "@repo/i18n/paths";
@@ -45,7 +48,9 @@ export async function requestFormFor(kidToken: unknown, locale: Locale, now = ne
   const kid = await kidForDonationToken(kidToken);
   if (!kid || kid.registration?.status !== "registered") return null;
   if (!(await Family.exists({ _id: String(kid.familyId), deletionRequestedAt: null }))) return null;
-  // TODO(H4): return null when the parent switched this child's `publicAsks` off (createPublicRequest refuses too).
+  // H4: the parent switched "strangers may ask" off for this child: no form (createPublicRequest and the confirm click
+  // refuse too, with the same publicAsksOn rule). A tip through the link still works.
+  if (!publicAsksOn(kid)) return null;
   const { open, ...rest } = await offerFormOptions(locale, now);
   return { ...rest, canAsk: open };
 }
@@ -164,4 +169,33 @@ export async function confirmDeedRequest(raw: unknown, now = new Date()): Promis
     }
   }
   return { ok: true };
+}
+
+// ── The parent's switch (H4) ────────────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * The parent's "Let people ask {name} for good deeds" switch on /parent/kids/[id] (PIN checked by the caller AND the
+ * server action). Own family only. Compare-and-set on the OLD value, so a double click or two tabs write (and audit)
+ * once; pressing "off" when it is already off is a quiet success. Turning it off:
+ *  - hides the /k/ "Ask for a good deed" form and the kid page's Share button;
+ *  - makes createPublicRequest AND the confirm click refuse (requests already waiting for the parent stay, so the parent
+ *    can still answer them; nothing reaches the child without a Yes anyway);
+ *  - leaves the tip on the /k/ link working. "Make a new link" (existing) is how a parent cuts off old shares.
+ */
+export async function setPublicAsks(parent: Parent, rawKidId: string, on: boolean): Promise<{ ok: boolean }> {
+  const kidId = normalizeObjectId(rawKidId);
+  const fid = await ownFamilyId(parent);
+  if (!kidId || !fid || typeof on !== "boolean") return { ok: false };
+  await connectDb();
+  return withTransaction(async (session) => {
+    // Old value: OFF is only an explicit false; ON is true OR missing (children saved before the field existed).
+    const from = on ? { publicAsks: false } : { publicAsks: trusted({ $ne: false }) };
+    const r = await Kid.updateOne({ _id: kidId, familyId: fid, archivedAt: null, ...from }, { $set: { publicAsks: on } }, { session });
+    if (r.modifiedCount === 0) {
+      // Already that way (double click), or not this family's child: tell the two apart without writing anything.
+      return { ok: Boolean(await Kid.exists({ _id: kidId, familyId: fid, archivedAt: null }).session(session)) };
+    }
+    await AuditLog.create([{ actorUserId: parent.id, action: "kid.public_asks", targetType: "kid", targetId: kidId, details: { on } }], { session });
+    return { ok: true };
+  });
 }

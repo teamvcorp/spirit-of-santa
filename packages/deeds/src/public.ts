@@ -19,12 +19,30 @@ import { getSeasonState, giftWindow } from "@repo/stores/season";
 import { localized } from "./catalog.ts";
 import { hashDeedToken, isDeedToken } from "./qr.ts";
 import { isThankNote, type ThankNote } from "@repo/lib/thank-notes";
+import { suggestedPreset } from "@repo/lib/deed-offers";
 
 export type PublicDeed =
   | { state: "invalid" }
   | { state: "used"; outcome?: string }
   | { state: "expired" }
-  | { state: "open"; kidName: string; familyAlias?: string; deed?: string; seasonOpen: boolean; givingOpen: boolean; givingPaused: boolean; givingEndsAt: Date; givingLastDay: Date; /** server-side only (never rendered) */ deedId: string };
+  | {
+      state: "open";
+      kidName: string;
+      familyAlias?: string;
+      deed?: string;
+      seasonOpen: boolean;
+      givingOpen: boolean;
+      givingPaused: boolean;
+      givingEndsAt: Date;
+      givingLastDay: Date;
+      /** server-side only (never rendered) */
+      deedId: string;
+      /**
+       * Deed helpers H4: the deed came from an offer whose asker suggested this tip (a current preset): the tip form
+       * pre-selects it, with "Suggested by the person who asked. Tips are never required." Thanks stay free.
+       */
+      suggestedTipCents?: number;
+    };
 
 type DeedLite = {
   _id: unknown;
@@ -37,6 +55,7 @@ type DeedLite = {
   outcome?: string | null;
   qrUsedAt?: Date | null;
   expiresAt?: Date | null;
+  suggestedTipCents?: number | null;
 };
 
 /** Visitor-level limit on QR lookups/actions (tokens are unguessable; this just blunts scripts). */
@@ -48,7 +67,7 @@ async function findDeed(token: unknown): Promise<DeedLite | null> {
   if (!isDeedToken(token)) return null;
   await connectDb();
   return Deed.findOne({ qrTokenHash: hashDeedToken(token) })
-    .select("kidId familyId deedTypeId customDescription customReview status outcome qrUsedAt expiresAt")
+    .select("kidId familyId deedTypeId customDescription customReview status outcome qrUsedAt expiresAt suggestedTipCents")
     .lean<DeedLite>();
 }
 
@@ -80,6 +99,7 @@ async function view(token: unknown, locale: string): Promise<View> {
       familyAlias: publicFamilyAlias(fam),
       deed,
       ...season,
+      ...(suggestedPreset(d.suggestedTipCents) ? { suggestedTipCents: suggestedPreset(d.suggestedTipCents) } : {}),
     },
     deed: d,
   };

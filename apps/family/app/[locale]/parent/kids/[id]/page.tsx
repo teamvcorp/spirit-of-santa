@@ -14,6 +14,7 @@ import { parentSnapView } from "@repo/families/photo-gifts";
 import { formatLongDate } from "@repo/lib/format";
 import { PHOTO_GIFT_RETENTION_DAYS } from "@repo/lib/limits";
 import { SnapMaxForm, SnapOptInForm } from "./snap-forms";
+import { PublicAsksForm } from "./sharing-form";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("Parent");
@@ -62,6 +63,25 @@ async function SnapCard({ params }: { params: PageProps<"/[locale]/parent/kids/[
   );
 }
 
+/**
+ * Deed helpers H4: may people holding this child's donation link ask for a good deed (and does the child's page show a
+ * Share button)? ON by default; only for registered children (only they have a donation link).
+ */
+async function SharingCard({ params }: { params: PageProps<"/[locale]/parent/kids/[id]">["params"] }) {
+  await connection();
+  const { id } = await params;
+  const parent = await requireUnlockedPage(`/parent/kids/${id}`);
+  const kid = await getKid(parent, id);
+  if (!kid?.registered) return null;
+  const t = await getTranslations("DeedOffers.sharing");
+  return (
+    <Card className="mt-6" data-testid="sharing-card">
+      <h2 className="mb-2 text-lg font-semibold">{t("title")}</h2>
+      <PublicAsksForm kidId={kid.id} name={kid.firstName} on={kid.publicAsks} />
+    </Card>
+  );
+}
+
 export default async function EditKidPage(props: PageProps<"/[locale]/parent/kids/[id]">) {
   const t = await getTranslations("Parent");
   return (
@@ -75,6 +95,9 @@ export default async function EditKidPage(props: PageProps<"/[locale]/parent/kid
           <Guarded params={props.params} />
         </Suspense>
       </Card>
+      <Suspense fallback={null}>
+        <SharingCard params={props.params} />
+      </Suspense>
       <Suspense fallback={null}>
         <SnapCard params={props.params} />
       </Suspense>

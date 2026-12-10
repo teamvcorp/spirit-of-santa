@@ -48,3 +48,13 @@ export const recordDeedSchema = z.union([
   z.object({ choice: z.string().regex(/^[0-9a-f]{24}$/i, "invalid").transform((v) => v.toLowerCase()), other: z.string().optional() }),
   z.object({ choice: z.literal("other"), other: otherDeedSchema }),
 ]);
+
+/**
+ * Deed helpers H4: the deed form's "From an offer" choice is the radio value "offer:<offerId>" (one of the child's
+ * approved offers). Only the id is taken from the browser; WHAT the deed is comes from the offer on the server.
+ * null = not an offer choice (the form then uses recordDeedSchema).
+ */
+export function offerChoice(choice: unknown): string | null {
+  const m = typeof choice === "string" ? /^offer:([0-9a-f]{24})$/i.exec(choice) : null;
+  return m ? m[1]!.toLowerCase() : null;
+}

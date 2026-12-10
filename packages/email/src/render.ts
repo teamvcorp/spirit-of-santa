@@ -119,10 +119,15 @@ export type EmailTemplates = {
   deedRequestConfirm: { link: string };
   deedRequestYes: { link: string };
   deedRequestNo: { link: string };
+  /**
+   * Deed helpers H4, to a PUBLIC REQUESTER (transactional): the child did the deed they asked for. link = the deed's
+   * single-use thank-you page (/d/<token>). Same rule as above: only the link, never names, the deed or the place.
+   */
+  deedOfferDone: { link: string };
 };
 
 /** Security alerts and "you already have an account": "ignore this email" would be wrong advice. */
-const NO_IGNORE_LINE: ReadonlySet<EmailTemplateName> = new Set(["accountExists", "mfaEnabled", "passwordChanged", "accountDeleted", "accountDeletionStarted", "giftOnItsWayClosing", "donationReceipt", "storeOrders", "giftOnItsWay", "surpriseOnItsWay", "photoGiftAdded", "photoGiftCheck", "familyDigest", "cutoffReminder", "payUpReminder", "partnerFeeInvoice", "partnerFeePaid", "deedOfferWaiting", "deedRequestYes", "deedRequestNo"]);
+const NO_IGNORE_LINE: ReadonlySet<EmailTemplateName> = new Set(["accountExists", "mfaEnabled", "passwordChanged", "accountDeleted", "accountDeletionStarted", "giftOnItsWayClosing", "donationReceipt", "storeOrders", "giftOnItsWay", "surpriseOnItsWay", "photoGiftAdded", "photoGiftCheck", "familyDigest", "cutoffReminder", "payUpReminder", "partnerFeeInvoice", "partnerFeePaid", "deedOfferWaiting", "deedRequestYes", "deedRequestNo", "deedOfferDone"]);
 
 /**
  * Winter Night look for emails (Phase 8.5.4). Same values as the site palette in

@@ -19,7 +19,7 @@ import { MAX_CHECKOUT_MS, MIN_CHECKOUT_MS } from "@repo/lib/limits";
 import { publicFamilyAlias, publicSeason } from "./public.ts";
 import { donationToken, hashDeedToken, isDeedToken, qrDataUrl } from "./qr.ts";
 
-type KidLite = { _id: unknown; familyId: unknown; displayName: string; registration?: { status?: string | null } | null; donationLinkVersion?: number | null };
+type KidLite = { _id: unknown; familyId: unknown; displayName: string; registration?: { status?: string | null } | null; donationLinkVersion?: number | null; publicAsks?: boolean | null };
 
 // ── Parent side ────────────────────────────────────────────────────────────────────────
 /**
@@ -77,7 +77,7 @@ async function findKid(token: unknown): Promise<KidLite | null> {
   if (!isDeedToken(token)) return null;
   await connectDb();
   return Kid.findOne({ donationTokenHash: hashDeedToken(token), archivedAt: null })
-    .select("familyId displayName registration.status donationLinkVersion")
+    .select("familyId displayName registration.status donationLinkVersion publicAsks")
     .lean<KidLite>();
 }
 

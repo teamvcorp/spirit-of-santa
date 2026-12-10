@@ -2,6 +2,9 @@
  * A kid's own page (opened from the kid selector; NO PIN: kids use it). Shows points and their
  * deeds; a usable deed shows its QR code to hold up for the person they helped.
  * Recording a NEW deed needs the parent PIN (/kids/[id]/deed).
+ * Deed helpers H4: "Good deeds you can do" = offers the parent APPROVED (deed, who from, when; NEVER the place, a
+ * contact or a requester's name: listKidBoard reads a fixed field list), and a Share button for the donation link
+ * while the parent leaves "people may ask for good deeds" on (Kid.publicAsks).
  */
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
@@ -12,6 +15,10 @@ import { getKid } from "@repo/families/kids";
 import { kidTally } from "@repo/families/votes";
 import { localized } from "@repo/deeds/catalog";
 import { listKidDeeds } from "@repo/deeds/deeds";
+import { listKidBoard } from "@repo/deeds/offers";
+import { startOfDayInZone } from "@repo/lib/season";
+import { formatLongDate } from "@repo/lib/format";
+import { ShareLinkButton } from "@/components/share-link-button";
 import { donationLink, qrImage } from "@repo/deeds/donate";
 import { ResetLinkForm } from "./donation-card";
 import { WishListCard } from "./wish-list-card";
@@ -49,6 +56,9 @@ async function Content({ params }: { params: PageProps<"/[locale]/kids/[id]">["p
   const notes = await getTranslations("Qr.notes");
   const gifts = await getTranslations("Gifts");
   const title = (d: (typeof deeds)[number]) => d.custom || localized(d.title, locale) || t("aDeed");
+  const lang = locale === "es" ? "es" : "en";
+  const board = (await listKidBoard(parent, id, lang)) ?? [];
+  const tb = await getTranslations("DeedOffers.board");
   return (
     <>
       {/* Night band (Phase 8.5): the child's name, their Christmas Magic and Santa's list. */}
@@ -68,6 +78,24 @@ async function Content({ params }: { params: PageProps<"/[locale]/kids/[id]">["p
       <Celebration funded={wishes.rows.filter((w) => ["fully_funded", "locked", "shipped", "delivered"].includes(w.status)).map((w) => ({ id: w.id, name: w.surprise ? gifts("surpriseName") : w.name }))} />
       {!kid.registered && <Alert className="mb-6">{t("notRegistered")}</Alert>}
       <WishListCard kidId={kid.id} registered={kid.registered} cap={kid.itemCap} list={wishes} snap={{ linkVisible: snap?.linkVisible ?? false, tiles }} />
+      {/* H4: hidden when empty. A neighbor who asked is always "a neighbor" here, never their name. */}
+      {board.length > 0 && (
+        <Card className="mb-6">
+          <h2 className="mb-1 text-lg font-semibold">{tb("title")}</h2>
+          <p className="mb-3 text-sm text-muted">{tb("intro")}</p>
+          <ul className="flex flex-col divide-y divide-foreground/10" data-testid="kid-board">
+            {board.map((o) => (
+              <li key={o.id} className="py-3" data-testid="kid-board-row" data-id={o.id}>
+                <p className="font-semibold">{o.deed ?? tb("aDeed")}</p>
+                <p className="text-sm text-muted">
+                  {o.from.kind === "helper" ? tb("fromHelper", { name: o.from.name }) : tb("fromNeighbor")} ·{" "}
+                  {tb("when", { date: formatLongDate(startOfDayInZone(o.when.day), lang), part: tb(`parts.${o.when.part}`) })}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
       {donate && (
         <Card className="mb-6">
           <h2 className="mb-1 text-lg font-semibold">{t("donateTitle")}</h2>
@@ -77,6 +105,10 @@ async function Content({ params }: { params: PageProps<"/[locale]/kids/[id]">["p
             <img src={donate.image} alt={t("donateQrAlt")} width={220} height={220} className="rounded-lg bg-white p-2" data-donate-url={donate.url} />
             <div className="flex flex-col gap-3">
               <p className="break-all text-sm">{donate.url}</p>
+              {/* H4: only while the parent leaves sharing on (off = the /k/ ask form is gone too; the tip still works). */}
+              {kid.publicAsks && (
+                <ShareLinkButton url={donate.url} title={tb("shareTitle")} text={tb("shareText", { name: kid.displayName })} shareLabel={tb("share")} copyLabel={tb("copy")} copiedLabel={tb("copied")} />
+              )}
               <ResetLinkForm kidId={kid.id} />
             </div>
           </div>

@@ -4,6 +4,7 @@
  *
  *   sendRequestConfirmEmail   "confirm your request" link (48 h): until it is clicked the parent sees nothing
  *   notifyRequesterDecision   the parent's answer: "The family said yes. A parent will contact you." / "not this time"
+ *   notifyRequesterDeedDone   H4: the child did the deed: a link to its thank-you page (/d/<token>) to thank or tip
  *
  * Privacy + anti-spam rules (why the templates take ONLY a link):
  *  - NO user-typed text in any of them: not the requester's name, not the deed, not the place. The confirm email goes
@@ -21,6 +22,7 @@ import { sendEmail } from "@repo/email";
 import { localizePath } from "@repo/i18n/paths";
 import { DEFAULT_LOCALE, isLocale, type Locale } from "@repo/lib/locales";
 import { familyAppOrigin } from "@repo/stores/urls";
+import { deedToken } from "./qr.ts";
 
 /** The confirm email (link = the /ask/confirm page with the single-use token). */
 export async function sendRequestConfirmEmail(to: string, locale: Locale, link: string, offerId: string): Promise<boolean> {
@@ -54,5 +56,32 @@ export async function notifyRequesterDecision(offerId: string, answer: "yes" | "
     });
   } catch (err) {
     console.error("[deed-requests] answer email failed:", err instanceof Error ? err.message : "unknown");
+  }
+}
+
+/**
+ * H4: the parent recorded the deed this requester asked for (offer → done). Email them, in THEIR language, the deed's
+ * thank-you page: the SAME single-use /d/<token> link the child's QR code holds. Whoever uses it first (the requester
+ * from this email, or someone scanning the child's code) says thanks or tips; after that the page says it was already
+ * used. The email carries ONLY that link: no family, child, deed text or place (the requester still never learns who
+ * the family is from us). Called after recordDeed's transaction committed; idempotent per offer; never throws.
+ */
+export async function notifyRequesterDeedDone(offerId: string, deedId: string): Promise<void> {
+  try {
+    await connectDb();
+    const offer = await DeedOffer.findOne({ _id: offerId, source: "public", status: "done", deedId }).select("+requester locale").lean<{ requester?: { email?: string }; locale?: string }>();
+    const to = offer?.requester?.email;
+    if (!to) return;
+    const locale = isLocale(offer.locale) ? offer.locale : DEFAULT_LOCALE;
+    await sendEmail({
+      to,
+      locale,
+      template: "deedOfferDone",
+      values: { link: `${familyAppOrigin()}${localizePath(`/d/${deedToken(deedId)}`, locale)}` },
+      idempotencyKey: `deed-offer-done/${offerId}`,
+    });
+  } catch (err) {
+    // Message only: never the address or the link (the link is a secret: it can thank or tip once).
+    console.error("[deed-requests] deed-done email failed:", err instanceof Error ? err.message : "unknown");
   }
 }

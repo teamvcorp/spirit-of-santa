@@ -4,7 +4,8 @@
 //  2. the kid board never carries the place or a stranger's contact details.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { decideOfferFilter, KID_BOARD_FIELDS, toKidBoardRow } from "../src/offers.ts";
+import { decideOfferFilter, KID_BOARD_FIELDS, linkOfferFilter, toKidBoardRow } from "../src/offers.ts";
+import { deedFieldsFromOffer } from "../src/deeds.ts";
 
 const OFFER = "a".repeat(24);
 const FAMILY = "b".repeat(24);
@@ -76,4 +77,34 @@ test("kid board: a helper shows by the name the parent typed; a catalog deed by 
   // A helper the family no longer has (erased) falls back to "a neighbor", never an id.
   const gone = toKidBoardRow({ _id: OFFER, source: "helper", helperId, customText: "Sweep", when: { day: "2026-12-12", part: "any" } }, new Map(), new Map());
   assert.deepEqual(gone.from, { kind: "neighbor" });
+});
+
+// ── H4: finishing a deed from an offer ──────────────────────────────────────────────────────────────────────────────
+const KID = "d".repeat(24);
+const OTHER_KID = "e".repeat(24);
+const approvedOffer = () => ({ _id: OFFER, familyId: FAMILY, kidIds: KID, status: "approved", expiresAt: new Date(NOW.getTime() + 86_400_000) });
+
+test("H4 link offer → deed: one deed at most (the second attempt finds nothing), own family + this child + not expired", () => {
+  const doc: Record<string, unknown> = approvedOffer();
+  assert.equal(matches(linkOfferFilter(OFFER, FAMILY, KID, NOW), doc), true);
+  doc.status = "done"; // the first record's $set
+  assert.equal(matches(linkOfferFilter(OFFER, FAMILY, KID, NOW), doc), false, "a second tab / double click must not link it again");
+  assert.equal(matches(linkOfferFilter(OFFER, OTHER_FAMILY, KID, NOW), approvedOffer()), false, "another family");
+  assert.equal(matches(linkOfferFilter(OFFER, FAMILY, OTHER_KID, NOW), approvedOffer()), false, "a child the offer doesn't name");
+  for (const status of ["unconfirmed", "pending_parent", "declined", "expired", "cancelled"]) {
+    assert.equal(matches(linkOfferFilter(OFFER, FAMILY, KID, NOW), { ...approvedOffer(), status }), false, status);
+  }
+  assert.equal(matches(linkOfferFilter(OFFER, FAMILY, KID, NOW), { ...approvedOffer(), expiresAt: NOW }), false, "expired at this instant");
+});
+
+test("H4 deed fields from an offer: catalog type or reviewed 'Other' text, preset tip only, never the place or contacts", () => {
+  const TYPE = "f".repeat(24);
+  assert.deepEqual(deedFieldsFromOffer({ _id: OFFER, deedTypeId: TYPE, suggestedTipCents: 500 }), { offerId: OFFER, suggestedTipCents: 500, deedTypeId: TYPE });
+  // "Other" text was typed by a helper or a stranger: the same admin review as a parent's "Other" text.
+  assert.deepEqual(deedFieldsFromOffer({ _id: OFFER, customText: "  Rake leaves  " }), { offerId: OFFER, customDescription: "Rake leaves", customReview: "pending" });
+  assert.equal(deedFieldsFromOffer({ _id: OFFER, suggestedTipCents: 123, deedTypeId: TYPE })?.suggestedTipCents, undefined, "not a preset any more → no suggestion");
+  assert.equal(deedFieldsFromOffer({ _id: OFFER, customText: "   " }), null, "an offer that describes nothing is refused");
+  const withExtras = { _id: OFFER, deedTypeId: TYPE, where: "SECRET PLACE", requester: { name: "Pat", email: "p@example.com" } } as Parameters<typeof deedFieldsFromOffer>[0];
+  const out = JSON.stringify(deedFieldsFromOffer(withExtras));
+  assert.ok(!out.includes("SECRET") && !out.includes("Pat") && !out.includes("example.com"), out);
 });

@@ -554,6 +554,7 @@
     "family_delete_finalized": "Closing family account deleted",
     "ledger_backfill_spend": "Ledger correction (spend at lock)",
     "kid_donation_link_reset": "Donation link replaced",
+    "kid_public_asks": "Public good-deed asks switched on/off",
     "settings_update": "Settings changed",
     "donations_split": "Community gifts shared",
     "season_reset_run": "Season reset run by hand",

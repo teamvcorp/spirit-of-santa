@@ -3,6 +3,8 @@
  * DISPLAY NAME (+ approved family nickname). Never indexed; no referrer (the token is in the URL).
  * Two things a visitor can do: "Send a tip" (DonateForm, unchanged) and, deed helpers H3, "Ask for a good deed"
  * (RequestForm): the parent approves before the child ever sees it, and the confirm email comes first.
+ * Link previews: this page sets only a title ("A Christmas gift", no name), so shared links show the site's generic
+ * brand card from the layout (never the child's name or picture; checked by scripts/e2e/browser-deed-board.ts).
  */
 import type { Metadata } from "next";
 import { headers } from "next/headers";
@@ -31,7 +33,8 @@ async function Content({ params }: { params: PageProps<"/[locale]/k/[token]">["p
   if (!(await publicLimit(await headers(), "view", 120))) return <Alert tone="error">{t("errors.rateLimited")}</Alert>;
   const page = await getDonationPage(token);
   if (page.state !== "open") return <Alert tone="error">{t("invalid")}</Alert>;
-  // Deed helpers H3: "Ask for a good deed" (null = this link can't take requests; TODO(H4): the parent's publicAsks).
+  // Deed helpers H3: "Ask for a good deed" (null = this link can't take requests, including H4: the parent switched
+  // "people may ask" off for this child; the engine refuses too). The tip above works either way.
   const ask = await requestFormFor(token, locale === "es" ? "es" : "en");
   return (
     <div className="flex flex-col gap-4">

@@ -222,6 +222,12 @@
       "heading": "Not this time",
       "body": "Thank you for asking a Spirit of Santa family for a good deed. The family can't do it this time. Parents decide for many reasons, and this says nothing about you.\n\nThank you for thinking of the children!",
       "button": "Visit Spirit of Santa"
+    },
+    "deedOfferDone": {
+      "subject": "The good deed you asked for is done",
+      "heading": "Your good deed is done!",
+      "body": "The good deed you asked for on Spirit of Santa is done. You can say thank you on its page, and leave a tip if you like. Tips are never required, and a thank-you is free.\n\nThe page works once: if someone already thanked the child for this deed, it will say so.",
+      "button": "Say thank you"
     }
   }
 }

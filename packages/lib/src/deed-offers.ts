@@ -246,3 +246,22 @@ export type HelperInviteInput = z.infer<typeof helperInviteInputSchema>;
 
 /** The helper's own email on the accept page (text invites only; an emailed invite already proved its address). */
 export const helperEmailSchema = z.email().max(254).transform((e) => e.toLowerCase());
+
+// ── H4: sharing + the suggested tip on the deed page ────────────────────────────────────────────────────────────────
+
+/**
+ * May strangers ask this child for a good deed (the /k/ "Ask for a good deed" form + the kid page's Share button)?
+ * Kid.publicAsks defaults to true (owner 2026-12-09: sharing ON by default); a child saved BEFORE the field existed has
+ * no value at all, and that also counts as ON. Only an explicit `false` (the parent switched it off) means off.
+ * ONE rule for the page, the engine (createPublicRequest + the confirm click) and the kid page.
+ */
+export const publicAsksOn = (kid: { publicAsks?: boolean | null } | null | undefined): boolean => Boolean(kid) && kid!.publicAsks !== false;
+
+/**
+ * The tip to pre-select on a deed page that came from an offer: the offer's suggestion ONLY if it is still one of the
+ * preset buttons (the presets may change between the offer and the thank-you; an unknown value would select nothing).
+ * undefined = no suggestion (the page keeps its usual first preset). Tips stay optional either way.
+ */
+export function suggestedPreset(cents: unknown): number | undefined {
+  return typeof cents === "number" && (TIP_PRESETS_CENTS as readonly number[]).includes(cents) ? cents : undefined;
+}

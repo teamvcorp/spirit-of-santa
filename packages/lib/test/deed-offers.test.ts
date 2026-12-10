@@ -11,11 +11,13 @@ import {
   offerExpiresAt,
   offerPurgeAt,
   OPEN_OFFER_STATUSES,
+  publicAsksOn,
   publicRequestInputSchema,
   requestConfirmCutoff,
+  suggestedPreset,
   whenProblem,
 } from "../src/deed-offers.ts";
-import { DEED_OFFER_PURGE_DAYS } from "../src/limits.ts";
+import { DEED_OFFER_PURGE_DAYS, TIP_PRESETS_CENTS } from "../src/limits.ts";
 import { startOfDayInZone } from "../src/season.ts";
 
 const KID = "a".repeat(24);
@@ -94,4 +96,17 @@ test("text fields refuse invisible / direction-flipping characters but keep acce
   const name = (n: string) => publicRequestInputSchema.safeParse({ ...details, requester: { name: n, email: "p@example.com" }, agree: true, adult: true }).success;
   assert.equal(name("Pat‮"), false);
   assert.equal(name("José"), true);
+});
+
+test("H4 sharing: publicAsks is ON unless the parent explicitly switched it off (old kids without the field = on)", () => {
+  assert.equal(publicAsksOn({ publicAsks: true }), true);
+  assert.equal(publicAsksOn({}), true, "a child saved before the field existed");
+  assert.equal(publicAsksOn({ publicAsks: null }), true);
+  assert.equal(publicAsksOn({ publicAsks: false }), false);
+  assert.equal(publicAsksOn(null), false, "no child = nothing to ask");
+});
+
+test("H4 suggested tip: only a current preset is pre-selected; anything else = no suggestion", () => {
+  for (const p of TIP_PRESETS_CENTS) assert.equal(suggestedPreset(p), p);
+  for (const bad of [undefined, null, 0, 1, 123, -500, "500", Number.NaN]) assert.equal(suggestedPreset(bad), undefined, String(bad));
 });

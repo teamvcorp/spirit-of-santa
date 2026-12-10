@@ -15,6 +15,7 @@ import "server-only";
 import { AuditLog, ensureLock, Kid, takeLock, withTransaction } from "@repo/db";
 import { normalizeObjectId } from "@repo/lib/ids";
 import { MAX_KIDS_PER_FAMILY } from "@repo/lib/limits";
+import { publicAsksOn } from "@repo/lib/deed-offers";
 import type { KidInput } from "./schemas.ts";
 
 // The ownership rule lives in @repo/auth/family-owner (single source: import it from there).
@@ -28,6 +29,8 @@ export type KidRow = {
   registered: boolean;
   availableCentipoints: number;
   itemCap: number;
+  /** Deed helpers H4: strangers may ask this child for a good deed + the Share button shows (publicAsksOn: missing = on). */
+  publicAsks: boolean;
 };
 
 type Raw = {
@@ -38,6 +41,7 @@ type Raw = {
   registration?: { status?: string | null } | null;
   availableCentipoints?: number | null;
   itemCap?: number | null;
+  publicAsks?: boolean | null;
 };
 const toRow = (k: Raw): KidRow => ({
   id: String(k._id),
@@ -47,6 +51,7 @@ const toRow = (k: Raw): KidRow => ({
   registered: k.registration?.status === "registered",
   availableCentipoints: k.availableCentipoints ?? 0,
   itemCap: k.itemCap ?? 5,
+  publicAsks: publicAsksOn(k),
 });
 
 

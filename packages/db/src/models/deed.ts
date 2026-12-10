@@ -107,6 +107,16 @@ const deedSchema = new Schema(
     confirmedAt: Date,
     /** Pay-later SMS link expiry (PAY_LATER_LINK_DAYS). Phone numbers are NOT stored. */
     payLaterExpiresAt: Date,
+    /**
+     * Deed helpers H4: recorded "from an offer" (a helper's or a neighbor's approved DeedOffer). Written in the SAME
+     * transaction that moves that offer approved → done (compare-and-set), so an offer is linked to one deed at most.
+     */
+    offerId: objectId("DeedOffer", false),
+    /**
+     * The tip the person who asked suggested (copied from the offer; one of TIP_PRESETS_CENTS when it was made). The
+     * public deed page pre-selects it; tips are never required and the amount is still re-checked at checkout.
+     */
+    suggestedTipCents: centsField(false),
   },
   { timestamps: true, versionKey: false },
 );

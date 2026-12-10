@@ -222,6 +222,12 @@
       "heading": "Esta vez no",
       "body": "Gracias por pedir una buena acción a una familia de Spirit of Santa. Esta vez la familia no puede hacerla. Los padres deciden por muchas razones, y esto no dice nada sobre ti.\n\n¡Gracias por pensar en los niños!",
       "button": "Visitar Spirit of Santa"
+    },
+    "deedOfferDone": {
+      "subject": "La buena acción que pediste está hecha",
+      "heading": "¡Tu buena acción está hecha!",
+      "body": "La buena acción que pediste en Spirit of Santa está hecha. Puedes dar las gracias en su página y dejar una propina si quieres. Las propinas nunca son obligatorias y dar las gracias es gratis.\n\nLa página funciona una sola vez: si alguien ya le dio las gracias al niño por esta acción, lo dirá.",
+      "button": "Dar las gracias"
     }
   }
 }

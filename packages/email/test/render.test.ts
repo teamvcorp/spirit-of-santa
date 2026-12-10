@@ -99,6 +99,13 @@ test("deed helpers H3: requester emails carry only our link (no typed text), bot
   assert.ok(renderEmail("deedRequestYes", { link: "https://www.spiritofsanta.com/" }, "en").text.includes("A parent will contact you"));
   assert.ok(renderEmail("deedRequestNo", { link: "https://www.spiritofsanta.com/" }, "en").text.includes("can't do it this time"));
   assert.ok(renderEmail("deedRequestYes", { link: "https://www.spiritofsanta.com/" }, "es").text.includes("se pondrán en contacto contigo"));
+  // H4: "your good deed is done" carries ONLY the deed's /d/ link (no names); tips never required; no "ignore" line.
+  for (const locale of ["en", "es"] as const) {
+    const done = renderEmail("deedOfferDone", { link: "https://www.spiritofsanta.com/d/abc" }, locale);
+    assert.ok(done.text.includes("https://www.spiritofsanta.com/d/abc") && done.html.includes("https://www.spiritofsanta.com/d/abc"));
+    assert.ok(!done.text.includes("you can ignore this email"));
+  }
+  assert.ok(renderEmail("deedOfferDone", { link: "https://www.spiritofsanta.com/d/abc" }, "en").text.includes("Tips are never required"));
   assert.equal(digestLines("en", [{ kid: "Mia", deeds: 1 }], { offersWaiting: 2 }), "Mia: 1 good deed thanked\n\n2 good-deed offers are waiting for your answer in the parent area.");
   assert.equal(digestLines("es", [], { offersWaiting: 1 }), "1 oferta de buena acción espera tu respuesta en el área de padres.");
   assert.equal(digestLines("en", [{ kid: "Mia", deeds: 1 }]), "Mia: 1 good deed thanked", "no offers line without offers");

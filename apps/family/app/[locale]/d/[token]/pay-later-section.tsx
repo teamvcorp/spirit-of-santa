@@ -20,8 +20,11 @@ import { payLaterAction, type PayLaterState } from "./actions";
 const fmtDay = (iso: string, locale: string) =>
   formatLongDate(new Date(iso), locale);
 
-/** `sent`: a text was already sent for this deed (only one per deed). */
-export function PayLaterSection({ token, sent }: { token: string; sent: { masked: string; expiresAt: string } | null }) {
+/**
+ * `sent`: a text was already sent for this deed (only one per deed). `suggestedCents` (deed helpers H4): the tip the
+ * person who asked suggested starts selected (still optional). Also shown on a helper's own /h/ page for a done deed.
+ */
+export function PayLaterSection({ token, sent, suggestedCents }: { token: string; sent: { masked: string; expiresAt: string } | null; suggestedCents?: number }) {
   const t = useTranslations("PayLater");
   const locale = useLocale();
   const [state, action, pending] = useActionState(payLaterAction, { status: "idle" } as PayLaterState);
@@ -47,7 +50,7 @@ export function PayLaterSection({ token, sent }: { token: string; sent: { masked
       )}
       <LocaleField />
       <input type="hidden" name="token" value={token} />
-      <AmountPicker values={state.values} initial={TIP_PRESETS_CENTS[0]} legend={t("amount")} otherLabel={t("other")} otherAmountLabel={t("otherAmount")} />
+      <AmountPicker values={state.values} initial={suggestedCents ?? TIP_PRESETS_CENTS[0]} legend={t("amount")} otherLabel={t("other")} otherAmountLabel={t("otherAmount")} />
       <PayLaterFields phone={state.phone} />
       <Button type="submit" variant="secondary" pending={pending} disabled={!hydrated} className="self-start">
         {t("button")}

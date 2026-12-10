@@ -1706,7 +1706,7 @@ approves every one before a child sees it; the place (`where`) and a requester's
     InviteForm/HelperRow/`SharePanel` = sms:?&body= link + Web Share + copy; we never text invites), link from /parent;
     `/helper/accept?token=` (peek on GET, POST accepts; news box PRE-TICKED with the owner's disclosure, untickable);
     `/h/[token]` (noindex, no-referrer, publicLimit, honeypot; post form, own offers + status, "Stop being a helper";
-    TODO(H4) hook for thanks/tip + pay-later on done offers). /parent/notifications shows "Good-deed offers".
+    thanks/tip + pay-later on done offers: done in H4). /parent/notifications shows "Good-deed offers".
   - Audit: deed_offer.cancel, helper.on, helper.kids (admin labels EN+ES).
   - Tests: deeds helpers.test (7: token versioning/label/key, off filter, cancellable statuses, junk link, invite Zod),
     email render (+1), db models (+1), families notifications (requests default on). E2E
@@ -1721,7 +1721,7 @@ approves every one before a child sees it; the place (`where`) and a requester's
   - (Was open: the waiting-offers line in the parent's DAILY DIGEST. DONE in H3, see below.)
 - **H3 public requests (DONE, branch deed-helpers):**
   - Service `@repo/deeds/requests` (the flow around the H1 engine): `requestFormFor(kidToken, locale)` (null = link
-    can't take requests; `canAsk` = season open|frozen; TODO(H4) publicAsks), pure `publicRequestFromForm` (form →
+    can't take requests, incl. H4 publicAsks off; `canAsk` = season open|frozen), pure `publicRequestFromForm` (form →
     engine shape, only reshapes) + `visibleOutcome` (dailyLimit answers like success = no enumeration),
     `submitPublicRequest` (createPublicRequest → ActionToken `deed_request_confirm` with `{cancelOlder:false}` → email;
     mail failure voids the token), `confirmDeedRequest(rawToken)` (token used + `confirmRequestInSession` in ONE tx;
@@ -1762,6 +1762,43 @@ approves every one before a child sees it; the place (`where`) and a requester's
     requests (it bounds confirm emails to one inbox); per-visitor limit unchanged. Tests: turbo 47/47 (281 unit),
     deed-offers 44/44, browser-deed-requests 38/38 (junk-doesn't-block, confirm up to cap, "busy" keeps link unused,
     silent create past cap), browser-deed-helpers 34/34.
+- **H4 board + finish + share (DONE, branch deed-helpers):**
+  - Kid board: `/kids/[id]` (no PIN) card "Good deeds you can do" (`data-testid kid-board`, rows `kid-board-row` data-id)
+    = H1 `listKidBoard` (approved, unexpired; fixed field list: deed, "From <helper>" / "From a neighbor", when; never
+    where/contacts/requester name). Hidden when empty. Copy `DeedOffers.board` EN+ES.
+  - Record from an offer: `recordDeed(parent, kidId, { offerId })` (deeds.ts; RecordInput gained the offer branch,
+    error `offerUnavailable`). Early read (approved, own family, names the kid, unexpired; content fields only) →
+    pure `deedFieldsFromOffer` (catalog type, or "Other" text with customReview "pending" = SAME admin review as a
+    parent's Other text; `suggestedPreset` tip; offerId) → in the SAME tx after Deed.create: H1 `linkOfferToDeed`
+    (CAS `linkOfferFilter` = own family + kid + approved + unexpired; audit deed_offer.done); false → throw
+    `OfferTaken` → whole tx aborts (no deed without its offer, no offer done twice). A catalog type switched off since
+    approval is still recorded (the parent approved exactly that). After commit, source public →
+    `notifyRequesterDeedDone` (request-notify.ts). Deed model: `offerId`, `suggestedTipCents` (no new index:
+    the CAS is the guarantee). Deed form `/kids/[id]/deed` (PIN): fieldset "From an offer" (`data-testid from-offer`,
+    radio value `offer:<id>`, parsed by `offerChoice` in @repo/deeds/schemas; only the id comes from the browser).
+  - Thanks/tip for the asker: `getPublicDeed` open view gained `suggestedTipCents` (only a current preset);
+    `/d/` QrActions + PayLaterSection take `suggestedCents` (AmountPicker initial) + line `Qr.suggestedTip`
+    ("Suggested by the person who asked ($X). Tips are never required, and saying thank you is free."; testid
+    `suggested-tip`). Helper: `getHelperPage` rows gained `thanks {token, open}` for DONE offers (own offers only,
+    family-scoped Deed read); `/h/` row (data-id) shows "Say thanks / Tip" → `/d/<deedToken>` and, while giving is
+    open, the EXISTING `PayLaterSection` (imported from d/[token], its payLaterAction + startPayLater; consent box
+    unticked, the helper types their own number, registered text unchanged). Public requester: email template
+    `deedOfferDone` {link} only (EN/ES, requester locale, idempotency `deed-offer-done/<offerId>`, no ignore line).
+    SAME single-use /d/ token as the child's QR: whoever thanks/pays first confirms; others see "already used".
+  - Sharing: `Kid.publicAsks` (default true; read ONLY via `publicAsksOn` in @repo/lib/deed-offers: missing = ON).
+    `KidRow.publicAsks` (@repo/families/kids). Parent switch: `setPublicAsks(parent, kidId, on)` in
+    @repo/deeds/requests (own family, CAS on the old value, idempotent, audit `kid.public_asks` {on}; admin label EN+ES)
+    via `parent/sharing-actions.ts` publicAsksAction (unlockedParentOrNull + Zod) + `parent/kids/[id]/sharing-form.tsx`
+    (card `sharing-card`, registered kids only, note "Turn this off if it isn't right for your child's age."). OFF →
+    requestFormFor null (no ask form), createPublicRequest "notFound", `confirmRequestInSession` null (kid re-read
+    in the tx); tip on /k/ unchanged. Kid page Share: `apps/family/components/share-link-button.tsx`
+    `ShareLinkButton` (Web Share {title,text,url} after hydration, else "Copy link"; display name only), shown only
+    when publicAsks. /k/ metadata = title only ("A Christmas gift"), so previews stay the layout's generic brand card.
+  - Tests: lib deed-offers (+2: publicAsksOn, suggestedPreset), deeds offers (+2: linkOfferFilter CAS,
+    deedFieldsFromOffer never carries place/contacts), qr.test (offerChoice), email render (deedOfferDone). turbo 47/47.
+    E2E `scripts/e2e/browser-deed-board.ts` 34/34 (frozen checks, then opens the season in the dev DB for tip/pay-later
+    and restores it). Regressions: deed-offers 44/44, browser-deed-helpers 34/34, browser-deed-requests 38/38.
+    No new pages (page audit list unchanged).
 
 ## Open items / TODO
 

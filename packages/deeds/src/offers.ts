@@ -28,6 +28,7 @@ import {
   offerPurgeAt,
   OPEN_OFFER_STATUSES,
   publicRequestInputSchema,
+  publicAsksOn,
   requestConfirmCutoff,
   whenProblem,
   type DeedOfferDayPart,
@@ -189,9 +190,10 @@ export async function createPublicRequest(kidToken: unknown, raw: unknown, now =
   const input = parsed.data;
   const kid = await kidForDonationToken(kidToken);
   if (!kid || kid.registration?.status !== "registered") return { ok: false, error: "notFound" };
-  // TODO(H4): refuse ("notFound") when the parent switched this child's `publicAsks` off. Keep it HERE (the engine),
-  // not only on the page, so a form left open or a scripted POST is refused too; requestFormFor (requests.ts) hides
-  // the form with the same check.
+  // H4: the parent switched "strangers may ask" off for this child. Refused HERE (the engine), not only on the page, so
+  // a form left open or a scripted POST is refused too; requestFormFor (requests.ts) hides the form with the same rule,
+  // and the confirm click re-checks it (confirmRequestInSession). "notFound" = same answer as a dead link.
+  if (!publicAsksOn(kid)) return { ok: false, error: "notFound" };
   const kidId = String(kid._id);
   const familyId = String(kid.familyId);
   if (!(await familyKidsOk(familyId, [kidId]))) return { ok: false, error: "notFound" };
@@ -281,6 +283,9 @@ export async function confirmRequestInSession(session: DbSession, rawOfferId: st
   // at once take turns and can't pass the cap together.
   const kidId = String(offer.kidIds[0]);
   await takeLock(`kid-requests:${kidId}`, session);
+  // H4: the parent may have switched "strangers may ask" off since the request was typed: it never reaches them then.
+  // Read inside the transaction (after the per-child lock), so the newest setting wins.
+  if (!publicAsksOn(await Kid.findById(kidId).select("publicAsks").session(session).lean<{ publicAsks?: boolean | null }>())) return null;
   if ((await confirmedTodayForKid(session, kidId, now)) >= DEED_REQUESTS_PER_KID_PER_DAY) return "dailyLimit";
   const before = await DeedOffer.findOneAndUpdate(
     match,
@@ -488,9 +493,20 @@ export async function listKidBoard(parent: Parent, rawKidId: string, locale: Loc
 // ── Finish (H4) and expire (cron) ───────────────────────────────────────────────────────────────────────────────────
 
 /**
+ * THE compare-and-set filter for "this offer becomes done" (exported for the unit tests): this offer, the parent's OWN
+ * family, naming THIS child, still APPROVED (so a second attempt, a double click or a racing tab finds nothing: the
+ * first one already moved it to done), and not past its expiry (the daily job may not have closed it yet; the kid
+ * board hides it from that moment, so the deed form must refuse it too).
+ */
+export function linkOfferFilter(offerId: string, familyId: string, kidId: string, now: Date) {
+  return { _id: offerId, familyId, kidIds: kidId, status: "approved" as const, expiresAt: trusted({ $gt: now }) };
+}
+
+/**
  * H4: the parent recorded a Deed "from an offer" → the offer is done. Call INSIDE the recordDeed transaction (same
- * `session`), so the deed and the offer change together. Compare-and-set: only an APPROVED offer of the same family
- * that names this child. false = nothing linked (the caller aborts or records a plain deed).
+ * `session`), so the deed and the offer change together. Compare-and-set (linkOfferFilter). false = nothing linked:
+ * the caller ABORTS its transaction (recordDeed throws), so there is never a deed that claims an offer it didn't get,
+ * nor an offer marked done without its deed.
  */
 export async function linkOfferToDeed(
   session: DbSession,
@@ -505,7 +521,7 @@ export async function linkOfferToDeed(
   const kidId = normalizeObjectId(scope.kidId);
   if (!id || !deedId || !familyId || !kidId) return false;
   const r = await DeedOffer.updateOne(
-    { _id: id, familyId, kidIds: kidId, status: "approved" },
+    linkOfferFilter(id, familyId, kidId, now),
     { $set: { status: "done", deedId, closedAt: now, purgeAt: offerPurgeAt(now) } },
     { session, runValidators: true },
   );

@@ -26,7 +26,7 @@
  */
 import "server-only";
 import { timingSafeEqual } from "node:crypto";
-import { ActionToken, AuditLog, connectDb, DeedOffer, DeedType, ensureLock, Family, FamilyHelper, Kid, takeLock, trusted, withTransaction, type DbSession } from "@repo/db";
+import { ActionToken, AuditLog, connectDb, Deed, DeedOffer, DeedType, ensureLock, Family, FamilyHelper, Kid, takeLock, trusted, withTransaction, type DbSession } from "@repo/db";
 import { ownFamilyId, type Parent } from "@repo/auth/family-owner";
 import { sendNewsConfirm, subscribeProvenEmail } from "@repo/auth/news";
 import { emailKey, hitRateLimit } from "@repo/auth/rate-limit";
@@ -51,7 +51,7 @@ import { localized } from "./catalog.ts";
 import { notifyOfferWaiting } from "./offer-notify.ts";
 import { createHelperOffer, offerFormOptions, type CreateResult, type ResolvedHelper } from "./offers.ts";
 import { publicFamilyAlias } from "./public.ts";
-import { hashDeedToken, helperToken, isDeedToken } from "./qr.ts";
+import { deedToken, hashDeedToken, helperToken, isDeedToken } from "./qr.ts";
 
 /** hitRateLimit windows are in SECONDS. */
 const DAY_SECONDS = DAY_MS / 1000;
@@ -469,6 +469,11 @@ export type HelperOfferRow = {
   when: { day: string; part: DeedOfferDayPart };
   status: DeedOfferStatus;
   suggestedTipCents?: number;
+  /**
+   * H4, a DONE offer only: the recorded deed's thank-you page token (/d/<token>, the same single-use link as the child's
+   * QR code). open = that page can still be used (not thanked/paid yet, not expired). Only on THIS helper's own page.
+   */
+  thanks?: { token: string; open: boolean };
 };
 
 export type HelperPage = {
@@ -496,8 +501,14 @@ export async function getHelperPage(token: unknown, locale: Locale, now = new Da
   const rows = await DeedOffer.find({ helperId: h.id, familyId: h.familyId })
     .sort({ createdAt: -1, _id: -1 })
     .limit(HELPER_OFFERS_SHOWN)
-    .select("kidIds deedTypeId customText when status suggestedTipCents")
-    .lean<{ _id: unknown; kidIds: unknown[]; deedTypeId?: unknown; customText?: string; when: { day: string; part: DeedOfferDayPart }; status: DeedOfferStatus; suggestedTipCents?: number }[]>();
+    .select("kidIds deedTypeId customText when status suggestedTipCents deedId")
+    .lean<{ _id: unknown; kidIds: unknown[]; deedTypeId?: unknown; customText?: string; when: { day: string; part: DeedOfferDayPart }; status: DeedOfferStatus; suggestedTipCents?: number; deedId?: unknown }[]>();
+  // H4: the deeds behind DONE offers (family-scoped), to say whether their thank-you page still works.
+  const doneDeedIds = rows.flatMap((r) => (r.status === "done" && r.deedId ? [String(r.deedId)] : []));
+  const doneDeeds = doneDeedIds.length
+    ? await Deed.find({ _id: trusted({ $in: doneDeedIds }), familyId: h.familyId }).select("status qrUsedAt expiresAt").lean<{ _id: unknown; status: string; qrUsedAt?: Date | null; expiresAt?: Date | null }[]>()
+    : [];
+  const deedOpen = new Map(doneDeeds.map((d) => [String(d._id), d.status === "pending" && !d.qrUsedAt && !!d.expiresAt && new Date(d.expiresAt).getTime() > now.getTime()]));
   // Names for the children on those offers (family-scoped; display names only, like everywhere a helper looks).
   const offerKidIds = [...new Set(rows.flatMap((r) => r.kidIds.map(String)))];
   const offerKids = offerKidIds.length
@@ -524,6 +535,8 @@ export async function getHelperPage(token: unknown, locale: Locale, now = new Da
       when: r.when,
       status: r.status,
       ...(r.suggestedTipCents ? { suggestedTipCents: r.suggestedTipCents } : {}),
+      // A deed that was deleted since (child erased) simply shows no link.
+      ...(r.status === "done" && r.deedId && deedOpen.has(String(r.deedId)) ? { thanks: { token: deedToken(String(r.deedId)), open: deedOpen.get(String(r.deedId))! } } : {}),
     })),
     canPost: form.open && kids.length > 0,
     minDay: form.minDay,

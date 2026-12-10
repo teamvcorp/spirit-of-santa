@@ -261,7 +261,8 @@
       "notRegistered": "Register this child first (parent area).",
       "seasonClosed": "Spirit of Santa is closed after Christmas. Good deeds can be recorded again from January 1.",
       "deedUnavailable": "That deed isn't available any more. Choose another.",
-      "dailyLimit": "That's 10 deeds today for this child. Try again tomorrow!"
+      "dailyLimit": "That's 10 deeds today for this child. Try again tomorrow!",
+      "offerUnavailable": "That offer can't be used any more (it was already recorded, or it expired). Choose another."
     },
     "tally": "Santa's list for Christmas {year}: {nice, plural, one {# nice day} other {# nice days}}, {naughty} naughty",
     "donateTitle": "Donation link",
@@ -417,7 +418,8 @@
       "seasonClosed": "The Christmas season is closed, so deeds can't be thanked right now.",
       "amount": "Choose an amount between {min} and {max}.",
       "stripe": "Payments aren't available right now. You can still say thank you."
-    }
+    },
+    "suggestedTip": "Suggested by the person who asked ({amount}). Tips are never required, and saying thank you is free."
   },
   "Donate": {
     "title": "A Christmas gift",
@@ -1078,6 +1080,39 @@
         "notFound": "This offer was already answered or has expired."
       },
       "helpersLink": "Helpers"
+    },
+    "board": {
+      "title": "Good deeds you can do",
+      "intro": "A parent said yes to these. When you've done one, ask a parent to record it.",
+      "aDeed": "A good deed",
+      "fromHelper": "From {name}",
+      "fromNeighbor": "From a neighbor",
+      "when": "{date}, {part}",
+      "parts": {
+        "morning": "morning",
+        "afternoon": "afternoon",
+        "evening": "evening",
+        "any": "any time"
+      },
+      "fromOffer": "From an offer",
+      "fromOfferHelp": "Good deeds a helper or neighbor offered and you approved. Recording one marks it done, and the person who asked can say thank you.",
+      "share": "Share",
+      "copy": "Copy link",
+      "copied": "Link copied!",
+      "shareTitle": "Spirit of Santa",
+      "shareText": "Help {name} make Christmas magic! Send a thank-you tip, or ask for a good deed (a parent approves every request)."
+    },
+    "sharing": {
+      "title": "Sharing and good-deed requests",
+      "on": "On: {name}'s donation link shows \"Ask for a good deed\", and {name}'s page has a Share button. A parent approves every request before {name} sees it.",
+      "off": "Off: no one can ask {name} for a good deed, and there is no Share button. Tips through the donation link still work.",
+      "note": "Turn this off if it isn't right for your child's age.",
+      "turnOff": "Turn off",
+      "turnOn": "Turn on",
+      "errors": {
+        "locked": "The parent area locked itself (15 minutes). Enter your PIN again.",
+        "notFound": "That child wasn't found."
+      }
     }
   },
   "DeedRequest": {
@@ -1270,7 +1305,11 @@
         "past": "Pick today or a later day.",
         "tooFar": "Pick a day within the next {days} days.",
         "afterClose": "Pick a day before the season ends."
-      }
+      },
+      "thanksTitle": "Done! Say thanks or leave a tip",
+      "thanksHelp": "Open the deed's page to say thank you, and tip if you like. Tips are never required. The page works once: if the child's QR code was already used, it will say so.",
+      "thanksButton": "Say thanks / Tip",
+      "thanksUsed": "This good deed was already thanked (or its page expired). Thank you for your help!"
     }
   }
 }

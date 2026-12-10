@@ -5,6 +5,12 @@
  * Shows ONLY: the children this helper may post for, by DISPLAY NAME; the family nickname if the parent switched it on
  * and an admin approved it (publicFamilyAlias, the one public rule); the deed catalog; and THIS helper's own offers
  * with their status. Never another helper's offers, never a first name, never the place back.
+ *
+ * H4, a DONE offer (the parent recorded the deed): "Say thanks / Tip" opens the deed's own /d/<token> page (thankDeed /
+ * startTip, the suggested tip pre-selected there), and, while giving is open, the EXISTING "Pay later by text" form
+ * (registered text, consent box never pre-ticked, the helper types their OWN number). That /d/ link is the same
+ * single-use link as the child's QR code: whoever uses it first (this helper, or someone scanning the code) confirms
+ * the deed; afterwards the row says it was already thanked.
  */
 import type { Metadata } from "next";
 import { headers } from "next/headers";
@@ -12,7 +18,11 @@ import { connection } from "next/server";
 import { getFormatter, getLocale, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { getHelperPage } from "@repo/deeds/helpers";
-import { publicLimit } from "@repo/deeds/public";
+import { getPublicDeed, publicLimit, type PublicDeed } from "@repo/deeds/public";
+import { payLaterForDeed } from "@repo/deeds/pay-later";
+import { buttonClass } from "@repo/ui/button";
+import { Link } from "@/i18n/navigation";
+import { PayLaterSection } from "../../d/[token]/pay-later-section";
 import { formatLongDate } from "@repo/lib/format";
 import { startOfDayInZone } from "@repo/lib/season";
 import { Alert } from "@repo/ui/alert";
@@ -30,6 +40,16 @@ async function Content({ params }: { params: PageProps<"/[locale]/h/[token]">["p
   if (!(await publicLimit(await headers(), "view", 120))) return <Alert tone="error">{t("errors.rateLimited")}</Alert>;
   const page = await getHelperPage(token, locale === "es" ? "es" : "en");
   if (!page) return <Alert tone="error">{t("invalid")}</Alert>;
+  // H4: for each done offer whose thank-you page still works, the deed page's own view (ONE rule: open + giving window)
+  // and whether a pay-later text was already sent for it (one per deed).
+  const doneOpen = new Map<string, { view: Extract<PublicDeed, { state: "open" }>; sent: { masked: string; expiresAt: string } | null }>();
+  for (const o of page.offers) {
+    if (!o.thanks?.open) continue;
+    const view = await getPublicDeed(o.thanks.token, locale);
+    if (view.state !== "open") continue;
+    const sent = view.givingOpen ? await payLaterForDeed(view.deedId) : null;
+    doneOpen.set(o.id, { view, sent: sent ? { masked: sent.masked, expiresAt: sent.expiresAt.toISOString() } : null });
+  }
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-2">
@@ -64,7 +84,7 @@ async function Content({ params }: { params: PageProps<"/[locale]/h/[token]">["p
         ) : (
           <ul className="flex flex-col gap-3" data-testid="helper-offers">
             {page.offers.map((o) => (
-              <li key={o.id} className="flex flex-col gap-1 rounded-lg border border-foreground/15 p-3 text-sm" data-testid="helper-offer" data-status={o.status}>
+              <li key={o.id} className="flex flex-col gap-1 rounded-lg border border-foreground/15 p-3 text-sm" data-testid="helper-offer" data-status={o.status} data-id={o.id}>
                 <span>
                   {t("row", {
                     deed: o.deed ?? t("aDeed"),
@@ -75,9 +95,17 @@ async function Content({ params }: { params: PageProps<"/[locale]/h/[token]">["p
                 </span>
                 {o.suggestedTipCents && <span className="text-muted">{t("tipLine", { amount: format.number(o.suggestedTipCents / 100, { style: "currency", currency: "USD" }) })}</span>}
                 <span className="font-semibold">{t(`statuses.${o.status}`)}</span>
-                {/* TODO(H4): for a "done" offer, "Say thanks / Tip" buttons that open the deed's /d/<token> flow
-                    (thankDeed / startTip) with the suggested tip pre-selected, plus the pay-later opt-in
-                    (startPayLater, the registered text; the helper ticks the consent box themselves). */}
+                {o.thanks && !doneOpen.has(o.id) && <span className="text-muted" data-testid="helper-thanks-used">{t("thanksUsed")}</span>}
+                {o.thanks && doneOpen.has(o.id) && (
+                  <div className="mt-2 flex flex-col gap-3" data-testid="helper-thanks">
+                    <p className="font-semibold">{t("thanksTitle")}</p>
+                    <p className="text-muted">{t("thanksHelp")}</p>
+                    <Link href={`/d/${o.thanks.token}`} className={buttonClass("festive", "self-start")} data-testid="helper-thanks-link">
+                      {t("thanksButton")}
+                    </Link>
+                    {doneOpen.get(o.id)!.view.givingOpen && <PayLaterSection token={o.thanks.token} sent={doneOpen.get(o.id)!.sent} suggestedCents={doneOpen.get(o.id)!.view.suggestedTipCents} />}
+                  </div>
+                )}
               </li>
             ))}
           </ul>

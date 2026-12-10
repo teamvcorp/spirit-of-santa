@@ -261,7 +261,8 @@
       "notRegistered": "Primero registra a este niño (área de padres).",
       "seasonClosed": "Spirit of Santa está cerrado después de Navidad. Las buenas acciones se pueden registrar de nuevo a partir del 1 de enero.",
       "deedUnavailable": "Esa acción ya no está disponible. Elige otra.",
-      "dailyLimit": "Son 10 acciones hoy para este niño. ¡Inténtalo mañana!"
+      "dailyLimit": "Son 10 acciones hoy para este niño. ¡Inténtalo mañana!",
+      "offerUnavailable": "Esa oferta ya no se puede usar (ya se registró o venció). Elige otra."
     },
     "tally": "La lista de Santa para la Navidad {year}: {nice, plural, one {# día bueno} other {# días buenos}}, {naughty, plural, one {# travieso} other {# traviesos}}",
     "donateTitle": "Enlace para donar",
@@ -417,7 +418,8 @@
       "seasonClosed": "La temporada de Navidad está cerrada, así que ahora no se pueden agradecer acciones.",
       "amount": "Elige una cantidad entre {min} y {max}.",
       "stripe": "Los pagos no están disponibles ahora. Aún puedes dar las gracias."
-    }
+    },
+    "suggestedTip": "Sugerida por la persona que la pidió ({amount}). Las propinas nunca son obligatorias, y dar las gracias es gratis."
   },
   "Donate": {
     "title": "Un regalo de Navidad",
@@ -1078,6 +1080,39 @@
         "notFound": "Esta oferta ya fue respondida o venció."
       },
       "helpersLink": "Ayudantes"
+    },
+    "board": {
+      "title": "Buenas acciones que puedes hacer",
+      "intro": "Tus padres dijeron que sí a estas. Cuando hagas una, pide a tu mamá o papá que la registre.",
+      "aDeed": "Una buena acción",
+      "fromHelper": "De {name}",
+      "fromNeighbor": "De un vecino",
+      "when": "{date}, {part}",
+      "parts": {
+        "morning": "por la mañana",
+        "afternoon": "por la tarde",
+        "evening": "por la noche",
+        "any": "a cualquier hora"
+      },
+      "fromOffer": "De una oferta",
+      "fromOfferHelp": "Buenas acciones que ofreció un ayudante o un vecino y que aprobaste. Al registrar una, queda hecha y la persona que la pidió puede dar las gracias.",
+      "share": "Compartir",
+      "copy": "Copiar enlace",
+      "copied": "¡Enlace copiado!",
+      "shareTitle": "Spirit of Santa",
+      "shareText": "¡Ayuda a {name} a crear magia navideña! Envía una propina de agradecimiento o pide una buena acción (los padres aprueban cada pedido)."
+    },
+    "sharing": {
+      "title": "Compartir y pedidos de buenas acciones",
+      "on": "Activado: el enlace para donar de {name} muestra \"Pide una buena acción\" y la página de {name} tiene un botón Compartir. Los padres aprueban cada pedido antes de que {name} lo vea.",
+      "off": "Desactivado: nadie puede pedirle una buena acción a {name} y no hay botón Compartir. Las propinas por el enlace para donar siguen funcionando.",
+      "note": "Desactívalo si no es adecuado para la edad de tu hijo.",
+      "turnOff": "Desactivar",
+      "turnOn": "Activar",
+      "errors": {
+        "locked": "El área de padres se bloqueó sola (15 minutos). Escribe tu PIN otra vez.",
+        "notFound": "No se encontró a ese niño."
+      }
     }
   },
   "DeedRequest": {
@@ -1270,7 +1305,11 @@
         "past": "Elige hoy o un día posterior.",
         "tooFar": "Elige un día dentro de los próximos {days} días.",
         "afterClose": "Elige un día antes de que termine la temporada."
-      }
+      },
+      "thanksTitle": "¡Hecha! Da las gracias o deja una propina",
+      "thanksHelp": "Abre la página de la acción para dar las gracias y, si quieres, dejar una propina. Las propinas nunca son obligatorias. La página funciona una sola vez: si el código QR del niño ya se usó, lo dirá.",
+      "thanksButton": "Dar las gracias / Propina",
+      "thanksUsed": "Ya se dieron las gracias por esta buena acción (o su página venció). ¡Gracias por tu ayuda!"
     }
   }
 }

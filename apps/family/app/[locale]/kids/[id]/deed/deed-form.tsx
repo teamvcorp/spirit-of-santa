@@ -1,5 +1,8 @@
 "use client";
-/** Pick a deed from the catalog or describe it ("Other"). Rules are re-checked on the server. */
+/**
+ * Pick a deed from the catalog or describe it ("Other"), or (deed helpers H4) "From an offer": one of the child's
+ * approved offers (radio value "offer:<id>"; the server reads the deed from the offer). Rules are re-checked on the server.
+ */
 import { useActionState, useState } from "react";
 import { useTranslations } from "next-intl";
 import { LocaleField, useFieldError } from "@repo/auth/forms";
@@ -10,8 +13,11 @@ import { recordDeedAction, type DeedFormState } from "./actions";
 
 const INITIAL: DeedFormState = { status: "idle" };
 
-export function RecordDeedForm({ kidId, deeds }: { kidId: string; deeds: { id: string; title: string; description?: string }[] }) {
+export type OfferOption = { id: string; title: string; from: string; when: string };
+
+export function RecordDeedForm({ kidId, deeds, offers = [] }: { kidId: string; deeds: { id: string; title: string; description?: string }[]; offers?: OfferOption[] }) {
   const t = useTranslations("Kid");
+  const tb = useTranslations("DeedOffers.board");
   const fieldError = useFieldError();
   const [state, action, pending] = useActionState(recordDeedAction, INITIAL);
   const [choice, setChoice] = useState(state.values?.choice ?? "");
@@ -21,6 +27,23 @@ export function RecordDeedForm({ kidId, deeds }: { kidId: string; deeds: { id: s
       {state.status === "error" && state.error && <Alert tone="error">{t(`errors.${state.error}` as never)}</Alert>}
       <LocaleField />
       <input type="hidden" name="kidId" value={kidId} />
+      {offers.length > 0 && (
+        <fieldset className="flex flex-col gap-2" data-testid="from-offer">
+          <legend className="mb-1 font-semibold">{tb("fromOffer")}</legend>
+          <p className="text-sm text-muted">{tb("fromOfferHelp")}</p>
+          {offers.map((o) => (
+            <label key={o.id} className="flex items-start gap-2 rounded-lg border border-foreground/15 p-3">
+              <input type="radio" name="choice" value={`offer:${o.id}`} required defaultChecked={state.values?.choice === `offer:${o.id}`} onChange={() => setChoice(`offer:${o.id}`)} className="mt-1 size-4" />
+              <span>
+                <span className="font-semibold">{o.title}</span>
+                <span className="block text-sm text-muted">
+                  {o.from} · {o.when}
+                </span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+      )}
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-2 font-semibold">{t("whichDeed")}</legend>
         {deeds.map((d) => (

@@ -12,9 +12,14 @@
  *  - QR: single use; valid DEED_QR_DAYS but never past the season's close (qr.ts: token scheme).
  *  - MAX_DEEDS_PER_KID_PER_DAY counts the kid's actual deeds since midnight Chicago time, under a
  *    per-kid lock (concurrent submits take turns; a failed attempt uses nothing up).
+ *  - Deed helpers H4, "From an offer": the deed copies an APPROVED offer's deed (catalog type or its "Other" text, which
+ *    waits for admin approval like any "Other" text) and its suggested tip, and the offer moves approved → done in the
+ *    SAME transaction (linkOfferToDeed, compare-and-set). If the offer can't be linked (done already, expired, not this
+ *    child) the whole transaction aborts: no deed claims an offer it didn't get, and no offer is done without its deed.
+ *    After the commit a public requester gets an email with the deed's /d/ link (request-notify.ts).
  */
 import "server-only";
-import { AuditLog, Deed, DeedType, ensureLock, Kid, takeLock, trusted, withTransaction } from "@repo/db";
+import { AuditLog, Deed, DeedOffer, DeedType, ensureLock, Kid, takeLock, trusted, withTransaction } from "@repo/db";
 import { ownFamilyId, type Parent } from "@repo/auth/family-owner";
 import { normalizeObjectId } from "@repo/lib/ids";
 import { DAY_MS } from "@repo/lib/time";
@@ -26,9 +31,35 @@ import mongoose from "mongoose";
 import { deedToken, hashDeedToken, qrDataUrl } from "./qr.ts";
 import { isThankNote, type ThankNote } from "@repo/lib/thank-notes";
 import { localized } from "./catalog.ts";
+import { linkOfferToDeed } from "./offers.ts";
+import { notifyRequesterDeedDone } from "./request-notify.ts";
+import { suggestedPreset } from "@repo/lib/deed-offers";
 
-export type RecordInput = { deedTypeId: string } | { other: string };
-export type RecordResult = { ok: true; deedId: string } | { ok: false; error: "notFound" | "notRegistered" | "seasonClosed" | "deedUnavailable" | "dailyLimit" };
+/** A catalog deed, an "Other" text, or (H4) an approved offer of this child's: the deed is copied from the offer. */
+export type RecordInput = { deedTypeId: string } | { other: string } | { offerId: string };
+export type RecordResult =
+  | { ok: true; deedId: string }
+  | { ok: false; error: "notFound" | "notRegistered" | "seasonClosed" | "deedUnavailable" | "dailyLimit" | "offerUnavailable" };
+
+/** The offer fields a deed copies (H4). */
+export type OfferForDeed = { _id: unknown; deedTypeId?: unknown; customText?: string | null; suggestedTipCents?: number | null };
+
+/**
+ * The deed fields copied from an approved offer (pure; exported for the unit test). A catalog offer keeps its type; an
+ * "Other" offer's text goes through the SAME admin review as a parent's "Other" text before any public page shows it
+ * (it was typed by a helper or a stranger). The suggested tip is kept only while it is still a preset button.
+ * null = the offer describes no deed (can't happen for a valid offer; refused rather than guessed).
+ */
+export function deedFieldsFromOffer(offer: OfferForDeed): Record<string, unknown> | null {
+  const tip = suggestedPreset(offer.suggestedTipCents);
+  const base = { offerId: String(offer._id), ...(tip ? { suggestedTipCents: tip } : {}) };
+  if (offer.deedTypeId) return { ...base, deedTypeId: String(offer.deedTypeId) };
+  const text = offer.customText?.trim();
+  return text ? { ...base, customDescription: text, customReview: "pending" } : null;
+}
+
+/** Thrown inside the transaction when the offer could not be linked: aborts the deed too. */
+class OfferTaken extends Error {}
 
 /** The parent's kid (own family, not archived), or null. */
 async function ownKid(parent: Parent, rawKidId: string) {
@@ -45,13 +76,32 @@ export async function recordDeed(parent: Parent, rawKidId: string, input: Record
   if (!kid.registered) return { ok: false, error: "notRegistered" };
   const season = await getSeasonState();
   if (season.phase !== "open" && season.phase !== "frozen") return { ok: false, error: "seasonClosed" };
-  let deedTypeId: string | undefined;
-  if ("deedTypeId" in input) {
+  const now = new Date();
+  // What the deed says: a catalog type, an "Other" text, or (H4) whatever the approved offer says.
+  let fields: Record<string, unknown>;
+  let offerId: string | null = null;
+  let offerSource: string | undefined;
+  if ("offerId" in input) {
+    offerId = normalizeObjectId(input.offerId);
+    if (!offerId) return { ok: false, error: "offerUnavailable" };
+    // Read for its CONTENT only (never `where` or contacts: not selected). Whether it may still be used is decided by
+    // the compare-and-set inside the transaction below; this early read just gives a clear answer for a stale form.
+    const offer = await DeedOffer.findOne({ _id: offerId, familyId: kid.fid, kidIds: kid.kidId, status: "approved", expiresAt: trusted({ $gt: now }) })
+      .select("deedTypeId customText suggestedTipCents source")
+      .lean<OfferForDeed & { source?: string }>();
+    const fromOffer = offer ? deedFieldsFromOffer(offer) : null;
+    if (!offer || !fromOffer) return { ok: false, error: "offerUnavailable" };
+    // A catalog deed the admin switched off SINCE the parent approved the offer is still recorded: the parent already
+    // said yes to exactly this deed, and the child may have done it. (A new catalog pick must be active, below.)
+    fields = fromOffer;
+    offerSource = offer.source;
+  } else if ("deedTypeId" in input) {
     const id = normalizeObjectId(input.deedTypeId);
     if (!id || !(await DeedType.exists({ _id: id, active: true }))) return { ok: false, error: "deedUnavailable" };
-    deedTypeId = id;
+    fields = { deedTypeId: id };
+  } else {
+    fields = { customDescription: input.other, customReview: "pending" };
   }
-  const now = new Date();
   const todayStart = startOfDayInZone(isoDay(calendarDateIn(now)));
   // Never valid past the season's close (midnight starting the close day, Chicago time).
   const expiresAt = new Date(Math.min(now.getTime() + DEED_QR_DAYS * DAY_MS, startOfDayInZone(season.dates.close).getTime()));
@@ -74,7 +124,7 @@ export async function recordDeed(parent: Parent, rawKidId: string, input: Record
           kidId: kid.kidId,
           familyId: kid.fid,
           seasonYear: season.year,
-          ...(deedTypeId ? { deedTypeId } : { customDescription: (input as { other: string }).other, customReview: "pending" }),
+          ...fields,
           locale,
           status: "pending",
           qrTokenHash: hashDeedToken(deedToken(deedId)),
@@ -84,11 +134,24 @@ export async function recordDeed(parent: Parent, rawKidId: string, input: Record
       { session },
     );
     // Audit: ids only (no free text: it may describe the child).
-    await AuditLog.create([{ actorUserId: parent.id, action: "deed.create", targetType: "kid", targetId: kid.kidId, details: { deedId, custom: !deedTypeId } }], { session });
+    await AuditLog.create(
+      [{ actorUserId: parent.id, action: "deed.create", targetType: "kid", targetId: kid.kidId, details: { deedId, custom: !fields.deedTypeId, ...(offerId ? { offerId } : {}) } }],
+      { session },
+    );
+    // H4: approved → done, compare-and-set, in THIS transaction (its own audit row). Lost the race (a second tab, a
+    // double click, the expiry job) → throw: the deed above is rolled back with it.
+    if (offerId && !(await linkOfferToDeed(session, offerId, deedId, { familyId: kid.fid, kidId: kid.kidId, actorUserId: parent.id }, now))) throw new OfferTaken();
     return true;
+  }).catch((err: unknown) => {
+    if (err instanceof OfferTaken) return "offerTaken" as const;
+    throw err;
   });
   if (created === "gone") return { ok: false, error: "notFound" };
-  return created === true ? { ok: true, deedId } : { ok: false, error: "dailyLimit" };
+  if (created === "offerTaken") return { ok: false, error: "offerUnavailable" };
+  if (created !== true) return { ok: false, error: "dailyLimit" };
+  // After the commit, best-effort (never throws): a public requester gets the deed's thank-you link by email.
+  if (offerId && offerSource === "public") await notifyRequesterDeedDone(offerId, deedId);
+  return { ok: true, deedId };
 }
 
 // ── Thank-you notes waiting for the parent (owner 2026-11-07) ─────────────────────────────

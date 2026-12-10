@@ -554,6 +554,7 @@
     "family_delete_finalized": "Cuenta familiar en cierre eliminada",
     "ledger_backfill_spend": "Corrección del registro (gasto al asegurar)",
     "kid_donation_link_reset": "Enlace de donación reemplazado",
+    "kid_public_asks": "Pedidos públicos de buenas acciones activados/desactivados",
     "settings_update": "Ajustes cambiados",
     "donations_split": "Regalos comunitarios repartidos",
     "season_reset_run": "Reinicio de temporada ejecutado a mano",

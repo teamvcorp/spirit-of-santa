@@ -65,6 +65,13 @@ const kidSchema = new Schema(
      */
     donationTokenHash: { type: String, select: false, match: /^[a-f0-9]{64}$/ },
     donationLinkVersion: { type: Number, default: 1, min: 1 },
+    /**
+     * Deed helpers H4 (owner 2026-12-09: sharing ON by default): may strangers holding this child's /k/ link ask for a
+     * good deed, and does the kid page show a Share button? The parent switches it off per child (PIN) "if it isn't
+     * right for your child's age". A tip through the link works either way. Children saved before this field existed
+     * have NO value: read it ONLY through publicAsksOn (@repo/lib/deed-offers), where missing counts as ON.
+     */
+    publicAsks: { type: Boolean, default: true },
 
     availableCentipoints: { ...centipointsField(), default: 0 },
     escrowedCentipoints: { ...centipointsField(), default: 0 },

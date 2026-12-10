@@ -8,6 +8,9 @@ import { getLocale, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { listDeedTypes, localized } from "@repo/deeds/catalog";
 import { getKid } from "@repo/families/kids";
+import { listKidBoard } from "@repo/deeds/offers";
+import { formatLongDate } from "@repo/lib/format";
+import { startOfDayInZone } from "@repo/lib/season";
 import { Alert } from "@repo/ui/alert";
 import { Card } from "@repo/ui/card";
 import { Link } from "@/i18n/navigation";
@@ -28,11 +31,20 @@ async function Content({ params }: { params: PageProps<"/[locale]/kids/[id]/deed
   if (!kid) notFound();
   if (!kid.registered) return <Alert>{t("notRegistered")}</Alert>;
   const deeds = types.map((d) => ({ id: d.id, title: localized(d.title, locale) ?? "", description: localized(d.description, locale) }));
+  // H4 "From an offer": the same list the child's board shows (approved, not expired; never the place or contacts).
+  const board = (await listKidBoard(parent, id, locale === "es" ? "es" : "en")) ?? [];
+  const tb = await getTranslations("DeedOffers.board");
+  const offers = board.map((o) => ({
+    id: o.id,
+    title: o.deed ?? tb("aDeed"),
+    from: o.from.kind === "helper" ? tb("fromHelper", { name: o.from.name }) : tb("fromNeighbor"),
+    when: tb("when", { date: formatLongDate(startOfDayInZone(o.when.day), locale === "es" ? "es" : "en"), part: tb(`parts.${o.when.part}`) }),
+  }));
   return (
     <>
       <h1 className="mb-1 text-2xl font-bold">{t("recordTitle")}</h1>
       <p className="mb-6 text-muted">{t("recordIntro", { name: kid.firstName })}</p>
-      <RecordDeedForm kidId={kid.id} deeds={deeds} />
+      <RecordDeedForm kidId={kid.id} deeds={deeds} offers={offers} />
     </>
   );
 }

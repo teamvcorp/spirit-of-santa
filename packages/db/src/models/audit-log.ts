@@ -104,6 +104,8 @@ export const AUDIT_ACTIONS = [
   "family.alias_review",
   "kid.vote",
   "kid.donation_link_reset",
+  /** Deed helpers H4: the parent switched "strangers may ask this child for a good deed" on or off (details: { on }). */
+  "kid.public_asks",
   "kid.register_promo",
   "deed.create",
   "deed.text_review",

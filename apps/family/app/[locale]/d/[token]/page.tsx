@@ -2,6 +2,9 @@
  * /d/<token>: the page a neighbour sees after scanning a kid's QR code. PUBLIC (no account).
  * Shows only the deed + the kid's DISPLAY NAME (+ family alias if switched on). Never indexed; the
  * token isn't leaked to other sites (no-referrer).
+ * Deed helpers H4: the same single-use link is also on the helper's /h/ page and in a public requester's "done" email
+ * when the deed came from their offer. Whoever uses it first (thanks, a paid tip) confirms the deed; everyone else
+ * then sees "already used". A deed from an offer pre-selects the asker's suggested tip (never required).
  */
 import type { Metadata } from "next";
 import { headers } from "next/headers";
@@ -47,9 +50,9 @@ async function Content({ params }: { params: PageProps<"/[locale]/d/[token]">["p
       </div>
       {/* Thanks stay possible Dec 1-25; money only until the freeze date (one small line either way). */}
       {view.seasonOpen ? (
-        <QrActions token={token} kidName={view.kidName} rate={formatCents(CENTS_PER_POINT)} canTip={view.givingOpen}
+        <QrActions token={token} kidName={view.kidName} rate={formatCents(CENTS_PER_POINT)} canTip={view.givingOpen} suggestedCents={view.suggestedTipCents}
           giving={view.givingOpen ? <GivingNote lastDay={view.givingLastDay} /> : <GivingClosed paused={view.givingPaused} />}
-          payLater={view.givingOpen && <PayLaterSection token={token} sent={payLater ? { masked: payLater.masked, expiresAt: payLater.expiresAt.toISOString() } : null} />}
+          payLater={view.givingOpen && <PayLaterSection token={token} sent={payLater ? { masked: payLater.masked, expiresAt: payLater.expiresAt.toISOString() } : null} suggestedCents={view.suggestedTipCents} />}
         />
       ) : (
         <Alert>{t("errors.seasonClosed")}</Alert>

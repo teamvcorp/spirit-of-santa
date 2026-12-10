@@ -1127,6 +1127,7 @@
       "submit": "Sí, confirmar",
       "done": "¡Confirmado! Tu pedido ya está con los padres. Te enviaremos su respuesta por correo.",
       "invalidLink": "Este enlace ya se usó o venció. Los pedidos que no se confirman en 48 horas se descartan; puedes pedir de nuevo desde la página del niño.",
+      "busy": "Este niño ya recibió los pedidos de buenas acciones de hoy. Tu pedido todavía no se envió: vuelve a pulsar el botón mañana (este enlace funciona durante 48 horas desde que lo pediste).",
       "rateLimited": "Demasiados intentos. Espera unos minutos y vuelve a intentarlo."
     }
   },

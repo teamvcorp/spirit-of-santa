@@ -106,7 +106,8 @@ the existing "Send a tip", which needs no request.
 **Anti-spam** (no CAPTCHA library, per the owner's no-dependency rule):
 - honeypot field;
 - `publicLimit` per visitor;
-- per kid, at most 5 a day; per email, 3 a day;
+- per kid, at most 5 CONFIRMED requests a day (review H3: unconfirmed ones never count, so junk from made-up
+  addresses cannot block a child; checked again at the confirm click, which says "try tomorrow"); per email, 3 a day;
 - the email must be **confirmed by a link** (ActionToken `deed_request_confirm`, 48 h) before the parent ever sees
   the request.
 

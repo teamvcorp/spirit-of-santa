@@ -1752,8 +1752,16 @@ approves every one before a child sees it; the place (`where`) and a requester's
     only for the tip check and restores it). Regressions: deed-offers 44/44, browser-deed-helpers 34/34.
   - Decisions: confirm path `/ask/confirm` (not under /k/: the link must not carry the child's token); daily caps are
     silent (the visitor can't learn whether an address asked today), a known trade-off: a real person over a cap is
-    told "check your email" and gets nothing. Per-kid cap counts unconfirmed requests too (5 junk requests can block
-    a child's asks for a day; acceptable spam cap, revisit if abused).
+    told "check your email" and gets nothing. ~~Per-kid cap counts unconfirmed requests too~~ CHANGED in review (below).
+  - Review fixes (H3): the per-kid cap (DEED_REQUESTS_PER_KID_PER_DAY) now counts only CONFIRMED requests
+    (`emailConfirmedAt` today, helper `confirmedTodayForKid` in offers.ts): 5 junk requests from made-up addresses
+    could block a child's real asks for a whole day (denial of service against a family). Checked at create (silent,
+    saves a useless link) AND at the confirm click under the same `kid-requests:<kidId>` lock
+    (`confirmRequestInSession` returns "dailyLimit"; `confirmDeedRequest` → `{ok:false, reason:"busy"}`, the tx aborts
+    so the link stays usable; /ask/confirm shows `DeedRequest.confirm.busy` EN+ES). Per-email cap still counts all
+    requests (it bounds confirm emails to one inbox); per-visitor limit unchanged. Tests: turbo 47/47 (281 unit),
+    deed-offers 44/44, browser-deed-requests 38/38 (junk-doesn't-block, confirm up to cap, "busy" keeps link unused,
+    silent create past cap), browser-deed-helpers 34/34.
 
 ## Open items / TODO
 

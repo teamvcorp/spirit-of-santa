@@ -17,7 +17,8 @@
  *     contact you." / No → "can't this time": neither names the family, a child or the place;
  *  4. news: unticked → nothing recorded; an address that UNSUBSCRIBED before is NOT re-subscribed;
  *  5. an unconfirmed request never reaches the parent and expires after 48 h (the link then fails);
- *  6. honeypot → the normal answer, nothing saved; daily caps (per child, per email) answer like success, nothing saved;
+ *  6. honeypot → the normal answer, nothing saved; daily caps answer like success, nothing saved; the per-child cap
+ *     counts CONFIRMED requests only (unconfirmed junk blocks nothing; the confirm click past the cap is "busy");
  *  7. "Send a tip" on the same page: frozen today → the existing "closed" note (and the ask form still shows); with the
  *     season opened in the dev DB only → $10 opens Stripe's embedded checkout (restored in `finally`).
  * *_dev database only. Creates and removes all its own data.
@@ -28,9 +29,10 @@ import mongooseLib from "mongoose";
 import { chromium, type Page } from "playwright-core";
 import { ActionToken, AuditLog, connectDb, DeedOffer, Family, Kid, Lock, NewsSubscription, RateLimit, Season, trusted, User } from "@repo/db";
 import { hashSecret } from "@repo/auth/password";
-import { expireOffers, listParentQueue } from "@repo/deeds/offers";
+import { confirmRequestEmail, expireOffers, listParentQueue } from "@repo/deeds/offers";
 import { donationToken, hashDeedToken } from "@repo/deeds/qr";
-import { submitPublicRequest } from "@repo/deeds/requests";
+import { confirmDeedRequest, submitPublicRequest } from "@repo/deeds/requests";
+import { createActionToken } from "@repo/auth/tokens";
 import { DEED_REQUESTS_PER_EMAIL_PER_DAY, DEED_REQUESTS_PER_KID_PER_DAY } from "@repo/lib/limits";
 import { REQUESTER_NEWS_CONSENT_VERSION } from "@repo/lib/news";
 import { calendarDateIn, getSeasonYear, isoDay } from "@repo/lib/season";
@@ -269,12 +271,28 @@ try {
   await ask(sp, { name: "Bot", email: botEmail, deed: `Spam ${tag}`, honeypot: true });
   check("honeypot: normal answer, nothing saved, no email", !(await offerFor(botEmail)) && emailCount(botEmail, "deedRequestConfirm") === 0);
   const raw = (email: string) => ({ deed: { other: `Cap test ${tag}` }, when: { day: inDays(1), part: "any" }, where: `PUBLIC-PLACE-${tag}`, requester: { name: "Cap Tester", email }, agree: true, adult: true, locale: "en" });
-  // Per child: kid1 has pat, lee, unsub TODAY (stale was moved back 49 h, so it no longer counts) = 3 of
-  // DEED_REQUESTS_PER_KID_PER_DAY (5): two more are saved, the next answers "ok" but saves nothing.
-  const kidToday = () => DeedOffer.countDocuments({ kidIds: kid1._id, source: "public", createdAt: trusted({ $gte: new Date(Date.now() - 3_600_000) }) });
-  const capped = [];
-  for (const e of [capEmail, capEmail2, capEmail3]) capped.push(await submitPublicRequest(tok1, raw(e), { origin: base }));
-  check(`per-child cap ${DEED_REQUESTS_PER_KID_PER_DAY}/day: the next answers 'ok' but saves nothing`, capped.every((r) => r.ok) && (await kidToday()) === DEED_REQUESTS_PER_KID_PER_DAY && !!(await offerFor(capEmail2)) && !(await offerFor(capEmail3)));
+  // Per child (review H3): only CONFIRMED requests count, so unconfirmed junk from made-up addresses can't block a
+  // child's real requests for the day. kid1 has pat, lee, unsub CONFIRMED today = 3 of DEED_REQUESTS_PER_KID_PER_DAY (5).
+  const confirmedToday = () => DeedOffer.countDocuments({ kidIds: kid1._id, source: "public", emailConfirmedAt: trusted({ $gte: new Date(Date.now() - 3_600_000) }) });
+  const junkEmails = Array.from({ length: DEED_REQUESTS_PER_KID_PER_DAY + 1 }, (_, i) => mail(`junk${i}`));
+  const junk = [];
+  for (const e of junkEmails) junk.push(await submitPublicRequest(tok1, raw(e), { origin: base }));
+  const junkOffers = await Promise.all(junkEmails.map((e) => offerFor(e)));
+  check(`unconfirmed junk (${junkEmails.length}, more than the per-child cap) is all saved and blocks nothing`, junk.every((r) => r.ok) && junkOffers.every((o) => o?.status === "unconfirmed"));
+  // A real person can still ask and confirm: 3 → 4 → 5 confirmed.
+  const okA = await confirmRequestEmail(String(junkOffers[0]?._id), junkEmails[0]!);
+  const okB = await confirmRequestEmail(String(junkOffers[1]?._id), junkEmails[1]!);
+  check("confirms after the junk still reach the parent, up to the cap", okA.ok && okB.ok && (await confirmedToday()) === DEED_REQUESTS_PER_KID_PER_DAY);
+  // Cap reached: a third confirm click answers "busy", changes nothing, and its link stays usable (for tomorrow).
+  const c2 = await createActionToken("deed_request_confirm", { email: junkEmails[2]!, offerId: String(junkOffers[2]?._id), locale: "en" }, { cancelOlder: false });
+  const busy = await confirmDeedRequest(c2.raw);
+  check(
+    `per-child cap ${DEED_REQUESTS_PER_KID_PER_DAY} confirmed/day: the next confirm is 'busy', request stays unconfirmed, link not used up`,
+    !busy.ok && busy.reason === "busy" && (await DeedOffer.findById(junkOffers[2]?._id).lean())?.status === "unconfirmed" && !(await ActionToken.findById(c2.id).lean())?.usedAt && (await confirmedToday()) === DEED_REQUESTS_PER_KID_PER_DAY,
+  );
+  // And a NEW ask for that child now answers "ok" but saves nothing (no link that would be refused anyway).
+  const capped = await submitPublicRequest(tok1, raw(capEmail3), { origin: base });
+  check("cap reached: a new ask answers 'ok' (silent) but saves nothing", capped.ok && !(await offerFor(capEmail3)));
   // Per email: Pat has 1 (kid1); kid2 takes 2 more, then the next answers ok but saves nothing.
   const results = [];
   for (let i = 0; i < DEED_REQUESTS_PER_EMAIL_PER_DAY; i++) results.push(await submitPublicRequest(tok2, raw(patEmail), { origin: base }));
@@ -311,7 +329,7 @@ try {
   const offers = (await DeedOffer.find({ familyId: fam._id }).select("_id").lean()).map((o) => o._id);
   await AuditLog.collection.deleteMany({ targetId: { $in: [...offers, fam._id, user._id, kid1._id, kid2._id] } });
   await DeedOffer.collection.deleteMany({ familyId: fam._id });
-  await ActionToken.collection.deleteMany({ email: { $in: [...allEmails, user.email] } });
+  await ActionToken.collection.deleteMany({ $or: [{ email: { $in: [...allEmails, user.email] } }, { offerId: { $in: offers } }] } as never);
   await NewsSubscription.collection.deleteMany({ email: { $in: allEmails } });
   await Lock.collection.deleteMany({ _id: { $in: [`kid-requests:${kid1._id}`, `kid-requests:${kid2._id}`] } as never });
   await Kid.collection.deleteMany({ familyId: fam._id });

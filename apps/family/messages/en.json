@@ -1127,6 +1127,7 @@
       "submit": "Yes, confirm",
       "done": "Confirmed! Your request is now with the parent. We'll email you their answer.",
       "invalidLink": "This link has already been used or has expired. Requests that aren't confirmed within 48 hours are dropped; you can ask again from the child's page.",
+      "busy": "This child has already received today's good-deed requests. Your request was not sent yet: please press the button again tomorrow (this link works for 48 hours after you asked).",
       "rateLimited": "Too many tries. Please wait a few minutes and try again."
     }
   },

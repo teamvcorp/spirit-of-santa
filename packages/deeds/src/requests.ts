@@ -15,6 +15,9 @@
  *  - No enumeration: the daily caps (per child, per email) are SILENT. The visitor sees the same "check your email"
  *    whether or not a cap was hit (the news form's rule), so the form can't be used to learn whether an address asked
  *    for deeds today or how busy a child is. Errors the visitor can fix (a bad field, a past day) are shown.
+ *    The per-child cap counts only CONFIRMED requests (review H3: unconfirmed junk from made-up addresses must not
+ *    block a child's real requests for the day); it is re-checked at the confirm click, where "busy" is shown to the
+ *    one person who proved their address (their link keeps working).
  *  - News: the box starts ticked (owner's disclosure), is never a condition, and is only RECORDED on the request; the
  *    subscription happens at the confirm click (that click proves the address = double opt-in), through
  *    subscribeProvenEmail, which never re-subscribes someone who unsubscribed.
@@ -114,6 +117,11 @@ export async function submitPublicRequest(kidToken: unknown, raw: unknown, ctx: 
 // ── The confirm link ────────────────────────────────────────────────────────────────────────────────────────────────
 
 class NoLongerValid extends Error {}
+/** The child's per-day cap of confirmed requests is reached: abort, so the link stays unused for another day. */
+class ChildBusyToday extends Error {}
+
+/** busy = the child already got its daily number of requests: the link still works (try again tomorrow, within 48 h). */
+export type ConfirmOutcome = { ok: true } | { ok: false; reason?: "busy" };
 
 /**
  * The requester pressed the button on /ask/confirm (POST). In ONE transaction: use up the link (single use, atomic)
@@ -121,7 +129,7 @@ class NoLongerValid extends Error {}
  * best-effort: email the parent ("an offer is waiting", their notify setting), and apply the news tick (the click
  * just proved the address). false = bad, used or expired link, or a request that can no longer be confirmed.
  */
-export async function confirmDeedRequest(raw: unknown, now = new Date()): Promise<{ ok: boolean }> {
+export async function confirmDeedRequest(raw: unknown, now = new Date()): Promise<ConfirmOutcome> {
   if (typeof raw !== "string" || raw.length === 0 || raw.length > 100) return { ok: false };
   await connectDb();
   let done: { email: string; offerId: string; familyId: string; locale: Locale; newsConsentVersion?: string; requestedAt: Date };
@@ -136,10 +144,14 @@ export async function confirmDeedRequest(raw: unknown, now = new Date()): Promis
       // The offer must still be waiting for THIS address (the token's), within the 48 hours.
       const c = await confirmRequestInSession(session, String(token.offerId), token.email, now);
       if (!c) throw new NoLongerValid(); // aborts: the link is not marked used either
+      // Review H3: the per-child cap counts CONFIRMED requests (unconfirmed junk can't block real ones), so it is
+      // checked here. Aborts too: the link stays usable. Only someone holding a working link learns the child is busy.
+      if (c === "dailyLimit") throw new ChildBusyToday();
       return { ...c, email: token.email };
     });
   } catch (err) {
     if (err instanceof NoLongerValid) return { ok: false };
+    if (err instanceof ChildBusyToday) return { ok: false, reason: "busy" };
     throw err;
   }
   await notifyOfferWaiting(done.familyId, done.offerId);

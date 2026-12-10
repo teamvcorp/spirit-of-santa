@@ -18,6 +18,7 @@ export function ConfirmRequestForm({ token }: { token: string }) {
   return (
     <form action={action} className="flex flex-col gap-4" data-testid="confirm-request">
       {state.status === "invalidLink" && <Alert tone="error">{t("invalidLink")}</Alert>}
+      {state.status === "busy" && <Alert tone="error">{t("busy")}</Alert>}
       {state.status === "rateLimited" && <Alert tone="error">{t("rateLimited")}</Alert>}
       <p>{t("intro")}</p>
       <input type="hidden" name="token" value={token} />

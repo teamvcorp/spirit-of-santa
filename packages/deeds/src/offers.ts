@@ -204,8 +204,12 @@ export async function createPublicRequest(kidToken: unknown, raw: unknown, now =
     await takeLock(lock, session);
     const since = trusted({ $gte: today(now).start });
     // Never Promise.all on one session (Mongo transactions run one operation at a time).
-    const forKid = await DeedOffer.countDocuments({ kidIds: kidId, source: "public", createdAt: since }).session(session);
-    if (forKid >= DEED_REQUESTS_PER_KID_PER_DAY) return { ok: false, error: "dailyLimit" } as const;
+    // Per child: only requests that REACHED THE PARENT today count (review H3). Counting unconfirmed ones let anyone
+    // with the child's link type 5 made-up addresses and block every real request for that child all day. Unconfirmed
+    // requests cost the family nothing (the parent never sees them) and are bounded per address (below) and per visitor
+    // (the form's publicLimit). The same cap is enforced again at the confirm click (confirmedTodayForKid), which is
+    // where a request actually reaches the parent; this early check just saves sending a link that would be refused.
+    if ((await confirmedTodayForKid(session, kidId, now)) >= DEED_REQUESTS_PER_KID_PER_DAY) return { ok: false, error: "dailyLimit" } as const;
     // Per email across ALL children. (Two different children's locks could let one extra through in a race: a spam
     // cap, not a money rule, so that is acceptable.)
     const byEmail = await DeedOffer.countDocuments({ "requester.email": input.requester.email, createdAt: since }).session(session);
@@ -238,10 +242,16 @@ export async function createPublicRequest(kidToken: unknown, raw: unknown, now =
  * it was sent to). unconfirmed → pending_parent, only within DEED_REQUEST_CONFIRM_HOURS of the request. Returns the
  * family id so H3 can tell the parent a request is waiting.
  */
-export async function confirmRequestEmail(rawOfferId: string, email: string, now = new Date()): Promise<{ ok: true; familyId: string } | { ok: false }> {
+export async function confirmRequestEmail(rawOfferId: string, email: string, now = new Date()): Promise<{ ok: true; familyId: string } | { ok: false; error?: "dailyLimit" }> {
   await connectDb();
   const r = await withTransaction((session) => confirmRequestInSession(session, rawOfferId, email, now));
+  if (r === "dailyLimit") return { ok: false, error: "dailyLimit" };
   return r ? { ok: true, familyId: r.familyId } : { ok: false };
+}
+
+/** Public requests for this child that reached the parent (email confirmed) since the start of today (season zone). */
+async function confirmedTodayForKid(session: DbSession, kidId: string, now: Date): Promise<number> {
+  return DeedOffer.countDocuments({ kidIds: kidId, source: "public", emailConfirmedAt: trusted({ $gte: today(now).start }) }).session(session);
 }
 
 /** What a confirmed request tells its caller (H3): who to notify, and the news tick to apply now the address is proven. */
@@ -251,18 +261,29 @@ export type ConfirmedRequest = { offerId: string; familyId: string; locale: Loca
  * THE unconfirmed → pending_parent move (compare-and-set + audit), run inside the caller's transaction: H3's confirm
  * page uses up the single-use link in the SAME transaction, so the link and the request change together or not at all.
  * null = nothing matched (wrong email, already confirmed, older than DEED_REQUEST_CONFIRM_HOURS, or expired).
+ * "dailyLimit" = the child already got DEED_REQUESTS_PER_KID_PER_DAY confirmed requests today: nothing changes (the
+ * request stays unconfirmed, so the caller's link can be pressed again another day while it still works).
  */
-export async function confirmRequestInSession(session: DbSession, rawOfferId: string, email: string, now = new Date()): Promise<ConfirmedRequest | null> {
+export async function confirmRequestInSession(session: DbSession, rawOfferId: string, email: string, now = new Date()): Promise<ConfirmedRequest | "dailyLimit" | null> {
   const id = normalizeObjectId(rawOfferId);
   if (!id || typeof email !== "string") return null;
+  const match = {
+    _id: id,
+    status: "unconfirmed" as const,
+    "requester.email": email.trim().toLowerCase(),
+    createdAt: trusted({ $gt: requestConfirmCutoff(now) }),
+    expiresAt: trusted({ $gt: now }),
+  };
+  const offer = await DeedOffer.findOne(match).select("kidIds").session(session).lean<{ kidIds: unknown[] }>();
+  if (!offer) return null;
+  // The per-child daily cap, counted where a request REACHES the parent (review H3: see createPublicRequest). The same
+  // per-child lock as createPublicRequest (which made the lock row before creating this request), so two confirm clicks
+  // at once take turns and can't pass the cap together.
+  const kidId = String(offer.kidIds[0]);
+  await takeLock(`kid-requests:${kidId}`, session);
+  if ((await confirmedTodayForKid(session, kidId, now)) >= DEED_REQUESTS_PER_KID_PER_DAY) return "dailyLimit";
   const before = await DeedOffer.findOneAndUpdate(
-    {
-      _id: id,
-      status: "unconfirmed",
-      "requester.email": email.trim().toLowerCase(),
-      createdAt: trusted({ $gt: requestConfirmCutoff(now) }),
-      expiresAt: trusted({ $gt: now }),
-    },
+    match,
     { $set: { status: "pending_parent", emailConfirmedAt: now } },
     { session, runValidators: true, returnDocument: "before", projection: { familyId: 1, locale: 1, newsConsentVersion: 1, createdAt: 1 } },
   ).lean<{ familyId: unknown; locale?: string; newsConsentVersion?: string; createdAt: Date }>();

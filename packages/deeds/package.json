@@ -10,6 +10,7 @@
     "./qr": "./src/qr.ts",
     "./public": "./src/public.ts",
     "./moderation": "./src/moderation.ts",
+    "./other-text": "./src/other-text.ts",
     "./donate": "./src/donate.ts",
     "./pay-later": "./src/pay-later.ts",
     "./offers": "./src/offers.ts",

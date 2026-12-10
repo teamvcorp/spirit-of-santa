@@ -173,7 +173,10 @@
       "passwordRequired": "Escribe la contraseña de tu cuenta.",
       "noFamily": "No se encontró tu cuenta familiar. Cierra sesión y vuelve a entrar.",
       "invalidCap": "Usa un número del 0 al 50.",
-      "notRegistered": "Primero registra a este niño (área de padres)."
+      "notRegistered": "Primero registra a este niño (área de padres).",
+      "aliasChars": "Usa solo letras, números y emojis comunes (sin caracteres ocultos ni saltos de línea).",
+      "aliasLink": "Un apodo no puede incluir una dirección web ni de correo electrónico.",
+      "aliasNumber": "Un apodo no puede incluir un número de teléfono ni un número largo."
     },
     "registerKids": "Registrar niños ($5 cada uno)",
     "itemCap": "Límite de artículos en la lista",
@@ -193,7 +196,8 @@
     "aliasSave": "Guardar",
     "aliasSaved": "Guardado.",
     "aliasPending": "Esperando una revisión rápida de nuestro equipo antes de mostrarse públicamente.",
-    "aliasRejected": "Nuestro equipo no aprobó este apodo. Elige otro (sin nombres reales).",
+    "aliasShownNow": "Ya se muestra en las páginas QR. Nuestro equipo puede ocultarlo si parece un nombre real.",
+    "aliasRejected": "Nuestro equipo ocultó este apodo. Elige otro (sin nombres reales).",
     "giveBonus": "Dar magia extra",
     "payUpAlert": "{count, plural, one {# regalo todavía no está completo.} other {# regalos todavía no están completos.}} Puedes completarlos hasta el {last}; después, los regalos incompletos salen de la lista.",
     "payUpLink": "Completar regalos",

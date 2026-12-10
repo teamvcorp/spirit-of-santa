@@ -127,6 +127,12 @@ the existing "Send a tip", which needs no request.
   Transition (review fix): only texts saved from this change on (`customParentOk: true`) show while "pending"; older
   ones keep the old "our team approves it" promise until an admin approves them. Hide also works after "Looks fine".
   The parent's Yes/No row says the words will be on the thank-you page (`DeedOffers.parent.otherShown`).
+- **Family nickname (owner 2026-12-09, "yes parents approve nicknames too"):** same rule. Saving a new or changed
+  nickname is the parent's approval, so it shows on `/d/`, `/k/` and `/h/` at once while switched on (`aliasShown` /
+  `publicFamilyAlias`, @repo/deeds/other-text). Admin `/moderation` is an optional spot-check ("Looks fine" / "Hide",
+  plus a "Nicknames checked, still shown" list so Hide always works). Nicknames saved before this change
+  (no `aliasParentOk`) keep the "Waiting for a quick check by our team" promise until an admin approves them. Because
+  nothing is checked by a person first, the server refuses links, emails, phone-like numbers and hidden characters.
 - A helper sees the done deed on their page. A public requester gets an email linking to the deed's `/d/<token>` page,
   where they thank or tip with the suggested tip pre-selected. Tipping uses the same Stripe flow and webhook.
 

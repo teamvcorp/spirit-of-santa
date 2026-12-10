@@ -7,9 +7,13 @@ import { Alert } from "@repo/ui/alert";
 import { Button } from "@repo/ui/button";
 import { TextField } from "@repo/ui/text-field";
 import { useHydrated } from "@repo/ui/use-hydrated";
+import { NICKNAME_MAX } from "@repo/families/schemas";
 import { aliasAction, deleteAccountAction, deleteKidAction, lockAction, saveKidAction, setPinAction, unlockAction, voteAction, type ParentFormState } from "./actions";
 
 const INITIAL: ParentFormState = { status: "idle" };
+
+/** Field error codes with their own Parent.errors message (the alias* ones come from nicknameProblem, @repo/families/schemas). */
+const PARENT_FIELD_CODES = new Set(["pinMismatch", "invalidYear", "invalidCap", "aliasChars", "aliasLink", "aliasNumber"]);
 
 function useErr(state: ParentFormState) {
   const t = useTranslations("Parent");
@@ -17,7 +21,8 @@ function useErr(state: ParentFormState) {
   return (k: string) => {
     const code = state.fieldErrors?.[k];
     if (!code) return undefined;
-    return code === "pinMismatch" || code === "invalidYear" || code === "invalidCap" ? t(`errors.${code}`) : fieldError(code);
+    // Our own codes have a Parent.errors message; everything else (tooLong, invalid, ...) uses the shared form errors.
+    return PARENT_FIELD_CODES.has(code) ? t(`errors.${code}` as never) : fieldError(code);
   };
 }
 
@@ -160,7 +165,7 @@ export function AliasForm({ alias, show }: { alias: string; show: boolean }) {
     <form key={state.nonce ?? "initial"} action={action} className="flex flex-col gap-3">
       {state.status === "done" && <Alert>{t("aliasSaved")}</Alert>}
       {state.status === "error" && state.error && <Alert tone="error">{t(`errors.${state.error}` as never)}</Alert>}
-      <TextField label={t("aliasLabel")} hint={t("aliasHint")} name="alias" maxLength={40} autoComplete="off" defaultValue={state.values?.alias ?? alias} error={err("alias")} />
+      <TextField label={t("aliasLabel")} hint={t("aliasHint")} name="alias" maxLength={NICKNAME_MAX}autoComplete="off" defaultValue={state.values?.alias ?? alias} error={err("alias")} />
       <label className="flex items-center gap-2">
         <input type="checkbox" name="show" defaultChecked={state.values ? state.values.show === "on" : show} className="size-5" />
         {t("aliasShow")}

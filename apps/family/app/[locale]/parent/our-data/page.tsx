@@ -6,6 +6,7 @@ import type { Metadata } from "next";
 import { connection } from "next/server";
 import { getLocale, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
+import { publicFamilyAlias } from "@repo/deeds/other-text";
 import { familyDataExport } from "@repo/families/data-export";
 import { formatPoints } from "@repo/lib/format";
 import { DEED_OFFER_PURGE_DAYS, FAMILY_HELPER_PURGE_DAYS, PHOTO_GIFT_RETENTION_DAYS } from "@repo/lib/limits";
@@ -72,7 +73,16 @@ async function Content() {
         <h2 className="mb-2 text-lg font-semibold">{t("familyTitle")}</h2>
         <dl>
           <Row label={t("familyName")} value={data.family.familyName} />
-          <Row label={t("alias")} value={data.family.publicAlias ? `${data.family.publicAlias} (${data.family.showAliasPublicly ? t("shown") : t("hidden")})` : t("none")} />
+          {/* "shown publicly" uses THE public rule (switch on AND not hidden / not waiting for our team), so it never claims
+              more or less than what strangers really see on a QR page. */}
+          <Row
+            label={t("alias")}
+            value={
+              data.family.publicAlias
+                ? `${data.family.publicAlias} (${publicFamilyAlias({ alias: data.family.publicAlias, showAliasPublicly: data.family.showAliasPublicly, aliasReview: data.family.aliasReview, aliasParentOk: data.family.aliasParentApproved }) ? t("shown") : t("hidden")})`
+                : t("none")
+            }
+          />
           <Row label={t("zip")} value={data.family.zip ?? t("none")} />
           <Row
             label={t("address")}

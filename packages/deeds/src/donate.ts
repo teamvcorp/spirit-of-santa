@@ -4,7 +4,7 @@
  *
  *  - Link token = HMAC(DEED_QR_KEY, "donate|kidId|version") (qr.ts); only its hash is stored on the
  *    Kid. The parent can replace the link (version+1): the old link stops working immediately.
- *  - Public page /k/<token>: the kid's DISPLAY NAME (+ approved family nickname) only. Registered
+ *  - Public page /k/<token>: the kid's DISPLAY NAME (+ the family nickname when publicFamilyAlias allows it) only. Registered
  *    kids only; donations while the season is open or frozen.
  *  - Money: Stripe Embedded Checkout, purpose "tip" WITHOUT a deed id → the existing webhook credits
  *    points (CENTS_PER_POINT). Checkout expires at season close or after 23.5 h.
@@ -16,7 +16,8 @@ import { normalizeObjectId } from "@repo/lib/ids";
 import { buildPaymentMetadata, checkoutReturnStatus, creditReturnState, CHECKOUT_EXCLUDED_METHODS, getStripe, paymentMethodConfig } from "@repo/payments/checkout";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { MAX_CHECKOUT_MS, MIN_CHECKOUT_MS } from "@repo/lib/limits";
-import { publicFamilyAlias, publicSeason } from "./public.ts";
+import { publicFamilyAlias, PUBLIC_ALIAS_FIELDS } from "./other-text.ts";
+import { publicSeason } from "./public.ts";
 import { donationToken, hashDeedToken, isDeedToken, qrDataUrl } from "./qr.ts";
 
 type KidLite = { _id: unknown; familyId: unknown; displayName: string; registration?: { status?: string | null } | null; donationLinkVersion?: number | null; publicAsks?: boolean | null };
@@ -86,7 +87,7 @@ export type DonationPage = { state: "invalid" } | { state: "open"; kidName: stri
 async function view(token: unknown): Promise<{ page: DonationPage; kid: KidLite | null }> {
   const kid = await findKid(token);
   if (!kid || kid.registration?.status !== "registered") return { page: { state: "invalid" }, kid: null };
-  const [fam, season] = await Promise.all([Family.findById(kid.familyId).select("alias showAliasPublicly aliasReview").lean(), publicSeason()]);
+  const [fam, season] = await Promise.all([Family.findById(kid.familyId).select(PUBLIC_ALIAS_FIELDS).lean(), publicSeason()]);
   return {
     page: { state: "open", kidName: kid.displayName, familyAlias: publicFamilyAlias(fam), givingOpen: season.givingOpen, givingPaused: season.givingPaused, givingEndsAt: season.givingEndsAt, givingLastDay: season.givingLastDay },
     kid,

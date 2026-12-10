@@ -173,7 +173,10 @@
       "passwordRequired": "Type your account password.",
       "noFamily": "Your family account wasn't found. Sign out and in again.",
       "invalidCap": "Use a number from 0 to 50.",
-      "notRegistered": "Register this child first (parent area)."
+      "notRegistered": "Register this child first (parent area).",
+      "aliasChars": "Use ordinary letters, numbers and emoji only (no hidden characters or line breaks).",
+      "aliasLink": "A nickname can't include a web or email address.",
+      "aliasNumber": "A nickname can't include a phone number or a long number."
     },
     "registerKids": "Register children ($5 each)",
     "itemCap": "Wish-list item limit",
@@ -193,7 +196,8 @@
     "aliasSave": "Save",
     "aliasSaved": "Saved.",
     "aliasPending": "Waiting for a quick check by our team before it's shown publicly.",
-    "aliasRejected": "Our team didn't approve this nickname. Please choose another (no real names).",
+    "aliasShownNow": "Shown on QR pages now. Our team may hide it if it looks like a real name.",
+    "aliasRejected": "Our team hid this nickname. Please choose another (no real names).",
     "giveBonus": "Give bonus magic",
     "payUpAlert": "{count, plural, one {# gift isn't fully funded yet.} other {# gifts aren't fully funded yet.}} You can finish them until {last}; after that, unfinished gifts drop off.",
     "payUpLink": "Finish gifts",

@@ -8,7 +8,7 @@ import { listKids } from "@repo/families/kids";
 import { Link } from "@/i18n/navigation";
 import { requireUnlockedPage } from "@/lib/parent";
 import { AliasForm, DeleteKidForm, LockButton, VoteButtons } from "./parent-forms";
-import { getFamilySettings } from "@repo/families/settings";
+import { getFamilySettings, type FamilySettings } from "@repo/families/settings";
 import { familyTallies } from "@repo/families/votes";
 import { payUpCount } from "@repo/wishlists/payup";
 import { addressMissing } from "@repo/families/address";
@@ -27,6 +27,22 @@ import { listParentQueue } from "@repo/deeds/offers";
 import { formatLongDate } from "@repo/lib/format";
 import { startOfDayInZone } from "@repo/lib/season";
 import { OfferRow } from "./offer-row";
+import { aliasShown } from "@repo/deeds/other-text";
+
+/**
+ * Which line the parent sees under their nickname. Uses THE public rule (aliasShown), so this page can never say
+ * "shown" when the QR page doesn't show it, or the other way round:
+ *   - an admin hid it → "aliasRejected" (choose another);
+ *   - cleared by the rule (parent's save, or an admin approved an older one) → "aliasShownNow", only while switched on;
+ *   - an older nickname saved before parents could approve (no aliasParentOk) → "aliasPending" (still waiting for our
+ *     team, as that parent was promised).
+ */
+function aliasNoteKey(s: FamilySettings | null): "aliasRejected" | "aliasShownNow" | "aliasPending" | null {
+  if (!s?.alias) return null;
+  if (s.review === "rejected") return "aliasRejected";
+  if (aliasShown(s.review, s.parentOk)) return s.show ? "aliasShownNow" : null;
+  return "aliasPending";
+}
 
 /** "+15552345678" → "(555) 234-5678": the parent needs the full number to call back (parent-only page). */
 const usPhone = (e164: string) => `(${e164.slice(2, 5)}) ${e164.slice(5, 8)}-${e164.slice(8)}`;
@@ -41,6 +57,7 @@ async function Content() {
   await connection();
   const parent = await requireUnlockedPage();
   const [kids, t, tallies, settings, payUp, needAddress] = await Promise.all([listKids(parent), getTranslations("Parent"), familyTallies(parent), getFamilySettings(parent), payUpCount(parent), addressMissing(parent)]);
+  const aliasNote = aliasNoteKey(settings);
   const format = await getFormatter();
   const kidT = await getTranslations("Kid");
   const pendingNotes = await listPendingThankNotes(parent, (await getLocale()) as "en" | "es", kidT("aDeed"));
@@ -223,8 +240,10 @@ async function Content() {
         <h2 className="mb-1 text-lg font-semibold">{t("familyTitle")}</h2>
         <p className="mb-4 text-sm text-muted">{t("familyIntro")}</p>
         <AliasForm alias={settings?.alias ?? ""} show={settings?.show ?? false} />
-        {settings?.alias && settings.review !== "approved" && (
-          <p className="mt-3 text-sm text-muted">{settings.review === "rejected" ? t("aliasRejected") : t("aliasPending")}</p>
+        {aliasNote && (
+          <p className="mt-3 text-sm text-muted" data-testid="alias-note">
+            {t(aliasNote)}
+          </p>
         )}
       </Card>
       {/* At the bottom on purpose: a destructive action is never one of the everyday buttons. */}

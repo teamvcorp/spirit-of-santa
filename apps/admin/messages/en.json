@@ -580,12 +580,16 @@
     "looksFine": "Looks fine",
     "deedTextsIntro": "\"Something else\" deed texts. A parent approved each one, so they are ALREADY SHOWN on the public thank-you page. Checking them is optional: nothing waits for you. \"Looks fine\" moves a text to \"Checked, still shown\" below, where you can still hide it. \"Hide\" removes it from the public page at once (it shows \"a good deed\" instead) and it is never shown again. Hide anything with names, addresses or other personal details. Only texts whose QR code can still be used are listed.",
     "errors": {
-      "notFound": "Already reviewed. Reload the page.",
+      "notFound": "Already reviewed or changed. Reload the page.",
       "failed": "Couldn't save. Please try again."
     },
     "deedTexts": "Deed texts",
     "aliases": "Family nicknames",
-    "aliasesIntro": "Shown on public QR pages as \"From the … family\". Hide real surnames, places or anything unkind.",
+    "aliasesIntro": "Family nicknames, shown on public QR pages as \"From the … family\". A parent saved each one, so they are ALREADY SHOWN (when the family switched it on). Checking them is optional: nothing waits for you. \"Looks fine\" moves a nickname to \"Nicknames checked, still shown\" below, where you can still hide it. \"Hide\" takes it off the public pages at once and the family is asked to choose another. Hide real surnames, places, contact details or anything unkind. Nicknames marked \"Waiting for you\" were saved before parents could approve them and are not shown until you approve them.",
+    "aliasNotShownYet": "Waiting for you: saved before parents could approve nicknames, when the family was told our team would check it first. \"Approve\" shows it; \"Hide\" keeps it off.",
+    "checkedAliases": "Nicknames checked, still shown",
+    "checkedAliasesIntro": "Nicknames marked \"Looks fine\" that families have switched on. \"Hide\" still takes one off the public pages at once.",
+    "checkedAliasesEmpty": "No checked nicknames are shown right now.",
     "notShownYet": "Not shown yet: saved before a parent's approval counted, when the family was told our team would check it first. \"Approve\" shows it; \"Hide\" keeps it off.",
     "checkedTexts": "Checked, still shown",
     "checkedTextsIntro": "Texts marked \"Looks fine\" whose QR code can still be used. \"Hide\" still removes one from the public page at once.",

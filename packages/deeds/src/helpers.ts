@@ -51,7 +51,7 @@ import { HELPER_NEWS_CONSENT_VERSION } from "@repo/lib/news";
 import { localized } from "./catalog.ts";
 import { notifyOfferWaiting } from "./offer-notify.ts";
 import { createHelperOffer, offerFormOptions, type CreateResult, type ResolvedHelper } from "./offers.ts";
-import { publicFamilyAlias } from "./public.ts";
+import { publicFamilyAlias, PUBLIC_ALIAS_FIELDS } from "./other-text.ts";
 import { deedToken, hashDeedToken, helperToken, isDeedToken } from "./qr.ts";
 
 /** hitRateLimit windows are in SECONDS. */
@@ -514,7 +514,7 @@ export type HelperPage = {
 export async function getHelperPage(token: unknown, locale: Locale, now = new Date()): Promise<HelperPage | null> {
   const h = await resolveHelperLink(token);
   if (!h) return null;
-  const [fam, form] = [await Family.findById(h.familyId).select("alias showAliasPublicly aliasReview").lean(), await offerFormOptions(locale, now)];
+  const [fam, form] = [await Family.findById(h.familyId).select(PUBLIC_ALIAS_FIELDS).lean(), await offerFormOptions(locale, now)];
   const kids = await Kid.find({ _id: trusted({ $in: h.kidIds }), familyId: h.familyId, archivedAt: null, "registration.status": "registered" })
     .select("displayName")
     .lean<{ _id: unknown; displayName: string }[]>();

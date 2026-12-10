@@ -2,8 +2,9 @@
  * The PUBLIC deed page behind a QR code (/d/<token>, family app). SERVER-ONLY. No account needed.
  *
  * What a stranger can learn (Phase 4 decisions): the deed (catalog title, or "Other" text unless an
- * admin HID it: `otherTextShown`), the kid's DISPLAY NAME and the family alias if the parent switched it
- * on. Never a first name, age, town or anything else.
+ * admin HID it: `otherTextShown`), the kid's DISPLAY NAME and the family nickname if the parent switched it
+ * on and no admin hid it (`publicFamilyAlias` in other-text.ts: the parent's save counts as the approval, owner
+ * 2026-12-09; nicknames saved before that wait for an admin, as promised then). Never a first name, age, town or anything else.
  * Rules: code must exist (hash lookup), be unused, unexpired, the kid registered, the season open
  * or frozen. "Thank you" confirms the deed (single use, atomic). Tips use Stripe Embedded
  * Checkout; the existing webhook credits points ($1.50 = 1 point) and marks the deed paid.
@@ -17,7 +18,7 @@ import { buildPaymentMetadata, checkoutReturnStatus, creditReturnState, CHECKOUT
 import { closePayLaterForDeed } from "@repo/payments/pay-later-links";
 import { getSeasonState, giftWindow } from "@repo/stores/season";
 import { localized } from "./catalog.ts";
-import { otherTextShown } from "./other-text.ts";
+import { otherTextShown, publicFamilyAlias, PUBLIC_ALIAS_FIELDS } from "./other-text.ts";
 import { hashDeedToken, isDeedToken } from "./qr.ts";
 import { isThankNote, type ThankNote } from "@repo/lib/thank-notes";
 import { suggestedPreset } from "@repo/lib/deed-offers";
@@ -60,8 +61,9 @@ type DeedLite = {
   suggestedTipCents?: number | null;
 };
 
-// THE "Other" text rule lives in other-text.ts (tiny, so the admin app can use it without the payment code).
-export { otherTextShown } from "./other-text.ts";
+// THE "Other" text rule and THE family nickname rule live in other-text.ts (tiny, so the admin app and the parent pages
+// can use them without the payment code). Re-exported so existing `@repo/deeds/public` imports keep working.
+export { aliasShown, otherTextShown, publicFamilyAlias } from "./other-text.ts";
 
 /** Visitor-level limit on QR lookups/actions (tokens are unguessable; this just blunts scripts). */
 export async function publicLimit(headers: Headers, scope: string, limit: number): Promise<boolean> {
@@ -89,7 +91,7 @@ async function view(token: unknown, locale: string): Promise<View> {
     Kid.findOne({ _id: String(d.kidId), familyId: String(d.familyId), archivedAt: null })
       .select("displayName registration.status")
       .lean<{ displayName: string; registration?: { status?: string | null } | null }>(),
-    Family.findById(d.familyId).select("alias showAliasPublicly aliasReview").lean(),
+    Family.findById(d.familyId).select(PUBLIC_ALIAS_FIELDS).lean(),
     d.deedTypeId ? DeedType.findById(d.deedTypeId).select("title").lean() : null,
     publicSeason(),
   ]);
@@ -149,11 +151,6 @@ export function tipAmountCents(choice: string, otherDollars: string): number | n
 }
 
 export type TipStart = { ok: true; clientSecret: string; amountCents: number } | { ok: false; error: "invalid" | "used" | "expired" | "seasonClosed" | "amount" | "stripe" };
-
-/** Family nickname shown publicly ONLY when switched on AND approved by an admin (single source of truth). */
-export function publicFamilyAlias(fam: { alias?: string | null; showAliasPublicly?: boolean | null; aliasReview?: string | null } | null): string | undefined {
-  return fam?.showAliasPublicly && fam.alias && fam.aliasReview === "approved" ? fam.alias : undefined;
-}
 
 /**
  * seasonOpen = a deed can be THANKED (no money) while the season is open or frozen (Dec 1-25 too).

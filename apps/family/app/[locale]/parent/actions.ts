@@ -139,7 +139,11 @@ export async function thankNoteAction(_prev: ParentFormState, fd: FormData): Pro
   return { status: "done", nonce: randomUUID() };
 }
 
-/** Family nickname for public QR pages (PIN re-checked here). */
+/**
+ * Family nickname for public QR pages (PIN re-checked here). Since 2026-12-09 it goes public as soon as it's saved
+ * (the parent's save is the approval), so familyAliasSchema refuses links, emails, phone-like numbers and hidden
+ * characters with a friendly per-field message (Parent.errors.alias*); setFamilyAlias checks again.
+ */
 export async function aliasAction(_prev: ParentFormState, fd: FormData): Promise<ParentFormState> {
   const values = { alias: str(fd, "alias").slice(0, 60), show: str(fd, "show") === "on" ? "on" : "off" };
   const parent = await unlockedParentOrNull();
@@ -147,6 +151,7 @@ export async function aliasAction(_prev: ParentFormState, fd: FormData): Promise
   const parsed = familyAliasSchema.safeParse(values);
   if (!parsed.success) return { status: "error", fieldErrors: fieldErrors(parsed.error), values, nonce: randomUUID() };
   const r = await setFamilyAlias(parent, parsed.data.alias, parsed.data.show === "on");
+  if (!r.ok && r.error === "invalid") return { status: "error", fieldErrors: { alias: "invalid" }, values, nonce: randomUUID() };
   if (!r.ok) return err("noFamily", values);
   refresh();
   return { status: "done", nonce: randomUUID() };

@@ -4,13 +4,56 @@
  * public pages show. Blank display name = first initial ("Maya" -> "M.").
  */
 import { z } from "zod";
+import { looksLinkLike, UNSAFE_TEXT_RE } from "@repo/lib/deed-offers";
 import { KID_VOTES } from "@repo/lib/family";
 import { MAX_KID_AGE_YEARS } from "@repo/lib/limits";
 import { getSeasonYear } from "@repo/lib/season";
 
+/** Longest family nickname (characters, after trimming). The form's maxLength uses the same number. */
+export const NICKNAME_MAX = 40;
+
+/**
+ * Most digits a nickname may hold. "North Pole Helpers 2026" has 4; a US phone number has at least 7 (10 with the area
+ * code), so 7+ digits ANYWHERE in the nickname ("555 12 34 567", "5-5-5-1-2-3-4") is refused as phone-like.
+ */
+export const NICKNAME_MAX_DIGITS = 6;
+
+/** Why a nickname is refused (also the form's error code, see Parent.errors in the family app messages). */
+export type NicknameProblem = "aliasChars" | "aliasLink" | "aliasNumber";
+
+/**
+ * Stricter nickname checks (pure; unit-tested). WHY: since owner decision 2026-12-09 the nickname goes public on QR
+ * pages as soon as the parent saves it, with NO human check first (an admin may only hide it later). So the server
+ * refuses the things a nickname never needs and a bad actor would use the public page for:
+ *   - "aliasChars":  control characters, line breaks and bidi override marks (UNSAFE_TEXT_RE, shared with deed offers)
+ *                    that could make the text READ differently from what it is;
+ *   - "aliasLink":   anything that looks like a web or email address (looksLinkLike, shared with helper names; NFKC
+ *                    so fullwidth look-alikes count);
+ *   - "aliasNumber": phone-number-like digit runs (more than NICKNAME_MAX_DIGITS digits in total).
+ * Invisible "format" characters (zero-width space, soft hyphen, ... = Unicode category Cf) are REMOVED before the
+ * link/number checks, so "evil" + zero-width space + ".com" can't slip past. They are not refused outright, because emoji such as the
+ * family emoji are joined with one of them (zero-width joiner). Ordinary names pass: "North Pole Helpers",
+ * "St. Nick's Elves", "Los Duendes", "The 3 Reindeer".
+ */
+export function nicknameProblem(raw: string): NicknameProblem | null {
+  if (UNSAFE_TEXT_RE.test(raw)) return "aliasChars";
+  const plain = raw.replace(/\p{Cf}/gu, "").normalize("NFKC");
+  if (looksLinkLike(plain)) return "aliasLink";
+  if ((plain.match(/\p{Nd}/gu) ?? []).length > NICKNAME_MAX_DIGITS) return "aliasNumber";
+  return null;
+}
+
 /** Family nickname for public QR pages ("From the {alias} family"). Blank = none. */
 export const familyAliasSchema = z.object({
-  alias: z.string().trim().max(40, "tooLong"),
+  alias: z
+    .string()
+    .trim()
+    .max(NICKNAME_MAX, "tooLong")
+    .superRefine((s, ctx) => {
+      const problem = nicknameProblem(s);
+      // The message IS the error code (fieldErrors in @repo/auth/schemas passes short messages through).
+      if (problem) ctx.addIssue({ code: "custom", message: problem });
+    }),
   show: z.enum(["on", "off"]),
 });
 

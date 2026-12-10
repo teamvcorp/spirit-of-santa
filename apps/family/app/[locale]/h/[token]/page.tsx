@@ -3,7 +3,7 @@
  * parent can kill it any time). Never indexed; no referrer (the token is in the URL); rate-limited per visitor.
  *
  * Shows ONLY: the children this helper may post for, by DISPLAY NAME; the family nickname if the parent switched it on
- * and an admin approved it (publicFamilyAlias, the one public rule); the deed catalog; and THIS helper's own offers
+ * and no admin hid it (publicFamilyAlias, the one public rule; the parent's save counts as approval); the deed catalog; and THIS helper's own offers
  * with their status. Never another helper's offers, never a first name, never the place back.
  *
  * H4, a DONE offer (the parent recorded the deed): "Say thanks / Tip" opens the deed's own /d/<token> page (thankDeed /

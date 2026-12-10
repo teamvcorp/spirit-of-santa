@@ -338,14 +338,14 @@ Order: 1 admin MFA (DONE, 531ebe3 + review fixes) → 2 season controls (DONE, c
   unvoted days = Nice, computed). **Voting runs ALL YEAR; Santa's list year = Dec 26 → Dec 25** (`santaListYear` in
   @repo/lib/season: votes from Dec 26 count toward NEXT Christmas; user decision 2026-11-06). Nice days count from the list
   start or the kid's REGISTRATION date. Votes audited (`kid.vote`), registered kids only, deleted with the kid.
-  Family nickname needs ADMIN APPROVAL (`aliasReview`, admin /moderation "Family nicknames") before it shows publicly.
+  Family nickname: shown once the PARENT saves it (owner 2026-12-09, see "Parent approval counts"; before that it needed admin approval).
   `@repo/families/votes` (castVote, familyTallies), `settings.ts` (family nickname + on/off, audited without text). Kid form
   has `itemCap` (0–50, enforced in Phase 6). Dashboard: tally + Nice/Naughty buttons (aria-pressed) + nickname card;
   kid page shows the tally. E2E `browser-family-controls.ts` (13).
 - **Slice 6 donation QR (DONE):** each REGISTERED kid has a shareable link `/k/<token>` (+ QR on the kid page) for family
   friends to give with NO deed. Token = HMAC(DEED_QR_KEY, "donate|kidId|version"); only its SHA-256 on the Kid
   (`donationTokenHash`, select:false, sparse unique). "Make a new link" (PIN unlock needed) bumps `donationLinkVersion` →
-  old link dies at once; audited `kid.donation_link_reset`. Public page: display name + APPROVED nickname only. Money =
+  old link dies at once; audited `kid.donation_link_reset`. Public page: display name + nickname (`publicFamilyAlias`) only. Money =
   Stripe Embedded Checkout, purpose `tip` WITHOUT `sos_deed_id` (existing webhook credits points); expires at
   min(season close, 23.5 h). `@repo/deeds/donate`; per-visitor limit `donate` 10/15 min. E2E `browser-family-donate.ts` (15).
   Review fixes: lazy hash write is compare-and-set on the version (a reset can't be undone by a page render); the OLD
@@ -1870,12 +1870,39 @@ approves every one before a child sees it; the place (`where`) and a requester's
   ONLY with customParentOk; else hidden. Older "pending" rows (typed when the form promised "our team approves it")
   keep that promise: hidden until an admin Approves; /moderation marks them "Not shown yet" (`Moderation.notShownYet`,
   button says Approve). No migration/deploy step: QRs last DEED_QR_DAYS. (2) "Looks fine" is no longer final: Hide CAS
-  allows "pending" OR "approved" (`deedTextReviewableFrom`, unit test `moderation.test.ts`; Approve still only from
+  allows "pending" OR "approved" (`deedTextReviewableFrom`, since renamed `reviewableFrom` (nicknames share it), unit test `moderation.test.ts`; Approve still only from
   "pending", hidden stays hidden), audit details gain `from`; new "Checked, still shown" list (`listCheckedTexts`,
   approved + live QR, Hide only, `checked-list`); lists say when they hit `MODERATION_LIST_LIMIT` (100,
   `Moderation.moreWaiting`). E2E: browser-qr-page 29/29 (+older text hidden), browser-admin-moderation 23/23 (+Hide
   after Looks fine with audit from=approved, older text marked + Approve shows it), family-deeds 19/19 and deed-board
   34/34 (now also assert customParentOk), deed-offers 44/44.
+  **Nicknames too (owner 2026-12-09, "yes parents approve nicknames too"):** same pattern for the family nickname.
+  THE rules in `packages/deeds/src/other-text.ts` (package export `@repo/deeds/other-text`, re-exported by public.ts):
+  `aliasShown(review, parentOk)` (same truth table as otherTextShown, kept separate on purpose) and
+  `publicFamilyAlias(fam)` (switch on + non-empty + aliasShown; moved here from public.ts) + `PUBLIC_ALIAS_FIELDS` (the
+  select for /d/ public.ts, /k/ donate.ts, /h/ helpers.ts). New `Family.aliasParentOk` (Boolean): `setFamilyAlias`
+  (settings.ts, pure `aliasUpdate`) sets pending + aliasParentOk on a CHANGED text; same text = review untouched (an
+  admin-hidden one stays hidden; an older pending one keeps waiting); clear = $unset alias/aliasReview/aliasParentOk.
+  Older pending nicknames (no flag) were promised "Waiting for a quick check by our team": hidden until an admin
+  Approves (they don't expire like QR codes). Stricter SERVER checks (no human check first): `nicknameProblem` +
+  `NICKNAME_MAX`/`NICKNAME_MAX_DIGITS` in @repo/families/schemas (UNSAFE_TEXT_RE → aliasChars; looksLinkLike after
+  removing \p{Cf} → aliasLink; > 6 digits → aliasNumber), in familyAliasSchema AND again in setFamilyAlias
+  (`error: "invalid"`); messages `Parent.errors.alias*` EN+ES (parent-forms `PARENT_FIELD_CODES`). Parent note
+  (`aliasNoteKey`, parent/page.tsx, data-testid alias-note): `aliasShownNow` (on + shown) | `aliasPending` (older, waiting)
+  | `aliasRejected` ("Our team hid this nickname"). Admin /moderation: nickname rows "Looks fine"/"Hide"
+  (`Moderation.aliasesIntro` EN+ES: ALREADY SHOWN, optional), older ones `aliasNotShownYet` ("Waiting for you") +
+  Approve; new list "Nicknames checked, still shown" (`listCheckedAliases`: approved + switched on, Hide only,
+  `alias-checked-list`). `reviewAlias(admin, id, decision, seenAlias)`: CAS on `reviewableFrom(decision)` (renamed from
+  deedTextReviewableFrom, one rule for both) AND on the text the admin saw (a parent may change it meanwhile; the action
+  requires `seen`), audit `family.alias_review` details { decision, from } (never the text). Dashboard count unchanged
+  (pending). Data export `family.aliasParentApproved`; our-data "shown publicly" now uses publicFamilyAlias. Legal copy
+  unchanged (never claimed admin review of nicknames). Tests: deeds `alias-rule.test.ts` (4), families
+  `nickname.test.ts` (8); unit 311/311. E2E (dev servers): browser-admin-moderation 34/34 (parent-saved nickname public
+  before review, older one hidden + "Waiting for you" + Approve shows it, Hide/Looks fine/audit from, stale-text CAS
+  refused, Hide after Looks fine from the checked list), browser-family-controls 28/28 (shown at once, 3 server
+  refusals, admin Hide, same text stays hidden, changed text shown, older pending hidden + parent copy, off, clear, 5
+  audits without text; step 5 clicks now scoped to the item-limit form), browser-family-donate nickname step 4/4 (its
+  tip step needs giving open: frozen today).
 
 ## Open items / TODO
 

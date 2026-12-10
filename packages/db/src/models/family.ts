@@ -52,11 +52,19 @@ const familySchema = new Schema(
     alias: { type: String, trim: true, maxlength: 80 },
     showAliasPublicly: { type: Boolean, default: false },
     /**
-     * Admin review of the nickname (admin /moderation). Shown publicly only when "approved" AND
-     * switched on: a parent could otherwise publish their real surname or something offensive.
-     * Changing the text sets it back to "pending".
+     * Review state of the nickname. Owner 2026-12-09 ("yes parents approve nicknames too"): the PARENT's save is the
+     * approval, so a new "pending" nickname is shown at once (with aliasParentOk); "approved" = an admin looked and it's
+     * fine; "rejected" = an admin HID it (a real surname, a place, anything unkind). Changing the text sets it back to
+     * "pending"; re-saving the same hidden text keeps it "rejected". THE rule: `aliasShown` (@repo/deeds/other-text).
      */
     aliasReview: { type: String, enum: ["pending", "approved", "rejected"] },
+    /**
+     * true = this nickname text was saved under the parent-approval rule (2026-12-09 on), so "pending" shows at once.
+     * ABSENT on nicknames saved before: the parent page then said "Waiting for a quick check by our team before it's
+     * shown publicly", so those keep that promise and stay hidden until an admin approves them. Unlike deed QR codes,
+     * nicknames don't expire, so the old ones only clear when an admin decides or the parent saves a new text.
+     */
+    aliasParentOk: { type: Boolean },
     /** US ZIP for zip-targeted corporate donations. */
     zip: { type: String, match: /^\d{5}$/ },
 

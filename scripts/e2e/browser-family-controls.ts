@@ -1,9 +1,12 @@
 /**
  * Real-browser E2E (Edge) for Phase 4 slice 5: parent controls (Naughty/Nice vote, wish-list item
- * limit, family nickname on QR pages).
+ * limit, family nickname on QR pages). Nickname (owner 2026-12-09): the parent's save is the approval (shown at once),
+ * links/emails/phone-like numbers refused by the server, admin Hide, same hidden text stays hidden, older pending
+ * nickname (no aliasParentOk) keeps waiting for the team, switch off, clear.
  *
  *   (from apps/family) NEXTAUTH_URL=http://localhost:3016 node ../../node_modules/next/dist/bin/next start -p 3016
  *   node --conditions=react-server --env-file=apps/family/.env.local scripts/e2e/browser-family-controls.ts http://localhost:3016
+ * A dev server works too: (apps/family) NEXTAUTH_URL=http://localhost:3010 AUTH_URL=http://localhost:3010 npx next dev --port 3010
  *
  * Creates and removes its own parents, kids, votes and deeds in the *_dev DB.
  */
@@ -102,50 +105,112 @@ try {
   await page.goto(`${base}/parent/kids/${maya._id}`);
   await hydrated(page);
   await page.fill('[name="itemCap"]', "12");
-  await page.locator("main button[type=submit]").click();
+  // The kid page has more than one form (H4 added the "strangers may ask" switch): click the item-limit form's own Save.
+  await page.locator("main form", { has: page.locator('[name="itemCap"]') }).locator("button[type=submit]").click();
   await page.waitForURL((u) => u.pathname.endsWith("/parent"), { timeout: 15_000 });
   check("item limit saved", (await Kid.findById(maya._id).lean())?.itemCap === 12);
   await page.goto(`${base}/parent/kids/${maya._id}`);
   await hydrated(page);
   await page.evaluate(() => document.querySelector('main [name="itemCap"]')?.removeAttribute("max"));
   await page.fill('[name="itemCap"]', "51");
-  await page.locator("main button[type=submit]").click();
+  await page.locator("main form", { has: page.locator('[name="itemCap"]') }).locator("button[type=submit]").click();
   await page.locator("main").getByText("from 0 to 50").waitFor({ timeout: 15_000 });
   check("item limit over 50 refused by the server", (await Kid.findById(maya._id).lean())?.itemCap === 12);
 
-  // 6. Family nickname: shown on the QR page only while switched on; real name never.
+  // 6. Family nickname (owner 2026-12-09, "yes parents approve nicknames too"): the parent's save IS the approval, so
+  //    it shows on the QR page at once while switched on; an admin may Hide it later; real name never shown.
   const _id = new mongoose.Types.ObjectId();
   const token = deedToken(String(_id));
   await Deed.collection.insertOne({ _id, kidId: maya._id, familyId: A.family._id, seasonYear: year, locale: "en", status: "pending", customDescription: "x", customReview: "pending", qrTokenHash: hashDeedToken(token), expiresAt: new Date(Date.now() + 86_400_000), createdAt: new Date(), updatedAt: new Date() });
-  await page.goto(`${base}/parent`);
-  await hydrated(page);
-  await page.fill('[name="alias"]', "North Pole Helpers");
-  await page.check('[name="show"]');
-  await page.locator("main form", { has: page.locator('[name="alias"]') }).locator("button[type=submit]").click();
-  await page.locator("main").getByText("Saved.").waitFor({ timeout: 15_000 });
+  const famA = () => Family.findById(A.family._id).lean();
+  const aliasForm = () => page.locator("main form", { has: page.locator('[name="alias"]') });
+  // Save through the real form, then wait until the save's audit row exists (written in the same transaction as the
+  // change). The "Saved." note may still be on screen from the previous save, so it can't be the signal.
+  const aliasAuditCount = () => AuditLog.countDocuments({ actorUserId: A.user._id, action: "family.alias" });
+  async function saveAlias(text: string, show: boolean) {
+    await page.goto(`${base}/parent`);
+    await hydrated(page);
+    await page.fill('[name="alias"]', text);
+    if (show) await page.check('[name="show"]');
+    else await page.uncheck('[name="show"]');
+    const n = await aliasAuditCount();
+    await aliasForm().locator("button[type=submit]").click();
+    for (let i = 0; i < 50 && (await aliasAuditCount()) === n; i++) await page.waitForTimeout(300);
+    await page.goto(`${base}/parent`);
+    await page.locator('[name="alias"]').waitFor({ timeout: 15_000 });
+  }
+  const note = async () => ((await page.locator('[data-testid="alias-note"]').count()) ? await page.locator('[data-testid="alias-note"]').innerText() : "");
   const stranger = await (await browser.newContext()).newPage();
-  await stranger.goto(`${base}/d/${token}`);
-  await stranger.locator("main h1").waitFor({ timeout: 15_000 });
-  check("a new nickname waits for admin review: not shown yet, parent told",
-    !(await stranger.locator("main").innerText()).includes("North Pole Helpers") && (await page.locator("main").innerText()).includes("Waiting for a quick check"));
-  const fakeAdmin = String(new mongoose.Types.ObjectId());
-  await reviewAlias(fakeAdmin, String(A.family._id), "approved");
-  await stranger.reload();
-  await stranger.locator("main h1").waitFor({ timeout: 15_000 });
-  const shown = await stranger.locator("main").innerText();
-  check("approved + switched on → QR page says 'From the North Pole Helpers family', never the real name",
+  // The card streams in on a dev server: wait for the answer itself, not just the page shell.
+  const publicText = async () => {
+    await stranger.goto(`${base}/d/${token}`);
+    await stranger.waitForFunction(() => (document.querySelector("main")?.textContent ?? "").includes("did a good deed"), undefined, { timeout: 30_000 });
+    return stranger.locator("main").innerText();
+  };
+  const auditsBefore = await aliasAuditCount();
+
+  // 6a. A new nickname is public at once; the parent is told it's shown and may be hidden.
+  await saveAlias("North Pole Helpers", true);
+  const fa1 = await famA();
+  check("a new nickname is saved as parent-approved (pending + aliasParentOk)", fa1?.aliasReview === "pending" && fa1?.aliasParentOk === true);
+  const shown = await publicText();
+  check("parent saved + switched on → QR page says 'From the North Pole Helpers family' at once, never the real name",
     shown.includes("North Pole Helpers") && !(await stranger.content()).includes(`Realname${tag}`));
+  check("parent is told it's shown now and our team may hide it", (await note()).includes("Shown on QR pages now"), await note());
+
+  // 6b. Stricter checks: links, emails and phone-like numbers are refused on the SERVER
+  //     with a friendly message, and nothing is saved.
+  for (const [bad, words] of [["visit northpole.shop", "web or email address"], ["elves@north.pole", "web or email address"], ["Call 555 123 4567", "phone number"]] as const) {
+    await page.goto(`${base}/parent`);
+    await hydrated(page);
+    await page.fill('[name="alias"]', bad);
+    await aliasForm().locator("button[type=submit]").click();
+    const refused = await page.locator("main").getByText(words).first().waitFor({ timeout: 15_000 }).then(() => true, () => false);
+    check(`nickname "${bad}" refused with a friendly message, nothing saved`, refused && (await famA())?.alias === "North Pole Helpers");
+  }
+
+  // 6c. An admin hides it: gone from the QR page; the parent is asked to choose another.
+  const fakeAdmin = String(new mongoose.Types.ObjectId());
+  const hid = await reviewAlias(fakeAdmin, String(A.family._id), "rejected", "North Pole Helpers");
+  check("admin Hide works on a parent-approved nickname", hid.ok && (await famA())?.aliasReview === "rejected");
+  check("hidden nickname is gone from the QR page", !(await publicText()).includes("North Pole Helpers"));
+  await page.goto(`${base}/parent`);
+  await page.locator('[name="alias"]').waitFor({ timeout: 15_000 });
+  check("parent sees 'Our team hid this nickname'", (await note()).includes("Our team hid this nickname"), await note());
+
+  // 6d. Re-saving the SAME hidden text keeps it hidden (the review only resets when the text changes).
+  await saveAlias("North Pole Helpers", true);
+  const fa2 = await famA();
+  check("re-saving the same hidden nickname keeps it hidden", fa2?.aliasReview === "rejected" && !(await publicText()).includes("North Pole Helpers"));
+
+  // 6e. A DIFFERENT nickname is the parent's new approval: shown at once.
+  await saveAlias("Snow Elves", true);
+  const fa3 = await famA();
+  check("a changed nickname is pending + parent-approved again and shown at once", fa3?.aliasReview === "pending" && fa3?.aliasParentOk === true && (await publicText()).includes("Snow Elves"));
+
+  // 6f. Transition: a nickname saved BEFORE parents could approve (pending, no aliasParentOk) keeps the old promise:
+  //     hidden until an admin approves, and the parent still reads "Waiting for a quick check by our team".
+  await Family.collection.updateOne({ _id: A.family._id }, { $set: { alias: "Old Elves", aliasReview: "pending", showAliasPublicly: true }, $unset: { aliasParentOk: "" } });
+  check("older pending nickname (no parent flag) is NOT on the QR page", !(await publicText()).includes("Old Elves"));
+  await page.goto(`${base}/parent`);
+  await page.locator('[name="alias"]').waitFor({ timeout: 15_000 });
+  check("parent of an older nickname still reads 'Waiting for a quick check'", (await note()).includes("Waiting for a quick check"), await note());
+  const approvedOld = await reviewAlias(fakeAdmin, String(A.family._id), "approved", "Old Elves");
+  check("admin Approve shows the older nickname", approvedOld.ok && (await publicText()).includes("Old Elves"));
   await AuditLog.collection.deleteMany({ actorUserId: new mongoose.Types.ObjectId(fakeAdmin) });
-  await hydrated(page);
-  await page.uncheck('[name="show"]');
-  await page.locator("main form", { has: page.locator('[name="alias"]') }).locator("button[type=submit]").click();
-  await page.locator("main").getByText("Saved.").waitFor({ timeout: 15_000 });
-  for (let i = 0; i < 20 && (await Family.findById(A.family._id).lean())?.showAliasPublicly; i++) await page.waitForTimeout(300);
-  await stranger.reload();
-  await stranger.locator("main h1").waitFor({ timeout: 15_000 });
-  check("nickname switched off → not shown", !(await stranger.locator("main").innerText()).includes("North Pole Helpers"));
-  check("nickname changes audited (no text in the log)",
-    (await AuditLog.countDocuments({ actorUserId: A.user._id, action: "family.alias" })) === 2 && !JSON.stringify(await AuditLog.find({ actorUserId: A.user._id, action: "family.alias" }).lean()).includes("North Pole"));
+
+  // 6g. Switched off → not shown (review untouched: same text).
+  await saveAlias("Old Elves", false);
+  check("nickname switched off → not shown", !(await publicText()).includes("Old Elves") && (await famA())?.aliasReview === "approved");
+
+  // 6h. Clearing it removes the text, the review and the parent flag.
+  await saveAlias("", false);
+  const fa4 = await famA();
+  check("clearing the nickname removes alias, review and parent flag", !fa4?.alias && fa4?.aliasReview === undefined && fa4?.aliasParentOk === undefined);
+  const aliasAudits = await AuditLog.find({ actorUserId: A.user._id, action: "family.alias" }).lean();
+  // 5 real saves (6a, 6d, 6e, 6g, 6h); the 3 refused ones wrote nothing.
+  check("nickname saves audited, refused ones not, and no text in the log",
+    aliasAudits.length - auditsBefore === 5 && !/North Pole|Snow Elves|Old Elves|northpole/.test(JSON.stringify(aliasAudits)), String(aliasAudits.length - auditsBefore));
 
   // 7. Deleting the kid deletes their votes too.
   await page.goto(`${base}/parent`);

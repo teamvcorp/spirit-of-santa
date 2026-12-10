@@ -5,7 +5,8 @@
  * money secrets into more projects widens the blast radius).
  * Each part checks the season itself and does nothing when it isn't its time, IN ORDER:
  *  1. Split held donation pools (only while frozen, fee set). Daily runs share late gifts too.
- *  2. Switch off expired pay-later text links (Phase 5 slice 4b), BEFORE the season end.
+ *  2. Switch off expired pay-later text links (Phase 5 slice 4b), BEFORE the season end. Then (deed helpers H1)
+ *     expire good-deed offers/requests whose time is over and delete closed ones past their purge date.
  *     Then wish lists (Phase 6): lock EVERY fully funded item (secured; held until the December ship window) and SPEND their magic (ledger
  *     "spend", Phase 8); sweep unallocated
  *     points; drop-off when pay-up ends (Dec 4, after the split landed: unfinished gifts drop off, points → Spirit of Santa); then email each store its new gifts to set aside / ready to ship (needs STORE_APP_URL);
@@ -33,6 +34,7 @@ import { timingSafeEqual } from "node:crypto";
 import { sendPendingReceipts } from "@repo/payments/receipts";
 import { finalizeClosingFamilies } from "@repo/families/erase";
 import { expirePayLaterLinks } from "@repo/deeds/pay-later";
+import { expireOffers } from "@repo/deeds/offers";
 import { flaggedSeasonResets, runSeasonReset } from "@repo/payments/season-end";
 import { runDonationSplit } from "@repo/payments/split";
 import { copyLastSeasonCatalog } from "@repo/stores/catalog-rollover";
@@ -76,6 +78,9 @@ export async function GET(request: Request): Promise<Response> {
   const split = await settle(() => runDonationSplit({ trigger: "cron" }));
   // Expired pay-later links off BEFORE the season end, so none is payable after points reset.
   const payLater = await settle(() => expirePayLaterLinks());
+  // Good-deed offers/requests (deed helpers H1): close the ones whose time is over (30 days after their day, the season
+  // close, or a request never email-confirmed in 48 h) and delete closed ones past their 90-day purge date (privacy).
+  const deedOffers = await settle(() => expireOffers());
   // Year-round calendar: on Jan 1 the whole family site waits in "resetting" until this finishes, so it runs
   // EARLY (right after the split it depends on). It only zeroes unspent (available) magic; the wish-list steps
   // below work on escrow, so the order is safe.
@@ -116,6 +121,7 @@ export async function GET(request: Request): Promise<Response> {
     split: split.status === "fulfilled" ? split.value : "failed",
     seasonEnd: seasonEnd.status === "fulfilled" ? seasonEnd.value : "failed",
     payLater: payLater.status === "fulfilled" ? payLater.value : "failed",
+    deedOffers: deedOffers.status === "fulfilled" ? deedOffers.value : "failed",
     wishLists: wishLists.status === "fulfilled" ? wishLists.value : "failed",
     photoGifts: photoGifts.status === "fulfilled" ? photoGifts.value : "failed",
     storeOrders: storeOrders.status === "fulfilled" ? storeOrders.value : "failed",
@@ -159,9 +165,11 @@ export async function GET(request: Request): Promise<Response> {
   const parked = wishLists.status === "fulfilled" && (wishLists.value.locked.needsAttention > 0 || wishLists.value.closed.needsAttention > 0);
   const parentEmailsFailed = (digests.status === "fulfilled" && digests.value.failed > 0) ||
     (reminders.status === "fulfilled" && [reminders.value.cutoff, reminders.value.payUp].some((r) => r !== "notTime" && r.failed > 0));
-  const failed = newsStuck || digestFailed || noticesFailed || closeFailed || lockFailed || photoFailed || parked || closingFailed || resetStuck || parentEmailsFailed || [split, seasonEnd, catalog, payLater, photoGifts, wishLists, storeOrders, familyNotices, closing, addresses, snapPurge, digests, reminders, receipts, news, favorites].some((r) => r.status === "rejected");
+  // Deed offers: a row that failed to expire is retried tomorrow, but stays loud until it works (privacy: purge dates).
+  const offersFailed = deedOffers.status === "fulfilled" && deedOffers.value.failed > 0;
+  const failed = offersFailed || newsStuck || digestFailed || noticesFailed || closeFailed || lockFailed || photoFailed || parked || closingFailed || resetStuck || parentEmailsFailed || [split, seasonEnd, catalog, payLater, deedOffers, photoGifts, wishLists, storeOrders, familyNotices, closing, addresses, snapPurge, digests, reminders, receipts, news, favorites].some((r) => r.status === "rejected");
   if (failed) {
-    console.error("[cron] money job partly failed", JSON.stringify({ split: split.status, seasonEnd: seasonEnd.status, catalog: catalog.status, payLater: payLater.status, photoGifts: photoGifts.status, wishLists: wishLists.status, storeOrders: storeOrders.status, familyNotices: familyNotices.status, closing: closing.status, addresses: addresses.status, snapPurge: snapPurge.status, digests: digests.status, reminders: reminders.status, receipts: receipts.status, news: news.status, favorites: favorites.status, newsStuck, digestFailed, noticesFailed, closeFailed, lockFailed, photoFailed, parked, closingFailed, resetStuck, parentEmailsFailed }));
+    console.error("[cron] money job partly failed", JSON.stringify({ split: split.status, seasonEnd: seasonEnd.status, catalog: catalog.status, payLater: payLater.status, deedOffers: deedOffers.status, photoGifts: photoGifts.status, wishLists: wishLists.status, storeOrders: storeOrders.status, familyNotices: familyNotices.status, closing: closing.status, addresses: addresses.status, snapPurge: snapPurge.status, digests: digests.status, reminders: reminders.status, receipts: receipts.status, news: news.status, favorites: favorites.status, offersFailed, newsStuck, digestFailed, noticesFailed, closeFailed, lockFailed, photoFailed, parked, closingFailed, resetStuck, parentEmailsFailed }));
     return Response.json(result, { status: 500, headers: { "Cache-Control": "no-store" } });
   }
   console.info("[cron] donations", JSON.stringify(result)); // totals/counts only, no personal data

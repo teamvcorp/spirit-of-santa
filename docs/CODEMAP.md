@@ -1626,6 +1626,51 @@ bottom of the spec. Charity on receipts = The Von Der Becke Academy Corp (EIN 46
       snap-money 45/45, turbo 47/47. E2E servers MUST run with SOS_FAKE_VISION=1 (without it the dev servers call the
       real Anthropic API).
 
+## Deed helpers (plan docs/plans/deed-helpers.md, owner 2026-12-09; local branch deed-helpers)
+Trusted helpers POST good deeds for a family's kids; strangers holding a kid's QR/shared link ASK for one. The PARENT
+approves every one before a child sees it; the place (`where`) and a requester's contacts are parent-only, ever.
+- **H0 docs (DONE, a6b3160):** plan + owner answers, lawyer packet items.
+- **H1 core (DONE):**
+  - Pure rules, CLIENT-SAFE: `@repo/lib/deed-offers` = statuses (unconfirmed | pending_parent | approved | declined |
+    done | expired | cancelled), sources (helper | public), day parts, helper statuses, THE state machine
+    (`OFFER_MOVES`/`canMoveOffer`), dates (`whenProblem` today..close and <= 60 days ahead, `offerExpiresAt` = 30 days
+    after the day or the season close, `offerPurgeAt` +90 days, `requestConfirmCutoff` 48 h), Zod
+    (`helperOfferInputSchema`, `publicRequestInputSchema` strict: kid comes from the link, `agree` tick required,
+    phone via toUsE164; `offerDecisionSchema`). Lives in lib because @repo/db needs the enums and can't import deeds.
+  - Limits in @repo/lib/limits: MAX_HELPERS_PER_FAMILY 20, DEED_OFFERS_PER_HELPER_PER_DAY 5, DEED_REQUESTS_PER_KID_PER_DAY
+    5, DEED_REQUESTS_PER_EMAIL_PER_DAY 3, DEED_OFFER_EXPIRY_DAYS 30, DEED_OFFER_MAX_DAYS_AHEAD 60, DEED_OFFER_PURGE_DAYS 90,
+    DEED_REQUEST_CONFIRM_HOURS 48, text maxima (280 / where 120 / helper name 40 / requester name 60), DEED_OFFER_MAX_KIDS.
+  - Models: `DeedOffer` (packages/db/src/models/deed-offer.ts): `where` + `requester{name,email,phoneE164}` are
+    **select:false**; conditional required (helperId for helper, requester for public, deedTypeId or customText);
+    `expiresAt` stored at creation; TTL `purgeAt`; indexes parent queue {familyId,status,createdAt}, kid board
+    {kidIds,status,expiresAt}, expiry {status,expiresAt}, helper cap {helperId,createdAt}, email cap {requester.email,createdAt}.
+    `FamilyHelper` (family-helper.ts): displayName, email (lower-cased), status invited|active|off, linkVersion (>= 1,
+    bump kills old links), kidIds (allowed kids), acceptedAt/offAt; unique {familyId,email}. Engine for helpers = H2.
+  - Audit: deed_offer.create / confirm_email / decide / done / expire, helper.invite / accept / off; targetTypes
+    deed_offer, family_helper; admin labels EN+ES. Details = ids + statuses only (never place, text or contacts).
+  - Engine `@repo/deeds/offers`: createHelperOffer(resolvedHelper, raw) (allowed kids of THAT helper + same family +
+    registered; season open|frozen like recordDeed; re-checks helper active + linkVersion INSIDE the tx under lock
+    `helper-offers:<id>`; daily cap), createPublicRequest(kidToken, raw) (kid via `kidForDonationToken`, exported from
+    donate.ts = ONE /k/ lookup; status unconfirmed; caps per kid + per email under lock `kid-requests:<kidId>`; returns
+    {offerId, email, locale} for H3's confirm email), confirmRequestEmail(offerId, email) (unconfirmed → pending_parent
+    within 48 h; returns familyId to notify), parentDecideOffer(parent, id, "yes"|"no") (CAS filter
+    `decideOfferFilter` = own family + pending_parent + not expired), listParentQueue (the ONLY read of where/requester;
+    `.select("+where +requester …")`), listKidBoard(parent, kidId) (approved, `KID_BOARD_FIELDS` fixed list +
+    `toKidBoardRow` copies only id/deed/from/when; public requester = "a neighbor"), linkOfferToDeed(session, offerId,
+    deedId, {familyId, kidId, actorUserId}) for H4 (approved → done, call inside recordDeed's tx), expireOffers(now)
+    (open offers past expiresAt / older season / unconfirmed > 48 h, or ALL open once the season stops taking deeds;
+    per-row CAS + audit; also deletes closed rows past purgeAt as TTL backup).
+    Note: listKidBoard takes the PARENT (family scoping, like listKidDeeds), not just a kid id.
+  - Parent UI: /parent card "Good-deed offers waiting" (data-testid deed-offers; rows deed-offer, buttons offer-yes /
+    offer-no): `offer-row.tsx` + `offer-actions.ts` decideOfferAction (unlockedParentOrNull → Zod → parentDecideOffer
+    → refresh). Copy `DeedOffers.parent` EN+ES (ES uses "tú" like the rest of the parent area). Hidden when empty.
+  - Cron: money job step `deedOffers` (right after pay-later expiry); a failed row makes the job loud until fixed.
+  - Tests: lib deed-offers (4), deeds offers (4: CAS filter double decide / wrong family / wrong status / expired,
+    kid-board projection), db models (+2). E2E `scripts/e2e/deed-offers.ts` (service level, *_dev only, opens the
+    season only if needed and restores it): 41/41. turbo lint/check-types/test 47/47.
+  - Left for later slices: erase/export of offers + helpers (H5; erasing a kid today leaves its offers until they expire
+    and purge), `Kid.publicAsks` check in createPublicRequest (H4), honeypot + per-visitor limit (H3 form).
+
 ## Open items / TODO
 
 - **No DB integration test yet.** `connectDb()` and auth flows are untested against a real MongoDB.

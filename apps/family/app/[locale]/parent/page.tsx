@@ -23,6 +23,13 @@ import { formatPoints } from "@repo/lib/format";
 import { intlLocale } from "@repo/lib/locales";
 import { itemPriceCentsToCentipoints } from "@repo/lib/points";
 import { SnapConfirmRow } from "./snap-confirm";
+import { listParentQueue } from "@repo/deeds/offers";
+import { formatLongDate } from "@repo/lib/format";
+import { startOfDayInZone } from "@repo/lib/season";
+import { OfferRow } from "./offer-row";
+
+/** "+15552345678" → "(555) 234-5678": the parent needs the full number to call back (parent-only page). */
+const usPhone = (e164: string) => `(${e164.slice(2, 5)}) ${e164.slice(5, 8)}-${e164.slice(8)}`;
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("Parent");
@@ -43,6 +50,8 @@ async function Content() {
   // Opted in to OLDER wording (S4 review): snapping is paused until the parent confirms the new notice.
   const snapStale = new Set(snap.kids.filter((k) => k.needsReconsent).map((k) => k.id));
   const locale = (await getLocale()) as "en" | "es";
+  // Deed helpers H1: offers/requests waiting for a Yes/No. The ONLY page that shows the place and a requester's contact.
+  const [offers, offerT] = [await listParentQueue(parent, locale), await getTranslations("DeedOffers.parent")];
   return (
     <>
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
@@ -78,6 +87,33 @@ async function Content() {
           <h2 className="mb-1 text-lg font-semibold">{t("notesTitle")}</h2>
           <p className="mb-3 text-sm text-muted">{t("notesIntro")}</p>
           <ThankNotes notes={pendingNotes} />
+        </Card>
+      )}
+      {offers.length > 0 && (
+        <Card className="mb-6" data-testid="deed-offers">
+          <h2 className="mb-1 text-lg font-semibold">{offerT("title")}</h2>
+          <p className="mb-3 text-sm text-muted">{offerT("intro")}</p>
+          <ul className="flex flex-col gap-4">
+            {offers.map((o) => (
+              <OfferRow
+                key={o.id}
+                id={o.id}
+                lines={[
+                  offerT("deed", { deed: o.deed ?? offerT("aDeed") }),
+                  offerT("kids", { names: o.kidNames.join(", ") }),
+                  offerT("when", { date: formatLongDate(startOfDayInZone(o.when.day), locale), part: offerT(`parts.${o.when.part}`) }),
+                  offerT("where", { where: o.where }),
+                  ...(o.suggestedTipCents ? [offerT("tip", { amount: format.number(o.suggestedTipCents / 100, { style: "currency", currency: "USD" }) })] : []),
+                  o.from.kind === "helper"
+                    ? offerT("fromHelper", { name: o.from.name })
+                    : o.from.phoneE164
+                      ? offerT("fromPublicPhone", { name: o.from.name, email: o.from.email, phone: usPhone(o.from.phoneE164) })
+                      : offerT("fromPublic", { name: o.from.name, email: o.from.email }),
+                ]}
+                note={o.from.kind === "public" ? offerT("publicNote") : undefined}
+              />
+            ))}
+          </ul>
         </Card>
       )}
       {snap.confirm.length > 0 && (

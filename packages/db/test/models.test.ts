@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import mongoose from "mongoose";
-import { Deed, Item, Kid, Store, Transaction, User, WishListItem } from "../src/index.ts";
+import { Deed, DeedOffer, FamilyHelper, Item, Kid, Store, Transaction, User, WishListItem } from "../src/index.ts";
 
 const id = () => new mongoose.Types.ObjectId();
 /** Paths that fail validation, e.g. ["priceCents"]. */
@@ -182,4 +182,41 @@ test("PhotoGiftRequest: only checked AI fields, enums enforced, lengths capped, 
   // TTL index on purgeAt (closed requests are deleted on time).
   const ttl = PhotoGiftRequest.schema.indexes().find(([k]) => (k as Record<string, unknown>).purgeAt === 1);
   assert.equal(ttl?.[1]?.expireAfterSeconds, 0);
+});
+
+test("DeedOffer: helper vs public shapes, place + contacts never loaded by default, TTL purge, status enum", async () => {
+  const base = { familyId: id(), kidIds: [id()], seasonYear: 2026, customText: "Rake leaves", when: { day: "2026-12-12", part: "morning" }, where: "Front porch", status: "pending_parent", expiresAt: new Date() };
+  assert.deepEqual(errorPaths(new DeedOffer({ ...base, source: "helper", helperId: id() })), []);
+  // A helper offer names the helper; a public request carries the requester's contact details.
+  assert.ok(errorPaths(new DeedOffer({ ...base, source: "helper" })).includes("helperId"));
+  assert.ok(errorPaths(new DeedOffer({ ...base, source: "public" })).includes("requester"));
+  const pub = new DeedOffer({ ...base, source: "public", requester: { name: "Pat", email: " Pat@Example.COM ", phoneE164: "+15552345678" } });
+  assert.deepEqual(errorPaths(pub), []);
+  assert.equal(pub.requester?.email, "pat@example.com");
+  assert.ok(errorPaths(new DeedOffer({ ...base, source: "public", requester: { name: "Pat", email: "p@x.co", phoneE164: "555" } })).includes("requester.phoneE164"));
+  // Deed: a catalog type or the "Other" text; day must be a real day; tip only a preset; status only the planned ones.
+  assert.ok(errorPaths(new DeedOffer({ ...base, source: "helper", helperId: id(), customText: undefined })).includes("customText"));
+  assert.ok(errorPaths(new DeedOffer({ ...base, source: "helper", helperId: id(), when: { day: "2026-02-30", part: "morning" } })).includes("when.day"));
+  assert.ok(errorPaths(new DeedOffer({ ...base, source: "helper", helperId: id(), suggestedTipCents: 777 })).includes("suggestedTipCents"));
+  assert.ok(errorPaths(new DeedOffer({ ...base, source: "helper", helperId: id(), status: "pending" })).includes("status"));
+  assert.ok(errorPaths(new DeedOffer({ ...base, source: "helper", helperId: id(), kidIds: [] })).includes("kidIds"));
+  assert.ok(errorPaths(new DeedOffer({ ...base, source: "helper", helperId: id(), where: "x".repeat(121) })).includes("where"));
+  // PRIVACY: the place and the requester are select:false, so no ordinary query loads them.
+  assert.equal(DeedOffer.schema.path("where").options.select, false);
+  assert.equal(DeedOffer.schema.path("requester").options.select, false);
+  const ttl = DeedOffer.schema.indexes().find(([k]) => (k as Record<string, unknown>).purgeAt === 1);
+  assert.equal(ttl?.[1]?.expireAfterSeconds, 0);
+});
+
+test("FamilyHelper: email lower-cased, statuses enforced, one person per family (unique index), link version >= 1", async () => {
+  const h = new FamilyHelper({ familyId: id(), displayName: "Grandma Rose", email: " Rose@Example.COM " });
+  assert.deepEqual(errorPaths(h), []);
+  assert.equal(h.email, "rose@example.com");
+  assert.equal(h.status, "invited");
+  assert.equal(h.linkVersion, 1);
+  assert.ok(errorPaths(new FamilyHelper({ familyId: id(), displayName: "X", email: "x@y.co", status: "admin" })).includes("status"));
+  assert.ok(errorPaths(new FamilyHelper({ familyId: id(), displayName: "x".repeat(41), email: "x@y.co" })).includes("displayName"));
+  assert.ok(errorPaths(new FamilyHelper({ familyId: id(), displayName: "X", email: "x@y.co", linkVersion: 0 })).includes("linkVersion"));
+  const unique = FamilyHelper.schema.indexes().find(([k]) => JSON.stringify(k) === JSON.stringify({ familyId: 1, email: 1 }));
+  assert.equal(unique?.[1]?.unique, true);
 });

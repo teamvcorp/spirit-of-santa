@@ -1046,5 +1046,33 @@
       "waitingIntro": "Regalos a los que los duendes ya les pusieron precio. Cada uno se añade solo a la lista en cuanto haya suficiente Magia Navideña (el dinero cuenta 7 días después de pagarse).",
       "waitingItem": "Para {name}: {title}. Cuesta {magic} de Magia Navideña."
     }
+  },
+  "DeedOffers": {
+    "parent": {
+      "title": "Ofertas de buenas acciones en espera",
+      "intro": "Ayudantes y vecinos pidieron a tus hijos hacer estas buenas acciones. No pasa nada hasta que digas que sí. Tus hijos solo ven las que apruebas, y nunca ven el lugar.",
+      "aDeed": "Una buena acción",
+      "deed": "Acción: {deed}",
+      "kids": "Para: {names}",
+      "when": "Cuándo: {date}, {part}",
+      "where": "Dónde: {where}",
+      "tip": "Propina sugerida (siempre opcional): {amount}",
+      "fromHelper": "De tu ayudante {name}",
+      "fromPublic": "Lo pidió {name} ({email})",
+      "fromPublicPhone": "Lo pidió {name} ({email}, {phone})",
+      "publicNote": "Si dices que sí, comunícate tú con esa persona para planearlo. Nunca le damos tu nombre ni tus datos de contacto.",
+      "yes": "Sí, aprobar",
+      "no": "No, gracias",
+      "parts": {
+        "morning": "por la mañana",
+        "afternoon": "por la tarde",
+        "evening": "por la noche",
+        "any": "a cualquier hora"
+      },
+      "errors": {
+        "locked": "El área de padres se bloqueó sola (15 minutos). Escribe tu PIN otra vez.",
+        "notFound": "Esta oferta ya fue respondida o venció."
+      }
+    }
   }
 }

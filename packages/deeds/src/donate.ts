@@ -64,6 +64,15 @@ export async function resetDonationLink(parent: Parent, rawKidId: string): Promi
 }
 
 // ── Public side ────────────────────────────────────────────────────────────────────────
+/**
+ * The (not archived) kid behind a donation link token, or null. Exported as `kidForDonationToken` for the public
+ * "Ask for a good deed" request (@repo/deeds/offers): ONE lookup rule for everything the /k/ link opens.
+ * Callers still check `registration.status`.
+ */
+export async function kidForDonationToken(token: unknown): Promise<KidLite | null> {
+  return findKid(token);
+}
+
 async function findKid(token: unknown): Promise<KidLite | null> {
   if (!isDeedToken(token)) return null;
   await connectDb();

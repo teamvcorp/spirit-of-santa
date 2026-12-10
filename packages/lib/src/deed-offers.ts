@@ -1,0 +1,203 @@
+/**
+ * Good-deed OFFERS (from a trusted helper) and REQUESTS (from the public) — the pure rules. CLIENT-SAFE (no database,
+ * no secrets), so the DB model (@repo/db), the engine (@repo/deeds/offers) and later the forms share ONE copy.
+ * Plan: docs/plans/deed-helpers.md (owner 2026-12-09).
+ *
+ * Why the rules live here and not in the engine: @repo/db cannot import @repo/deeds (deeds depends on db), but the
+ * model needs the status list, and the unit tests want the state machine without a database.
+ *
+ * Life of one offer (every move = compare-and-set on the old status + an audit row, in one transaction):
+ *
+ *   public request ─► unconfirmed ──(email link)──► pending_parent ──(parent Yes)──► approved ──(deed recorded)──► done
+ *   helper offer   ─────────────────────────────►  pending_parent ──(parent No)───► declined
+ *   any open status ──(30 days after its day / season close / 48 h without email confirm)──► expired
+ *   any open status ──(helper or parent withdraws it, H2+)──► cancelled
+ *
+ * The four closed statuses never move again; 90 days after closing the row is deleted (purgeAt, privacy).
+ */
+import { z } from "zod";
+import { OBJECT_ID_RE } from "./ids.ts";
+import {
+  DEED_OFFER_EXPIRY_DAYS,
+  DEED_OFFER_MAX_DAYS_AHEAD,
+  DEED_OFFER_MAX_KIDS,
+  DEED_OFFER_PURGE_DAYS,
+  DEED_OFFER_TEXT_MAX,
+  DEED_OFFER_WHERE_MAX,
+  DEED_REQUEST_CONFIRM_HOURS,
+  REQUESTER_NAME_MAX,
+  TIP_PRESETS_CENTS,
+} from "./limits.ts";
+import { toUsE164 } from "./phone.ts";
+import { isoDay, parseIsoDay, startOfDayInZone } from "./season.ts";
+import { DAY_MS } from "./time.ts";
+
+export const DEED_OFFER_STATUSES = ["unconfirmed", "pending_parent", "approved", "declined", "done", "expired", "cancelled"] as const;
+export type DeedOfferStatus = (typeof DEED_OFFER_STATUSES)[number];
+
+/** Where an offer came from: a parent-invited helper, or a stranger holding the child's QR / shared link. */
+export const DEED_OFFER_SOURCES = ["helper", "public"] as const;
+export type DeedOfferSource = (typeof DEED_OFFER_SOURCES)[number];
+
+/** "When" is a day plus a rough part of it: enough to plan, without a stranger pinning a child to an exact minute. */
+export const DEED_OFFER_DAY_PARTS = ["morning", "afternoon", "evening", "any"] as const;
+export type DeedOfferDayPart = (typeof DEED_OFFER_DAY_PARTS)[number];
+
+/** invited = link sent, not accepted yet; active = may post; off = the parent switched them off (link dead). */
+export const FAMILY_HELPER_STATUSES = ["invited", "active", "off"] as const;
+export type FamilyHelperStatus = (typeof FAMILY_HELPER_STATUSES)[number];
+
+/** Statuses that can still change (the expiry job looks only at these). */
+export const OPEN_OFFER_STATUSES = ["unconfirmed", "pending_parent", "approved"] as const satisfies readonly DeedOfferStatus[];
+
+/**
+ * THE state machine: which status may move to which. The engine's compare-and-set filters encode the same moves;
+ * this table is what the unit tests pin, and what a reader checks first.
+ */
+export const OFFER_MOVES: Readonly<Record<DeedOfferStatus, readonly DeedOfferStatus[]>> = {
+  unconfirmed: ["pending_parent", "expired", "cancelled"],
+  pending_parent: ["approved", "declined", "expired", "cancelled"],
+  approved: ["done", "expired", "cancelled"],
+  declined: [],
+  done: [],
+  expired: [],
+  cancelled: [],
+};
+
+export const canMoveOffer = (from: DeedOfferStatus, to: DeedOfferStatus): boolean => OFFER_MOVES[from].includes(to);
+export const isOpenOfferStatus = (s: string): s is (typeof OPEN_OFFER_STATUSES)[number] => (OPEN_OFFER_STATUSES as readonly string[]).includes(s);
+
+// ── Dates ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** "YYYY-MM-DD" + n calendar days (pure calendar math in UTC, so no daylight-saving surprises). null if not a day. */
+export function addDaysIso(day: string, n: number): string | null {
+  const d = parseIsoDay(day);
+  if (!d) return null;
+  const t = new Date(Date.UTC(d.year, d.month - 1, d.day + n));
+  return isoDay({ year: t.getUTCFullYear(), month: t.getUTCMonth() + 1, day: t.getUTCDate() });
+}
+
+export type WhenProblem = "past" | "tooFar" | "afterClose";
+
+/**
+ * Is a proposed day allowed? Today or later (season time zone), at most DEED_OFFER_MAX_DAYS_AHEAD days away, and
+ * BEFORE the season's first closed day (no deeds are recorded then, so the offer could never be finished).
+ * ISO days compare correctly as strings ("2026-12-09" < "2026-12-10").
+ */
+export function whenProblem(day: string, today: string, closeDay: string): WhenProblem | null {
+  if (day < today) return "past";
+  if (day >= closeDay) return "afterClose";
+  const last = addDaysIso(today, DEED_OFFER_MAX_DAYS_AHEAD);
+  if (last && day > last) return "tooFar";
+  return null;
+}
+
+/**
+ * When an open offer stops: the start of the day DEED_OFFER_EXPIRY_DAYS after the END of its proposed day (so the
+ * whole proposed day counts), or the season's close, whichever is first. Stored on the offer at creation so the
+ * expiry job is one indexed query.
+ */
+export function offerExpiresAt(day: string, closeDay: string): Date {
+  const after = addDaysIso(day, DEED_OFFER_EXPIRY_DAYS + 1);
+  const close = startOfDayInZone(closeDay).getTime();
+  return new Date(after ? Math.min(startOfDayInZone(after).getTime(), close) : close);
+}
+
+/** Privacy: a closed offer is deleted this long after it closed. */
+export const offerPurgeAt = (closedAt: Date): Date => new Date(closedAt.getTime() + DEED_OFFER_PURGE_DAYS * DAY_MS);
+
+/** A public request created before this moment can no longer be confirmed (the confirm link's 48 hours are over). */
+export const requestConfirmCutoff = (now: Date): Date => new Date(now.getTime() - DEED_REQUEST_CONFIRM_HOURS * 3_600_000);
+
+// ── Input (Zod). The SERVER parses every form with these; never trust what the browser sends. ───────────────────────
+
+/**
+ * Plain one-line text: trimmed, 1..max characters, no control characters (no line breaks or invisible bytes that could
+ * break an email header or hide text from the parent). React escapes it when shown, so HTML is harmless anyway.
+ */
+const plainText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .min(1)
+    .max(max)
+    .refine((s) => ![...s].some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127), "control characters");
+
+const objectId = z.string().regex(OBJECT_ID_RE);
+
+/** A catalog deed (by id) or the "Other" text. The engine re-checks that the catalog deed is ACTIVE. */
+export const offerDeedSchema = z.union([z.object({ deedTypeId: objectId }).strict(), z.object({ other: plainText(DEED_OFFER_TEXT_MAX) }).strict()]);
+
+export const offerWhenSchema = z
+  .object({
+    day: z.string().refine((s) => parseIsoDay(s) !== null, "not a day"),
+    part: z.enum(DEED_OFFER_DAY_PARTS),
+  })
+  .strict();
+
+/** Tips are never required (site rule): a suggestion is one of the preset buttons, or nothing. */
+export const suggestedTipSchema = z
+  .number()
+  .int()
+  .refine((v) => (TIP_PRESETS_CENTS as readonly number[]).includes(v), "not a preset")
+  .optional();
+
+/** What every offer/request describes: the deed, when, where (parent-only), and an optional suggested tip. */
+const offerDetails = {
+  deed: offerDeedSchema,
+  when: offerWhenSchema,
+  where: plainText(DEED_OFFER_WHERE_MAX),
+  suggestedTipCents: suggestedTipSchema,
+};
+
+/** A helper's post: which of the family's kids (the helper's allowed kids; the engine checks), plus the details. */
+export const helperOfferInputSchema = z
+  .object({
+    ...offerDetails,
+    // Duplicates removed: "pick the same child twice" must not count as two.
+    kidIds: z
+      .array(objectId)
+      .min(1)
+      .max(DEED_OFFER_MAX_KIDS)
+      .transform((ids) => [...new Set(ids)]),
+  })
+  .strict();
+export type HelperOfferInput = z.infer<typeof helperOfferInputSchema>;
+
+/**
+ * A public request (the child comes from the link, never from the form). The requester's name + email are REQUIRED
+ * (the parent contacts them after a Yes; the email must be confirmed first), the phone optional and US only (toUsE164).
+ * `agree` = the required tick "The parent will see my name and contact details".
+ */
+export const publicRequestInputSchema = z
+  .object({
+    ...offerDetails,
+    requester: z
+      .object({
+        name: plainText(REQUESTER_NAME_MAX),
+        email: z.email().max(254).transform((e) => e.toLowerCase()),
+        phone: z
+          .string()
+          .trim()
+          .max(25)
+          .optional()
+          .transform((p, ctx) => {
+            if (!p) return undefined;
+            const e164 = toUsE164(p);
+            if (!e164) {
+              ctx.addIssue({ code: "custom", message: "not a US phone number" });
+              return z.NEVER;
+            }
+            return e164;
+          }),
+      })
+      .strict(),
+    agree: z.literal(true),
+    locale: z.enum(["en", "es"]).optional(),
+  })
+  .strict();
+export type PublicRequestInput = z.infer<typeof publicRequestInputSchema>;
+
+/** The parent's answer on /parent. */
+export const offerDecisionSchema = z.enum(["yes", "no"]);
+export type OfferDecision = z.infer<typeof offerDecisionSchema>;

@@ -107,6 +107,15 @@ export const AUDIT_ACTIONS = [
   "kid.register_promo",
   "deed.create",
   "deed.text_review",
+  // Good-deed helpers + public requests (docs/plans/deed-helpers.md). Ids + statuses only: never `where` or contacts.
+  "deed_offer.create",
+  "deed_offer.confirm_email",
+  "deed_offer.decide",
+  "deed_offer.done",
+  "deed_offer.expire",
+  "helper.invite",
+  "helper.accept",
+  "helper.off",
   "settings.update",
   "donations.split",
 ] as const;
@@ -117,7 +126,7 @@ const auditLogSchema = new Schema(
     /** Who did it. Absent = the system (e.g. the daily job deleting addresses no gift needs). */
     actorUserId: objectId("User", false),
     action: { type: String, enum: AUDIT_ACTIONS, required: true },
-    targetType: { type: String, enum: ["store", "user", "item", "season", "deed_type", "kid", "family", "deed", "settings", "donation_split", "wish_list_item", "photo_gift_request"], required: true },
+    targetType: { type: String, enum: ["store", "user", "item", "season", "deed_type", "kid", "family", "deed", "settings", "donation_split", "wish_list_item", "photo_gift_request", "deed_offer", "family_helper"], required: true },
     targetId: { type: Schema.Types.ObjectId, required: true },
     /** Small JSON of what changed, e.g. { from: "pending", to: "approved", discountBps: 2000 }. */
     details: { type: Schema.Types.Mixed },

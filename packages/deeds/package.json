@@ -11,7 +11,8 @@
     "./public": "./src/public.ts",
     "./moderation": "./src/moderation.ts",
     "./donate": "./src/donate.ts",
-    "./pay-later": "./src/pay-later.ts"
+    "./pay-later": "./src/pay-later.ts",
+    "./offers": "./src/offers.ts"
   },
   "scripts": {
     "lint": "eslint . --max-warnings 0",

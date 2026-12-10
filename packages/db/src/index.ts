@@ -62,6 +62,8 @@ export { SeasonReset, type SeasonResetDoc } from "./models/season-reset.ts";
 export { PayLaterRequest, PAY_LATER_STATUSES, type PayLaterRequestDoc } from "./models/pay-later-request.ts";
 export { PhotoGiftRequest, PHOTO_GIFT_STATUSES, type PhotoGiftRequestDoc } from "./models/photo-gift-request.ts";
 export { PendingFileDelete, PENDING_FILE_FOLDERS, type PendingFileDeleteDoc } from "./models/pending-file-delete.ts";
+export { DeedOffer, DEED_OFFER_STATUSES, DEED_OFFER_SOURCES, type DeedOfferDoc } from "./models/deed-offer.ts";
+export { FamilyHelper, FAMILY_HELPER_STATUSES, type FamilyHelperDoc } from "./models/family-helper.ts";
 export { AuditLog, AUDIT_ACTIONS, type AuditAction, type AuditLogDoc } from "./models/audit-log.ts";
 export {
   WishListItem,

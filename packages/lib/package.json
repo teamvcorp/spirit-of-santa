@@ -28,7 +28,8 @@
     "./donor-ack": "./src/donor-ack.ts",
     "./partners": "./src/partners.ts",
     "./illustrations": "./src/illustrations.ts",
-    "./photo-gifts": "./src/photo-gifts.ts"
+    "./photo-gifts": "./src/photo-gifts.ts",
+    "./deed-offers": "./src/deed-offers.ts"
   },
   "scripts": {
     "lint": "eslint . --max-warnings 0",

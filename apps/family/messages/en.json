@@ -1046,5 +1046,33 @@
       "waitingIntro": "Gifts the elves have priced. Each one goes on the wish list by itself as soon as enough Christmas Magic is ready (money counts 7 days after it is paid).",
       "waitingItem": "For {name}: {title}. Costs {magic} Christmas Magic."
     }
+  },
+  "DeedOffers": {
+    "parent": {
+      "title": "Good-deed offers waiting",
+      "intro": "Helpers and neighbors asked your children to do these good deeds. Nothing happens until you say yes. Your children only see the ones you approve, and they never see the place.",
+      "aDeed": "A good deed",
+      "deed": "Deed: {deed}",
+      "kids": "For: {names}",
+      "when": "When: {date}, {part}",
+      "where": "Where: {where}",
+      "tip": "Suggested tip (always optional): {amount}",
+      "fromHelper": "From your helper {name}",
+      "fromPublic": "Asked by {name} ({email})",
+      "fromPublicPhone": "Asked by {name} ({email}, {phone})",
+      "publicNote": "If you say yes, please contact them yourself to plan it. We never give them your name or contact details.",
+      "yes": "Yes, approve",
+      "no": "No, thanks",
+      "parts": {
+        "morning": "morning",
+        "afternoon": "afternoon",
+        "evening": "evening",
+        "any": "any time"
+      },
+      "errors": {
+        "locked": "The parent area locked itself (15 minutes). Enter your PIN again.",
+        "notFound": "This offer was already answered or has expired."
+      }
+    }
   }
 }

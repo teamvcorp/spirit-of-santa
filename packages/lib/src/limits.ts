@@ -192,3 +192,34 @@ export const FAVORITE_RECHECK_PER_RUN = 20;
 export const FAVORITE_RECHECK_MAX_FAILS = 2;
 /** S6 most-wished counts: how long the family gift browser may reuse a computed total (milliseconds). */
 export const FAVORITE_COUNT_CACHE_MS = 2 * 60_000;
+
+// ── Good-deed helpers + public deed requests (docs/plans/deed-helpers.md, owner 2026-12-09) ─────────────────────────
+/** Trusted helpers (grandparents, neighbors, coaches) one family may have at once (any status except "off"). */
+export const MAX_HELPERS_PER_FAMILY = 20;
+/** Good deeds one helper may POST per day (season time zone). Abuse cap: a parent reviews each one by hand. */
+export const DEED_OFFERS_PER_HELPER_PER_DAY = 5;
+/** Public "Ask for a good deed" requests per child per day (spam cap on a link that may be shared on social media). */
+export const DEED_REQUESTS_PER_KID_PER_DAY = 5;
+/** Public requests from one email address per day, across all children (spam cap). */
+export const DEED_REQUESTS_PER_EMAIL_PER_DAY = 3;
+/** An open offer/request closes ("expired") this many days after its proposed day, or at the season's close if sooner. */
+export const DEED_OFFER_EXPIRY_DAYS = 30;
+/** A proposed day may be at most this many days ahead (keeps the parent queue about real, near plans). */
+export const DEED_OFFER_MAX_DAYS_AHEAD = 60;
+/**
+ * Privacy: a CLOSED offer (declined / done / expired / cancelled) is deleted this many days after it closed (TTL
+ * index `purgeAt`, plus the daily job as a backup). Goes into the Privacy Policy as an ICU value (H5), never typed.
+ */
+export const DEED_OFFER_PURGE_DAYS = 90;
+/** A public request must have its email confirmed within this many hours, or it expires unseen by the parent. */
+export const DEED_REQUEST_CONFIRM_HOURS = 48;
+/** Text lengths (characters). "Other" deed text matches Deed.customDescription. */
+export const DEED_OFFER_TEXT_MAX = 280;
+/** Where the deed would happen: shown to the PARENT only, never on a child's or a public page. */
+export const DEED_OFFER_WHERE_MAX = 120;
+/** A helper's name as the parent typed it (shown to the parent's children as "from <name>"). */
+export const HELPER_NAME_MAX = 40;
+/** A public requester's name (parent only). */
+export const REQUESTER_NAME_MAX = 60;
+/** Children one offer may name (a helper may pick several of the family's kids): at most a whole family. */
+export const DEED_OFFER_MAX_KIDS = MAX_KIDS_PER_FAMILY;

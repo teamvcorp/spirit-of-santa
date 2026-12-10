@@ -135,6 +135,9 @@ export function HelperRow({
       {state.status === "done" && state.link && state.mode === "active" && (
         <SharePanel link={state.link} body={t("newLinkSmsBody", { link: state.link })} title={t("newLinkTitle")} note={t("newLinkNote")} />
       )}
+      {/* An EMAILED invite's link is never sent back to the parent (accepting it proves the helper's address). */}
+      {state.status === "done" && !state.link && state.mode === "invited" && state.emailed && <Alert>{t("invitedEmail", { email: helper.email ?? "" })}</Alert>}
+      {state.status === "done" && !state.link && state.mode === "invited" && !state.emailed && <Alert tone="error">{t("emailFailed")}</Alert>}
       {state.status === "done" && state.link && state.mode === "invited" && (
         <SharePanel link={state.link} body={t("smsBody", { link: state.link })} title={t("shareTitle")} note={t("shareNote", { name: helper.displayName })} />
       )}

@@ -1094,7 +1094,7 @@
       "noKids": "Primero registra a un niño: los ayudantes solo pueden publicar acciones para niños registrados.",
       "invite": "Invitar",
       "invitedEmail": "Invitación enviada a {email}. El enlace funciona 7 días.",
-      "emailFailed": "No pudimos enviar el correo. Usa \"Invitar por mensaje\" abajo, o prueba \"Nuevo enlace de invitación\" más tarde.",
+      "emailFailed": "No pudimos enviar el correo ahora. Prueba más tarde con \"Nuevo enlace de invitación\" en este ayudante.",
       "invitedText": "Invitación lista. Envíala desde tu teléfono:",
       "shareTitle": "Envía este enlace",
       "smsBody": "¡Hola! Me encantaría que fueras ayudante de buenas acciones de mis hijos en Spirit of Santa. Toca para ver qué significa y aceptar: {link}",
@@ -1129,7 +1129,8 @@
         "invalid": "Revisa el nombre y el correo, y elige al menos un niño.",
         "notFound": "No encontramos a este ayudante o niño. Actualiza la página.",
         "limit": "Puedes tener hasta {max} ayudantes a la vez. Desactiva uno para invitar a alguien nuevo.",
-        "alreadyHelper": "Esta persona ya es uno de tus ayudantes."
+        "alreadyHelper": "Esta persona ya es uno de tus ayudantes.",
+        "rateLimited": "Hoy has creado muchos enlaces de invitación. Inténtalo otra vez mañana."
       }
     },
     "accept": {

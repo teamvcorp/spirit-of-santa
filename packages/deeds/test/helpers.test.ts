@@ -4,14 +4,15 @@
 //     donation-link token for the same id, URL-safe, keyed by DEED_QR_KEY;
 //  2. the switch-off compare-and-set filter (double click, another family, already off → nothing matches);
 //  3. which offers a switch-off cancels (only moves the state machine allows);
-//  4. a junk link never reaches the database.
+//  4. a junk link never reaches the database;
+//  5. (review) an emailed invite and a text invite never mix: only a text invite's link goes back to the parent.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 
 process.env.DEED_QR_KEY = randomBytes(32).toString("base64url");
 const { donationToken, helperToken, isDeedToken } = await import("../src/qr.ts");
-const { CANCELLABLE_ON_OFF, COUNTED_HELPER_STATUSES, helperOffFilter, resolveHelperLink } = await import("../src/helpers.ts");
+const { CANCELLABLE_ON_OFF, COUNTED_HELPER_STATUSES, helperOffFilter, isEmailedInvite, resolveHelperLink } = await import("../src/helpers.ts");
 const { canMoveOffer, helperInviteInputSchema, helperEmailSchema } = await import("@repo/lib/deed-offers");
 
 const HELPER = "a".repeat(24);
@@ -69,4 +70,14 @@ test("invite form: email optional (invite by text), lower-cased when given, name
   assert.equal(helperInviteInputSchema.safeParse({ displayName: "Rose", kidIds: [] }).success, false, "at least one child");
   assert.equal(helperInviteInputSchema.safeParse({ displayName: "Rose", kidIds: [kid], familyId: FAMILY }).success, false, "strict: no extra fields");
   assert.equal(helperEmailSchema.safeParse("not an email").success, false);
+});
+
+test("review: only an EMAILED invite counts as proof of the address, and only a TEXT invite's link goes to the parent", () => {
+  // Emailed: the token carries the address and the link is mailed, never returned (the parent can't accept for them).
+  assert.equal(isEmailedInvite({ email: "rose@example.com", invitedBy: "email" }), true);
+  assert.equal(isEmailedInvite({ email: "rose@example.com" }), true, "rows from before invitedBy existed were emailed");
+  // Text: the parent gets the link; no address on the token, so the helper's typed address needs the news confirm email.
+  assert.equal(isEmailedInvite({ invitedBy: "text" }), false);
+  assert.equal(isEmailedInvite({ email: null, invitedBy: "email" }), false, "no address = nothing to email");
+  assert.equal(isEmailedInvite({ email: "sam@example.com", invitedBy: "text" }), false, "a text invite never becomes 'proven'");
 });

@@ -15,8 +15,8 @@ import { unlockedParentOrNull } from "@/lib/parent";
 
 export type InviteState = {
   status: "idle" | "done" | "error";
-  error?: "locked" | "invalid" | "notFound" | "limit" | "alreadyHelper";
-  /** The invite link: shown to the parent for "Invite by text" (we never text it ourselves). */
+  error?: "locked" | "invalid" | "notFound" | "limit" | "alreadyHelper" | "rateLimited";
+  /** The invite link: ONLY for "Invite by text" (we never text it ourselves). An emailed invite's link never comes back. */
   link?: string;
   emailed?: boolean;
   email?: string;
@@ -48,9 +48,9 @@ export async function inviteHelperAction(_prev: InviteState, fd: FormData): Prom
 
 export type HelperActionState = {
   status: "idle" | "done" | "error";
-  error?: "locked" | "notFound" | "limit" | "invalid";
+  error?: "locked" | "notFound" | "limit" | "invalid" | "rateLimited";
   op?: "off" | "on" | "link" | "kids";
-  /** A new invite link (op "link", or "on" for a helper who never accepted) or a new personal link ("on"). */
+  /** A new TEXT invite link (op "link", or "on" for a helper who never accepted) or a new personal link ("on"). Never an emailed invite's. */
   link?: string;
   mode?: "active" | "invited";
   emailed?: boolean;
@@ -76,7 +76,7 @@ export async function helperAction(_prev: HelperActionState, fd: FormData): Prom
     out = r.ok ? { status: "done", op, link: r.link, mode: r.mode, emailed: r.emailed } : fail(r.error, op);
   } else if (op === "link") {
     const r = await reissueInvite(parent, id, c);
-    out = r.ok ? { status: "done", op, link: r.link, mode: "invited", emailed: r.emailed } : fail("notFound", op);
+    out = r.ok ? { status: "done", op, link: r.link, mode: "invited", emailed: r.emailed } : fail(r.error, op);
   } else {
     const kids = fd.getAll("kidIds").filter((v): v is string => typeof v === "string");
     out = (await setHelperKids(parent, id, kids)).ok ? { status: "done", op } : fail(kids.length ? "notFound" : "invalid", op);

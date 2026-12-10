@@ -29,6 +29,7 @@ import { timingSafeEqual } from "node:crypto";
 import { ActionToken, AuditLog, connectDb, DeedOffer, DeedType, ensureLock, Family, FamilyHelper, Kid, takeLock, trusted, withTransaction, type DbSession } from "@repo/db";
 import { ownFamilyId, type Parent } from "@repo/auth/family-owner";
 import { sendNewsConfirm, subscribeProvenEmail } from "@repo/auth/news";
+import { emailKey, hitRateLimit } from "@repo/auth/rate-limit";
 import { createActionToken, hashToken, peekActionToken } from "@repo/auth/tokens";
 import { sendEmail } from "@repo/email";
 import { localizePath } from "@repo/i18n/paths";
@@ -43,7 +44,8 @@ import {
   type FamilyHelperStatus,
 } from "@repo/lib/deed-offers";
 import { normalizeObjectId } from "@repo/lib/ids";
-import { DEED_OFFER_MAX_DAYS_AHEAD, MAX_HELPERS_PER_FAMILY } from "@repo/lib/limits";
+import { DEED_OFFER_MAX_DAYS_AHEAD, HELPER_INVITE_EMAILS_PER_ADDRESS_PER_DAY, HELPER_LINKS_PER_FAMILY_PER_DAY, MAX_HELPERS_PER_FAMILY } from "@repo/lib/limits";
+import { DAY_MS } from "@repo/lib/time";
 import type { Locale } from "@repo/lib/locales";
 import { HELPER_NEWS_CONSENT_VERSION } from "@repo/lib/news";
 import { calendarDateIn, isoDay } from "@repo/lib/season";
@@ -53,6 +55,9 @@ import { notifyOfferWaiting } from "./offer-notify.ts";
 import { createHelperOffer, type CreateResult, type ResolvedHelper } from "./offers.ts";
 import { publicFamilyAlias } from "./public.ts";
 import { hashDeedToken, helperToken, isDeedToken } from "./qr.ts";
+
+/** hitRateLimit windows are in SECONDS. */
+const DAY_SECONDS = DAY_MS / 1000;
 
 /** Helper statuses that count toward MAX_HELPERS_PER_FAMILY (a switched-off helper doesn't). */
 export const COUNTED_HELPER_STATUSES: readonly FamilyHelperStatus[] = ["invited", "active"];
@@ -97,23 +102,42 @@ async function trySend(fn: () => Promise<void>, what: string): Promise<boolean> 
   }
 }
 
-/** A fresh single-use invite link for this helper (older ones for the same helper are cancelled first). */
-async function newInvite(h: { id: string; familyId: string; email?: string | null; invitedBy?: string | null; displayName: string }, parentId: string, c: LinkContext) {
+/**
+ * Is this an EMAILED invite (we send the link to the helper's address) rather than a text invite (the parent sends it)?
+ * The two never mix (H2 review): an emailed invite's link goes ONLY to that inbox, never back to the parent, because
+ * accepting it counts as proof that the helper owns the address (news double opt-in, subscribeProvenEmail). If the
+ * parent could see that link, the parent could accept it and sign a stranger's address up for our news.
+ */
+export function isEmailedInvite(h: { email?: string | null; invitedBy?: string | null }): boolean {
+  return Boolean(h.email) && h.invitedBy !== "text";
+}
+
+/**
+ * A fresh single-use invite link for this helper (older ones for the same helper are cancelled first).
+ * Returns `link` ONLY for a text invite (the parent sends it from their phone); an emailed invite's link is mailed
+ * and never returned (see isEmailedInvite). `emailed` false on an emailed invite = the mail failed or the address hit
+ * its daily cap: the parent tries "New invite link" later.
+ */
+async function newInvite(h: { id: string; familyId: string; email?: string | null; invitedBy?: string | null; displayName: string }, parentId: string, c: LinkContext): Promise<{ link?: string; emailed: boolean }> {
+  const emailTo = isEmailedInvite(h) ? h.email! : null;
   const { raw, id } = await createActionToken("invite_helper", {
-    ...(h.email ? { email: h.email } : {}),
+    // The token carries the address ONLY when we email it: an address on the token = "proven by the click".
+    ...(emailTo ? { email: emailTo } : {}),
     familyId: h.familyId,
     helperId: h.id,
     createdByUserId: parentId,
     locale: c.locale,
   });
   const link = inviteUrl(raw, c);
-  // Emailed only when the parent invited by EMAIL; a text invite's link is shown to the parent to send themselves.
-  const emailed =
-    h.email && h.invitedBy !== "text"
-      ? await trySend(() => sendEmail({ to: h.email!, locale: c.locale, template: "inviteHelper", values: { link, helperName: h.displayName }, idempotencyKey: `helper-invite/${id}` }), "invite")
-      : false;
-  return { link, emailed };
+  if (!emailTo) return { link, emailed: false };
+  // Per-address cap across ALL families: nobody gets bombed with invites, whichever accounts send them.
+  if (!(await hitRateLimit(`helper-invite:email:${emailKey(emailTo)}`, HELPER_INVITE_EMAILS_PER_ADDRESS_PER_DAY, DAY_SECONDS))) return { emailed: false };
+  const emailed = await trySend(() => sendEmail({ to: emailTo, locale: c.locale, template: "inviteHelper", values: { link, helperName: h.displayName }, idempotencyKey: `helper-invite/${id}` }), "invite");
+  return { emailed };
 }
+
+/** Per-family daily cap on link-making helper actions (HELPER_LINKS_PER_FAMILY_PER_DAY; see there for why). */
+const linkBudget = (familyId: string) => hitRateLimit(`helper-links:${familyId}`, HELPER_LINKS_PER_FAMILY_PER_DAY, DAY_SECONDS);
 
 // ── Parent side (PIN-checked by the caller) ─────────────────────────────────────────────────────────────────────────
 
@@ -145,8 +169,9 @@ export async function listHelpers(parent: Parent): Promise<HelperRow[] | null> {
   }));
 }
 
-export type InviteError = "invalid" | "notFound" | "limit" | "alreadyHelper";
-export type InviteResult = { ok: true; helperId: string; link: string; emailed: boolean } | { ok: false; error: InviteError };
+export type InviteError = "invalid" | "notFound" | "limit" | "alreadyHelper" | "rateLimited";
+/** `link` only for a text invite (the parent sends it); an emailed invite's link is never returned (isEmailedInvite). */
+export type InviteResult = { ok: true; helperId: string; link?: string; emailed: boolean } | { ok: false; error: InviteError };
 
 /**
  * "Invite a helper". With an email: we email the invite. Without one ("Invite by text"): the returned link is for the
@@ -161,6 +186,7 @@ export async function inviteHelper(parent: Parent, raw: unknown, c: LinkContext)
   const fid = await ownFamilyId(parent);
   if (!fid) return { ok: false, error: "notFound" };
   if (!(await ownRegisteredKids(fid, input.kidIds))) return { ok: false, error: "notFound" };
+  if (!(await linkBudget(fid))) return { ok: false, error: "rateLimited" };
   const by = input.email ? "email" : "text";
 
   // Per-family lock: two invites at once take turns, so the helper cap can't be passed by racing.
@@ -213,12 +239,17 @@ export async function inviteHelper(parent: Parent, raw: unknown, c: LinkContext)
 }
 
 /** "New invite link" for a helper who hasn't accepted yet (lost text, expired email). Older links stop working. */
-export async function reissueInvite(parent: Parent, rawHelperId: string, c: LinkContext): Promise<{ ok: true; link: string; emailed: boolean } | { ok: false }> {
+export async function reissueInvite(
+  parent: Parent,
+  rawHelperId: string,
+  c: LinkContext,
+): Promise<{ ok: true; link?: string; emailed: boolean } | { ok: false; error: "notFound" | "rateLimited" }> {
   const id = normalizeObjectId(rawHelperId);
   const fid = await ownFamilyId(parent);
-  if (!id || !fid) return { ok: false };
+  if (!id || !fid) return { ok: false, error: "notFound" };
+  if (!(await linkBudget(fid))) return { ok: false, error: "rateLimited" };
   const h = await FamilyHelper.findOne({ _id: id, familyId: fid, status: "invited" }).select("displayName email invitedBy").lean<{ displayName: string; email?: string | null; invitedBy?: string | null }>();
-  if (!h) return { ok: false };
+  if (!h) return { ok: false, error: "notFound" };
   return { ok: true, ...(await newInvite({ id, familyId: fid, email: h.email, invitedBy: h.invitedBy, displayName: h.displayName }, parent.id, c)) };
 }
 
@@ -265,7 +296,8 @@ export async function switchHelperOff(parent: Parent, rawHelperId: string, now =
   return { ok };
 }
 
-export type SwitchOnResult = { ok: true; mode: "active" | "invited"; link: string; emailed: boolean } | { ok: false; error: "notFound" | "limit" };
+/** `link`: the new personal link ("active", shown to the parent too) or a TEXT invite's link; never an emailed invite's. */
+export type SwitchOnResult = { ok: true; mode: "active" | "invited"; link?: string; emailed: boolean } | { ok: false; error: "notFound" | "limit" | "rateLimited" };
 
 /**
  * Parent: "Switch back on". A helper who had accepted is active again with a NEW personal link (new linkVersion: the
@@ -275,6 +307,7 @@ export async function switchHelperOn(parent: Parent, rawHelperId: string, c: Lin
   const id = normalizeObjectId(rawHelperId);
   const fid = await ownFamilyId(parent);
   if (!id || !fid) return { ok: false, error: "notFound" };
+  if (!(await linkBudget(fid))) return { ok: false, error: "rateLimited" };
   const lock = `family-helpers:${fid}`;
   await ensureLock(lock);
   type H = { displayName: string; email?: string | null; invitedBy?: string | null; acceptedAt?: Date | null; linkVersion: number };

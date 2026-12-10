@@ -136,6 +136,17 @@ try {
   await page.locator("main").getByText(`Invitation sent to ${roseEmail}`).waitFor({ timeout: 90_000 });
   const rose = await FamilyHelper.findOne({ familyId: fam._id, email: roseEmail }).lean();
   check("email invite: helper 'invited', by email, only the chosen child", rose?.status === "invited" && rose.invitedBy === "email" && rose.kidIds.map(String).join() === String(kid1._id));
+  // Review fix: accepting an EMAILED invite proves the address (news double opt-in), so its link must reach ONLY that
+  // inbox, never the parent's screen: no share panel on invite, nor on "New invite link".
+  check("emailed invite: the link is NOT shown to the parent", (await page.locator('main [data-testid="share-panel"]').count()) === 0);
+  const firstInvite = await emailBlock(roseEmail, "inviteHelper");
+  const firstToken = await ActionToken.findOne({ purpose: "invite_helper", helperId: rose?._id }).sort({ createdAt: -1 }).lean();
+  const roseRow0 = page.locator(`main [data-testid="helper-row"][data-id="${rose?._id}"]`);
+  await roseRow0.waitFor({ timeout: 90_000 });
+  await hydrated(page);
+  await roseRow0.locator('[data-testid="helper-link"]').click();
+  await roseRow0.getByText(`Invitation sent to ${roseEmail}`).waitFor({ timeout: 90_000 });
+  check("'New invite link' on an emailed invite: emailed again, link NOT shown, the older link cancelled", (await page.locator('main [data-testid="share-panel"]').count()) === 0 && !!firstInvite && !!(await ActionToken.findById(firstToken?._id).lean())?.usedAt && (await pollDb(async () => emailCount(roseEmail, "inviteHelper") === 2)));
   const inviteMail = await emailBlock(roseEmail, "inviteHelper");
   const acceptLink = linkIn(inviteMail, "/helper/accept\\?token=");
   check("invite email sent with an accept link", !!acceptLink, inviteMail?.slice(0, 120) ?? "no email");

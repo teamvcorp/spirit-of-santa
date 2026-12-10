@@ -1094,7 +1094,7 @@
       "noKids": "Register a child first: helpers can only post deeds for registered children.",
       "invite": "Invite",
       "invitedEmail": "Invitation sent to {email}. The link works for 7 days.",
-      "emailFailed": "We couldn't send the email. Use \"Invite by text\" below, or try \"New invite link\" later.",
+      "emailFailed": "We couldn't send the email just now. Try \"New invite link\" on this helper later.",
       "invitedText": "Invite ready. Send it from your phone:",
       "shareTitle": "Send this link",
       "smsBody": "Hi! I'd love you to be a good-deed helper for my kids on Spirit of Santa. Tap to see what it means and accept: {link}",
@@ -1129,7 +1129,8 @@
         "invalid": "Please check the name, the email and pick at least one child.",
         "notFound": "This helper or child wasn't found. Refresh the page.",
         "limit": "You can have up to {max} helpers at once. Switch one off to invite someone new.",
-        "alreadyHelper": "This person is already one of your helpers."
+        "alreadyHelper": "This person is already one of your helpers.",
+        "rateLimited": "You've made a lot of invite links today. Please try again tomorrow."
       }
     },
     "accept": {

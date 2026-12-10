@@ -196,6 +196,14 @@ export const FAVORITE_COUNT_CACHE_MS = 2 * 60_000;
 // ── Good-deed helpers + public deed requests (docs/plans/deed-helpers.md, owner 2026-12-09) ─────────────────────────
 /** Trusted helpers (grandparents, neighbors, coaches) one family may have at once (any status except "off"). */
 export const MAX_HELPERS_PER_FAMILY = 20;
+/**
+ * H2 review: helper actions that make a link (invite, "New invite link", "Switch back on") per family per day. Each may
+ * email an address the parent TYPED with a name the parent typed, so without a cap one account could mail anyone
+ * again and again (an email-bomb / spam relay through our sender). Real families need a handful.
+ */
+export const HELPER_LINKS_PER_FAMILY_PER_DAY = 20;
+/** H2 review: invite emails to ONE address per day, across all families (the same abuse, spread over accounts). */
+export const HELPER_INVITE_EMAILS_PER_ADDRESS_PER_DAY = 3;
 /** Good deeds one helper may POST per day (season time zone). Abuse cap: a parent reviews each one by hand. */
 export const DEED_OFFERS_PER_HELPER_PER_DAY = 5;
 /** Public "Ask for a good deed" requests per child per day (spam cap on a link that may be shared on social media). */

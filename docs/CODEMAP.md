@@ -1712,6 +1712,15 @@ approves every one before a child sees it; the place (`where`) and a requester's
     email render (+1), db models (+1), families notifications (requests default on). E2E
     `scripts/e2e/browser-deed-helpers.ts` 32/32 (dev server log for emails; syncs the 2 changed indexes on *_dev).
     H1 `scripts/e2e/deed-offers.ts` 44/44. Page audit list gained /parent/helpers + /helper/accept (not run in H2).
+  - Review fixes (H2): an EMAILED invite's link is never returned to the parent (invite, "New invite link", switch
+    back on): accepting it is the news double-opt-in proof, so only that inbox may hold it (`isEmailedInvite` = token
+    carries the address; text invites only return `link`). Caps: `HELPER_LINKS_PER_FAMILY_PER_DAY` 20 (invite / new
+    link / switch on, error "rateLimited") and `HELPER_INVITE_EMAILS_PER_ADDRESS_PER_DAY` 3 (across families; over =
+    not sent, parent sees "emailFailed"), so a parent account can't mail-bomb an address with its typed name. Browser
+    E2E 34/34 (+ link-not-shown + reissue cancels the older link).
+  - Still open (plan "Notifications"): the waiting-offers line in the parent's DAILY DIGEST is not built yet (only the
+    "offer waiting" email, max 1/family/hour; a 2nd offer in the same hour after the parent already answered gets no
+    mail until the parent opens /parent). Do it with H3 (public requests use the same notice).
 
 ## Open items / TODO
 

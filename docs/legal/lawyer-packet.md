@@ -130,6 +130,28 @@ Questions:
   notice ("we keep only the product words ... deleted {days} days after the request closes or the gift is sent")
   clear enough, or should it mention the gift history too (that would need a new opt-in version)?*
 
+## 5d. Good-deed helpers and public deed requests (new 2026-12-09, being built; plan docs/plans/deed-helpers.md)
+- **Helpers (trusted adults the parent invites).** Each helper gets a personal link with no password. They see the
+  family's children by DISPLAY NAME only and post good deeds the children could do, with an optional suggested tip.
+  A parent approves every posted deed before the child sees it, and can switch a helper off at any time.
+  *Is the parent's invite a sufficient parental choice under COPPA for sharing display names with that adult?*
+- **Public requests.** Anyone holding a child's QR code or shared link can ask for a good deed. They give their name,
+  their email (confirmed by a link) and optionally a phone number. A parent approves or declines. On a yes the PARENT
+  sees those contact details and reaches out; the requester never receives the family's details. The place where a
+  deed happens is shown only to the parent.
+  *Is the requester's tick "the parent will see my name and contact details" enough notice?*
+- **Sharing a child's link on social media is ON by default**, with the note "Turn this off if it isn't right for your
+  child's age". The shared page shows only the display name, "Ask for a good deed" and "Send a tip". The link
+  preview is the generic brand card, never the child.
+  *Is default-on acceptable, or must the parent switch it on?*
+- **Texts.** "Invite by text" opens the PARENT's own Messages app; our number never texts an invitee. Our number only
+  sends the registered pay-later text, after the helper ticks the existing consent box themselves.
+- **Marketing emails.** Helpers and requesters see "We'll also send you Spirit of Santa news. Unsubscribe any time
+  with one click." next to the email field. The box can be unticked and helping still works. Their confirmed email
+  is the double opt-in (the same news path as §5b).
+  *Is a pre-ticked box with this disclosure acceptable (CAN-SPAM), or must it start unticked?*
+- **Retention.** Helper and requester details are deleted 90 days after an offer closes, and on family deletion.
+
 ## 6. Store agreement
 
 Stores accept the agreement at sign-up. New in this version: held items are kept for the child and shipped to

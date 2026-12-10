@@ -1,5 +1,6 @@
 /**
- * /moderation: "Other" deed texts waiting for approval before they're shown on public QR pages.
+ * /moderation: an OPTIONAL spot-check of "Other" deed texts, which are ALREADY shown on public QR pages (the parent
+ * approved them; owner 2026-12-09: admins are never a gate), plus family nicknames, which DO wait for an admin here.
  * Only the text and date are shown: no child or family details are needed to decide.
  */
 import type { Metadata } from "next";
@@ -40,7 +41,8 @@ async function Content() {
   return (
     <div className="flex flex-col gap-8">
       <section>
-        <h2 className="mb-3 text-lg font-semibold">{t("deedTexts")}</h2>
+        <h2 className="mb-1 text-lg font-semibold">{t("deedTexts")}</h2>
+        <p className="mb-3 text-sm text-muted">{t("deedTextsIntro")}</p>
         {list(rows, "deed", "moderation-list")}
       </section>
       <section>

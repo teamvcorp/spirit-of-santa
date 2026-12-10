@@ -1,5 +1,8 @@
 "use server";
-/** Approve / hide "Other" deed text. requireRole admin → zod → @repo/deeds/moderation (audited). */
+/**
+ * Deed text: "Looks fine" / hide (optional spot-check: the text is already public). Nickname: approve / hide.
+ * requireRole admin → zod → @repo/deeds/moderation (audited).
+ */
 import { randomUUID } from "node:crypto";
 import { refresh } from "next/cache";
 import { z } from "zod";

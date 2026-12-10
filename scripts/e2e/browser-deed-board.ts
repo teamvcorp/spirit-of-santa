@@ -241,7 +241,7 @@ try {
   // ── 5. The requester's offer recorded → "done" email with the /d/ link only ───────────────────────────────────────
   await recordFromOffer(pg, pubId);
   const pDeed = await Deed.findOne({ offerId: pubId }).lean();
-  check("public offer recorded: 'Other' text waits for admin review, suggested tip kept", pDeed?.customReview === "pending" && pDeed.customDescription === `Shovel the walk ${tag}` && pDeed.suggestedTipCents === 2500 && (await DeedOffer.findById(pubId).lean())?.status === "done");
+  check("public offer recorded: 'Other' text copied as 'pending' (shown; admin spot-check optional), suggested tip kept", pDeed?.customReview === "pending" && pDeed.customDescription === `Shovel the walk ${tag}` && pDeed.suggestedTipCents === 2500 && (await DeedOffer.findById(pubId).lean())?.status === "done");
   const doneMail = await emailBlock(reqEmail, "deedOfferDone");
   check("requester emailed: the deed's /d/ link", !!doneMail && doneMail.includes(`/d/${deedToken(String(pDeed?._id))}`), doneMail?.slice(0, 200) ?? "no email");
   check("requester 'done' email: no family, child, place, deed text or requester name", noSecrets(doneMail));

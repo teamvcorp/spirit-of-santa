@@ -111,14 +111,15 @@ try {
     return (await page.locator("main img[data-qr-url]").first().getAttribute("data-qr-url")) === url;
   })());
 
-  // 3. "Other": too short refused; a real one → custom text, waiting for admin review.
+  // 3. "Other": too short refused; a real one → custom text, shown publicly at once (the parent's approval counts).
   await record("other", "ok");
   await page.locator("main").getByText("Too short").waitFor({ timeout: 15_000 });
   check("'Other' needs at least 3 characters", (await mayaDeeds()).length === 1);
+  check("'Other' hint tells the parent who sees the text", (await page.locator("main #other-hint").innerText()).includes("Shown to the person your child helped. Don't include addresses or last names."));
   await record("other", "Helped at the library");
   await page.waitForURL((u) => u.pathname.endsWith(`/kids/${maya._id}`), { timeout: 15_000 });
   const d2 = (await mayaDeeds())[1];
-  check("'Other' deed saved with its text, waiting for admin approval before it's public", d2?.customDescription === "Helped at the library" && d2.customReview === "pending" && !d2.deedTypeId);
+  check("'Other' deed saved with its text, 'pending' = shown publicly, admin spot-check optional", d2?.customDescription === "Helped at the library" && d2.customReview === "pending" && !d2.deedTypeId);
 
   // 4. An inactive (retired) deed type can't be used even if posted directly.
   await record(String(typeOff._id));

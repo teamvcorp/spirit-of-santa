@@ -1,12 +1,15 @@
 /**
  * Real-browser E2E (Edge) for Phase 4 slice 4: the PUBLIC deed page behind a QR code
- * (/d/<token>: thank you + tips) and the admin "Other" text review (/moderation).
+ * (/d/<token>: thank you + tips) and the admin "Other" text spot-check (/moderation). Owner 2026-12-09: the parent's
+ * approval counts, so "Other" text is shown at once; only an admin's Hide takes it off the page.
  *
  *   family: (apps/family) NEXTAUTH_URL=http://localhost:3016 node ../../node_modules/next/dist/bin/next start -p 3016
  *   admin:  (apps/admin)  NEXTAUTH_URL=http://localhost:3014 node ../../node_modules/next/dist/bin/next start -p 3014
  *   node --conditions=react-server --env-file=apps/admin/.env.local --env-file=apps/family/.env.local \
  *        scripts/e2e/browser-qr-page.ts http://localhost:3016 http://localhost:3014
  * (admin env: MFA_ENCRYPTION_KEY for the test admin; family env: DEED_QR_KEY + Stripe test keys.)
+ * Dev servers work too (family :3010 via `npx next dev`, admin `npm run dev` :3002). The tip steps need giving OPEN
+ * (before the freeze): during the freeze, open the season in the *_dev DB only for the run and restore it after.
  * Needs the season open or frozen today. Creates and removes all its own data.
  */
 import { randomBytes } from "node:crypto";
@@ -47,6 +50,8 @@ const dType = await deed(maya._id, { deedTypeId: type._id });
 const dPendingText = await deed(maya._id, { customDescription: `Helped Mrs ${tag} on Elm Street`, customReview: "pending" });
 const dApproved = await deed(maya._id, { customDescription: "Helped at the library", customReview: "approved" });
 const dHide = await deed(maya._id, { customDescription: `Walked ${tag} dog`, customReview: "pending" });
+const dRejected = await deed(maya._id, { customDescription: `Hidden ${tag} text`, customReview: "rejected" });
+const dNoReview = await deed(maya._id, { customDescription: `Unreviewed ${tag} text` }); // hand-made data: fails closed
 const dExpired = await deed(maya._id, { deedTypeId: type._id, expiresAt: days(-1) });
 const dLeo = await deed(leo._id, { deedTypeId: type._id });
 const piIds: string[] = [];
@@ -64,6 +69,12 @@ const hydrated = (p: Page) =>
 const open = async (token: string, lang = "") => {
   await page.goto(`${base}${lang}/d/${token}`);
   await page.locator("main h1, main [role=alert], main [role=status]:not([aria-busy=true])").first().waitFor({ timeout: 15_000 });
+  // The card streams in (Suspense): on a dev server the wait above can resolve before the answer arrives, giving an
+  // empty main. Wait until the main actually holds an answer (a heading or an alert WITH text).
+  await page.waitForFunction(() => {
+    const m = document.querySelector("main");
+    return !!m && m.innerText.trim().length > 0 && !!m.querySelector("h1, [role=alert], [role=status]:not([aria-busy=true])");
+  }, undefined, { timeout: 15_000 });
   return page.locator("main").innerText();
 };
 
@@ -80,9 +91,12 @@ try {
   check("Spanish visitor sees the Spanish deed title", (await esPage.locator("main").innerText()).includes(`Rastrillé hojas ${tag}`));
   await esPage.context().close();
 
-  // 2. "Other" text: hidden until approved.
-  check("unapproved 'Other' text is NOT shown ('A good deed' instead)", (await open(dPendingText.token)).includes("A good deed") && !(await page.content()).includes("Elm Street"));
-  check("approved 'Other' text is shown", (await open(dApproved.token)).includes("Helped at the library"));
+  // 2. "Other" text: the parent's approval counts (shown at once); only an admin's Hide (rejected) takes it off.
+  check("not-yet-spot-checked ('pending') 'Other' text IS shown", (await open(dPendingText.token)).includes(`Helped Mrs ${tag} on Elm Street`));
+  check("spot-checked ('approved') 'Other' text is shown", (await open(dApproved.token)).includes("Helped at the library"));
+  check("hidden ('rejected') 'Other' text is NOT shown ('A good deed' instead)", (await open(dRejected.token)).includes("A good deed") && !(await page.content()).includes(`Hidden ${tag}`));
+  check("no review value at all (hand-made data) fails closed ('A good deed')", (await open(dNoReview.token)).includes("A good deed") && !(await page.content()).includes(`Unreviewed ${tag}`));
+  check("a text the admin will hide is shown until then", (await open(dHide.token)).includes(`Walked ${tag} dog`));
 
   // 3. Bad codes.
   check("made-up code → not valid", (await open("x".repeat(43))).includes("isn't valid"));
@@ -154,7 +168,7 @@ try {
   await page.locator("main [role=alert]").first().waitFor({ timeout: 15_000 });
   check("thanks page never claims success for an unknown session", (await page.locator("main").innerText()).includes("isn't valid"));
 
-  // 6. Admin review: approve one text, hide another; the public page follows.
+  // 6. Admin spot-check: "Looks fine" on one text, "Hide" on another; the public page follows at once.
   const admin = await createMfaAdmin(`e2e-qr-admin-${tag}@spiritofsanta.test`);
   const ap = await (await browser.newContext()).newPage();
   ap.on("pageerror", (e) => errors.push(e.message));
@@ -171,19 +185,20 @@ try {
   await ap.goto(`${adminBase}/moderation`);
   const list = ap.locator('[data-testid="moderation-list"]');
   await list.waitFor({ timeout: 15_000 });
-  check("review queue lists pending texts only (no child or family names)",
-    (await list.innerText()).includes("Elm Street") && !(await list.innerText()).includes("library") && !(await ap.content()).includes(`Mayafirst${tag}`));
+  check("spot-check queue lists not-yet-checked texts only (no child or family names)",
+    (await list.innerText()).includes("Elm Street") && !(await list.innerText()).includes("library") && !(await list.innerText()).includes(`Hidden ${tag}`) && !(await ap.content()).includes(`Mayafirst${tag}`));
+  check("queue says the texts are ALREADY shown and checking is optional", (await ap.locator("main").innerText()).includes("ALREADY SHOWN on the public thank-you page"));
   await hydrated(ap);
-  await ap.locator("main li", { hasText: "Elm Street" }).locator("button", { hasText: "Approve" }).click();
+  await ap.locator("main li", { hasText: "Elm Street" }).locator("button", { hasText: "Looks fine" }).click();
   for (let i = 0; i < 30 && (await Deed.findById(dPendingText.id).lean())?.customReview === "pending"; i++) await ap.waitForTimeout(300);
   await hydrated(ap);
   await ap.locator("main li", { hasText: `Walked ${tag}` }).locator("button", { hasText: "Hide" }).click();
   for (let i = 0; i < 30 && (await Deed.findById(dHide.id).lean())?.customReview === "pending"; i++) await ap.waitForTimeout(300);
-  check("approve/hide saved and audited",
+  check("'Looks fine' (approved) / 'Hide' (rejected) saved and audited",
     (await Deed.findById(dPendingText.id).lean())?.customReview === "approved" && (await Deed.findById(dHide.id).lean())?.customReview === "rejected" &&
       (await AuditLog.countDocuments({ actorUserId: new mongoose.Types.ObjectId(admin.id), action: "deed.text_review" })) === 2);
-  check("public page now shows the approved text", (await open(dPendingText.token)).includes("Elm Street"));
-  check("…and still hides the hidden one", (await open(dHide.token)).includes("A good deed"));
+  check("public page still shows the 'Looks fine' text", (await open(dPendingText.token)).includes("Elm Street"));
+  check("…and the hidden one is gone from the public page ('A good deed')", (await open(dHide.token)).includes("A good deed") && !(await page.content()).includes(`Walked ${tag}`));
   await AuditLog.collection.deleteMany({ actorUserId: new mongoose.Types.ObjectId(admin.id) });
   await User.collection.deleteOne({ _id: new mongoose.Types.ObjectId(admin.id) });
 

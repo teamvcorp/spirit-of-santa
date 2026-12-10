@@ -224,6 +224,7 @@ try {
   await row.waitFor({ timeout: 90_000 });
   const rowText = await row.innerText();
   check("parent queue: requester name, email, phone and the place", rowText.includes("Pat Requester") && rowText.includes(patEmail) && rowText.includes(`PUBLIC-PLACE-${tag}`) && rowText.includes(`Walk the dog ${tag}`));
+  check("parent queue: 'Other' words → the parent is told they will be on the thank-you page", rowText.includes("These words will be shown on the thank-you page for this deed"));
   await hydrated(pg);
   await row.locator('[data-testid="offer-yes"]').click();
   const yesMail = await emailBlock(patEmail, "deedRequestYes");

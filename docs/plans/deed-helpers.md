@@ -121,6 +121,10 @@ the existing "Send a tip", which needs no request.
   when. **Where stays parent-only.**
 - The existing parent deed form `/kids/[id]/deed` gets "From an offer" and calls `recordDeed` with `offerId`. That
   links the deed, sets the offer to `done` and creates the normal deed QR.
+- **"Other" text (owner 2026-12-09, "parents approve good deeds, admin won't be able to keep up"):** the parent's Yes
+  is the approval. A deed recorded from an offer with "Other" text shows that text on `/d/` at once (customReview
+  "pending" = shown, not spot-checked); the admin `/moderation` queue is an optional spot-check whose Hide removes it.
+  The parent's Yes/No row says the words will be on the thank-you page (`DeedOffers.parent.otherShown`).
 - A helper sees the done deed on their page. A public requester gets an email linking to the deed's `/d/<token>` page,
   where they thank or tip with the suggested tip pre-selected. Tipping uses the same Stripe flow and webhook.
 

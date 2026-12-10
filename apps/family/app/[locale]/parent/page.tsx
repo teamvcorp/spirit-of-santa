@@ -114,7 +114,8 @@ async function Content() {
                       ? offerT("fromPublicPhone", { name: o.from.name, email: o.from.email, phone: usPhone(o.from.phoneE164) })
                       : offerT("fromPublic", { name: o.from.name, email: o.from.email }),
                 ]}
-                note={o.from.kind === "public" ? offerT("publicNote") : undefined}
+                // "Other" words: the parent's Yes is what makes them public on the /d/ thank-you page (no admin wait).
+                notes={[...(o.otherText ? [offerT("otherShown")] : []), ...(o.from.kind === "public" ? [offerT("publicNote")] : [])]}
               />
             ))}
           </ul>

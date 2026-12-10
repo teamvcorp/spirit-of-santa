@@ -256,7 +256,7 @@
     "whichDeed": "Elige la acción",
     "other": "Otra cosa",
     "otherLabel": "Describe la buena acción",
-    "otherHint": "Breve y sencillo. No incluyas nombres, direcciones ni otros datos personales: la gente verá este texto cuando nuestro equipo lo apruebe.",
+    "otherHint": "Se muestra a la persona a la que ayudó tu hijo. No incluyas direcciones ni apellidos.",
     "create": "Crear el código QR",
     "errors": {
       "locked": "El área de padres se bloqueó sola (15 minutos). Escribe tu PIN otra vez.",
@@ -1100,6 +1100,7 @@
       "fromPublic": "Lo pidió {name} ({email})",
       "fromPublicPhone": "Lo pidió {name} ({email}, {phone})",
       "publicNote": "Si dices que sí, comunícate tú con esa persona para planearlo. Nunca le damos tu nombre ni tus datos de contacto.",
+      "otherShown": "Estas palabras se mostrarán en la página de agradecimiento de esta buena acción. Di que no si incluyen una dirección o un apellido.",
       "yes": "Sí, aprobar",
       "no": "No, gracias",
       "parts": {

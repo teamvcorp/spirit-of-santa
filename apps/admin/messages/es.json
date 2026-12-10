@@ -572,11 +572,13 @@
   },
   "Moderation": {
     "title": "Revisión de textos de acciones",
-    "intro": "Texto que escribieron los padres en acciones de \"Otra cosa\". Apruébalo para mostrarlo en la página pública del QR; ocúltalo para mostrar \"una buena acción\". Oculta cualquier cosa con nombres, lugares u otros datos personales.",
+    "intro": "Texto que escribieron las familias y que pueden ver personas de fuera de la familia.",
     "loading": "Cargando…",
     "empty": "No hay nada pendiente de revisión.",
     "approve": "Aprobar",
     "hide": "Ocultar",
+    "looksFine": "Está bien",
+    "deedTextsIntro": "Textos de acciones de \"Otra cosa\". Los padres aprobaron cada uno, así que YA SE MUESTRAN en la página pública de agradecimiento. Revisarlos es opcional: nada espera por ti. \"Está bien\" quita un texto de esta lista. \"Ocultar\" lo quita de la página pública de inmediato (muestra \"una buena acción\" en su lugar) y nunca se vuelve a mostrar. Oculta cualquier cosa con nombres, direcciones u otros datos personales. Solo se muestran los textos cuyo código QR todavía se puede usar.",
     "errors": {
       "notFound": "Ya se revisó. Recarga la página.",
       "failed": "No se pudo guardar. Inténtalo de nuevo."

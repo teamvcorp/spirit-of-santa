@@ -318,17 +318,18 @@ Order: 1 admin MFA (DONE, 531ebe3 + review fixes) → 2 season controls (DONE, c
   since Chicago midnight under a per-kid lock; every usable QR listed + 20 recent; `localized()` helper in @repo/deeds/catalog. `@repo/deeds/deeds` (`recordDeed`: own family, REGISTERED kid, season open|frozen,
   active type, 10/kid/day; `listKidDeeds` with QR images) + `qr.ts`: token = HMAC(HKDF(NEXTAUTH_SECRET,"sos/deed-qr/v1"), deedId),
   DB keeps only SHA-256(token) (`qrTokenHash`), so QRs can be re-shown but not forged from the DB. QR link = `/d/<token>`
-  (slice 4 page). 14-day expiry (`expiresAt`), single use (`qrUsedAt`). "Other" text: `customReview: pending` → NOT public until
-  an admin approves (moderation queue = next). Kid page `/kids/[id]` (no PIN, shows QRs); record `/kids/[id]/deed` (PIN).
+  (slice 4 page). 14-day expiry (`expiresAt`), single use (`qrUsedAt`). "Other" text: `customReview: pending` → SHOWN publicly at once
+  (owner 2026-12-09: the parent's approval counts; admin queue = optional spot-check, see slice 4). Kid page `/kids/[id]` (no PIN, shows QRs); record `/kids/[id]/deed` (PIN).
   E2E `browser-family-deeds.ts` (15; needs season open/frozen).
 - **Slice 4 QR page + tips + text review (DONE, 70e6828 + review fixes):** tip checkout `expires_at` = min(deed expiry, season
   close, 23.5 h) (Stripe: STRICTLY < 24 h); webhook confirms only a still-PENDING deed (CAS), later tips are credited but
   the first confirmation stands; queue shows only texts that can still go public; public actions use Zod; public `/d/<token>` (`@repo/deeds/public`): display name +
-  alias (if on) + deed ("Other" text only if approved); never first/family name. "Say thank you" = atomic single-use confirm
+  alias (if on) + deed ("Other" text unless an admin hid it: `otherTextShown`); never first/family name. "Say thank you" = atomic single-use confirm
   (no points). Tips (pulled forward from Phase 5): presets $5/$10/$25 or $1–$1,000, Embedded Checkout, metadata purpose `tip`
   → existing webhook credits points + marks deed `paid`; an abandoned checkout does NOT burn the QR. `/d/<token>/thanks` shows
   only what our Payment says. Per-visitor limits (view 120, act 30, tip 10 per 15 min). Admin `/moderation`
-  (`@repo/deeds/moderation`): approve/hide "Other" text, audited `deed.text_review`, dashboard count. Pay-later = Phase 5.
+  (`@repo/deeds/moderation`): OPTIONAL spot-check of "Other" text ("Looks fine" = approved / "Hide" = rejected, gone
+  from /d/ at once), audited `deed.text_review`, dashboard count. (Before 2026-12-09 it was a gate; see "Parent approval counts".) Pay-later = Phase 5.
   E2E `browser-qr-page.ts` (22; family + admin servers, both env files).
 - **Always `connectDb()` before the first query in a service** (public pages can be a fresh instance's first request; a
   missing connect HANGS ~10 s). `hitRateLimit` now connects itself.
@@ -1768,8 +1769,8 @@ approves every one before a child sees it; the place (`where`) and a requester's
     where/contacts/requester name). Hidden when empty. Copy `DeedOffers.board` EN+ES.
   - Record from an offer: `recordDeed(parent, kidId, { offerId })` (deeds.ts; RecordInput gained the offer branch,
     error `offerUnavailable`). Early read (approved, own family, names the kid, unexpired; content fields only) →
-    pure `deedFieldsFromOffer` (catalog type, or "Other" text with customReview "pending" = SAME admin review as a
-    parent's Other text; `suggestedPreset` tip; offerId) → in the SAME tx after Deed.create: H1 `linkOfferToDeed`
+    pure `deedFieldsFromOffer` (catalog type, or "Other" text with customReview "pending" = shown at once like a
+    parent's Other text, the parent's Yes is the approval; admin spot-check optional; `suggestedPreset` tip; offerId) → in the SAME tx after Deed.create: H1 `linkOfferToDeed`
     (CAS `linkOfferFilter` = own family + kid + approved + unexpired; audit deed_offer.done); false → throw
     `OfferTaken` → whole tx aborts (no deed without its offer, no offer done twice). A catalog type switched off since
     approval is still recorded (the parent approved exactly that). After commit, source public →
@@ -1849,6 +1850,20 @@ approves every one before a child sees it; the place (`where`) and a requester's
     Tests: lib deed-privacy +1 (endings, fullwidth, IDN, more real names); E2E privacy +1 (the export's DeedOffer
     find captured via mongoose debug excludes the unconfirmed row), helpers +5 (18+ box shown/links, server refusal
     with nothing saved, email kept, offBy parent/helper, self-stopped switch-on → invited).
+- **Parent approval counts (owner 2026-12-09, "parents approve good deeds, admin won't be able to keep up"):** parents
+  approve everything that decides whether a deed happens; admins are never a gate. "Other" deed text (a parent's own,
+  or copied from a helper's/requester's offer the parent said Yes to) is SHOWN on `/d/` at once. THE rule:
+  `otherTextShown(review)` (@repo/deeds/public, pure, unit test `packages/deeds/test/public.test.ts`): "pending"
+  (shown, not spot-checked) | "approved" (admin: "Looks fine") → shown; "rejected" (admin: "Hide") or a missing/unknown
+  value → "A good deed" (fail closed). Stored values, CAS + audit `deed.text_review`, `listPendingTexts` filter (still
+  usable QR) and dashboard count unchanged. Admin `/moderation`: deed rows say "Looks fine" / "Hide" (`Moderation.looksFine`,
+  `deedTextsIntro` EN+ES: ALREADY SHOWN, optional, Hide removes at once); nicknames still Approve/Hide (still a gate).
+  Family: deed form hint `Kid.otherHint` ("Shown to the person your child helped. Don't include addresses or last
+  names." EN+ES); parent Yes/No row gets `DeedOffers.parent.otherShown` when `ParentQueueRow.otherText` (OfferRow
+  `notes[]`). Legal copy: no change (Privacy/Terms never claimed an admin review of deed text). E2E: browser-qr-page
+  28/28 (dev servers; season opened in dev DB only for the tip steps, restored; `open()` now waits for streamed
+  content), browser-admin-moderation 15/15, browser-family-deeds 19/19, browser-deed-board 34/34,
+  browser-deed-requests 39/39; turbo 47/47 (296 unit).
 
 ## Open items / TODO
 

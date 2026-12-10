@@ -97,10 +97,11 @@ test("H4 link offer → deed: one deed at most (the second attempt finds nothing
   assert.equal(matches(linkOfferFilter(OFFER, FAMILY, KID, NOW), { ...approvedOffer(), expiresAt: NOW }), false, "expired at this instant");
 });
 
-test("H4 deed fields from an offer: catalog type or reviewed 'Other' text, preset tip only, never the place or contacts", () => {
+test("H4 deed fields from an offer: catalog type or 'Other' text (shown, admin spot-check optional), preset tip only, never the place or contacts", () => {
   const TYPE = "f".repeat(24);
   assert.deepEqual(deedFieldsFromOffer({ _id: OFFER, deedTypeId: TYPE, suggestedTipCents: 500 }), { offerId: OFFER, suggestedTipCents: 500, deedTypeId: TYPE });
-  // "Other" text was typed by a helper or a stranger: the same admin review as a parent's "Other" text.
+  // "Other" text was typed by a helper or a stranger and the parent said Yes to it: "pending" like a parent's own
+  // "Other" text = shown publicly at once (otherTextShown), still listed for the optional admin spot-check.
   assert.deepEqual(deedFieldsFromOffer({ _id: OFFER, customText: "  Rake leaves  " }), { offerId: OFFER, customDescription: "Rake leaves", customReview: "pending" });
   assert.equal(deedFieldsFromOffer({ _id: OFFER, suggestedTipCents: 123, deedTypeId: TYPE })?.suggestedTipCents, undefined, "not a preset any more → no suggestion");
   assert.equal(deedFieldsFromOffer({ _id: OFFER, customText: "   " }), null, "an offer that describes nothing is refused");

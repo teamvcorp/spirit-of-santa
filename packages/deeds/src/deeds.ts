@@ -7,13 +7,15 @@
  *    page shows the kid's display name publicly.
  *  - Only while the season is open or frozen (getSeasonState: admin overrides included); tips can
  *    still fund items until it closes.
- *  - A catalog deed must be ACTIVE; "other" text waits for admin approval before it's shown
- *    publicly (customReview).
+ *  - A catalog deed must be ACTIVE. "Other" text starts customReview "pending" and IS shown publicly at once: the
+ *    parent's approval counts (owner 2026-12-09). An admin may spot-check it later and hide it (public.ts
+ *    `otherTextShown`, moderation.ts); admins are never a gate.
  *  - QR: single use; valid DEED_QR_DAYS but never past the season's close (qr.ts: token scheme).
  *  - MAX_DEEDS_PER_KID_PER_DAY counts the kid's actual deeds since midnight Chicago time, under a
  *    per-kid lock (concurrent submits take turns; a failed attempt uses nothing up).
  *  - Deed helpers H4, "From an offer": the deed copies an APPROVED offer's deed (catalog type or its "Other" text, which
- *    waits for admin approval like any "Other" text) and its suggested tip, and the offer moves approved → done in the
+ *    the parent already approved by saying Yes, so it is shown like any "Other" text) and its suggested tip, and the
+ *    offer moves approved → done in the
  *    SAME transaction (linkOfferToDeed, compare-and-set). If the offer can't be linked (done already, expired, not this
  *    child) the whole transaction aborts: no deed claims an offer it didn't get, and no offer is done without its deed.
  *    After the commit a public requester gets an email with the deed's /d/ link (request-notify.ts).
@@ -46,8 +48,10 @@ export type OfferForDeed = { _id: unknown; deedTypeId?: unknown; customText?: st
 
 /**
  * The deed fields copied from an approved offer (pure; exported for the unit test). A catalog offer keeps its type; an
- * "Other" offer's text goes through the SAME admin review as a parent's "Other" text before any public page shows it
- * (it was typed by a helper or a stranger). The suggested tip is kept only while it is still a preset button.
+ * "Other" offer's text gets customReview "pending" exactly like a parent's own "Other" text: shown on the public page
+ * at once (the parent saw this text and said Yes; the person who typed it is the one it is shown back to), and still
+ * listed for the OPTIONAL admin spot-check, where an admin can hide it. The suggested tip is kept only while it is
+ * still a preset button.
  * null = the offer describes no deed (can't happen for a valid offer; refused rather than guessed).
  */
 export function deedFieldsFromOffer(offer: OfferForDeed): Record<string, unknown> | null {

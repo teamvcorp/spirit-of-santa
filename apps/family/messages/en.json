@@ -256,7 +256,7 @@
     "whichDeed": "Choose the deed",
     "other": "Something else",
     "otherLabel": "Describe the good deed",
-    "otherHint": "Short and simple. Don't include names, addresses or other personal details: people see this text once our team approves it.",
+    "otherHint": "Shown to the person your child helped. Don't include addresses or last names.",
     "create": "Make the QR code",
     "errors": {
       "locked": "The parent area locked itself (15 minutes). Enter your PIN again.",
@@ -1100,6 +1100,7 @@
       "fromPublic": "Asked by {name} ({email})",
       "fromPublicPhone": "Asked by {name} ({email}, {phone})",
       "publicNote": "If you say yes, please contact them yourself to plan it. We never give them your name or contact details.",
+      "otherShown": "These words will be shown on the thank-you page for this deed. Say no if they include an address or a last name.",
       "yes": "Yes, approve",
       "no": "No, thanks",
       "parts": {

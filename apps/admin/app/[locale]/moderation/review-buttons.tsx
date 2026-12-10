@@ -21,7 +21,10 @@ export function ReviewButtons({ id, kind = "deed" }: { id: string; kind?: "deed"
   );
   return (
     <div className="flex flex-wrap items-center gap-2">
-      {button("approved", t("approve"), "primary")}
+      {/* Deed texts are already public (the parent approved them, owner 2026-12-09), so "approved" there only means
+          "checked, fine": the button says so. Nicknames still need an admin's Approve before they show. Same action,
+          same stored value: only the words differ. */}
+      {button("approved", t(kind === "deed" ? "looksFine" : "approve"), "primary")}
       {button("rejected", t("hide"), "secondary")}
       {state.status === "error" && <span role="alert" className="text-sm text-danger">{t(state.error === "failed" ? "errors.failed" : "errors.notFound")}</span>}
     </div>

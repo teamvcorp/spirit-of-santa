@@ -1,13 +1,13 @@
 /**
- * Phase 8 moderation workflow test (Edge): everything parents type that strangers can see goes through the admin
- * queue first. Covers what browser-qr-page.ts doesn't: family NICKNAMES end to end in the admin UI, unsafe markup,
+ * Phase 8 moderation workflow test (Edge). Family NICKNAMES go through the admin queue first; "Other" deed texts are
+ * shown at once (owner 2026-12-09: the parent's approval counts) and the queue is an optional spot-check for them. Covers what browser-qr-page.ts doesn't: family NICKNAMES end to end in the admin UI, unsafe markup,
  * stale/double reviews, and who can open the queue.
  *  1. A stranger (no session) is sent to sign-in, never shown the queue.
  *  2. A pending nickname and a pending "Other" deed text both appear in /moderation; markup in them is shown as
  *     plain text (no HTML/script runs) and no child or family surname appears.
  *  3. Nickname "Hide" → never public on the QR page; another nickname "Approve" → shown; both audited.
  *  4. Reviewing the same item again (stale page / double click) changes nothing.
- *  5. A pending deed text is NOT on the public page until approved ("A good deed" meanwhile).
+ *  5. A not-yet-checked deed text IS on the public page; "Looks fine" keeps it; "Hide" removes it at once.
  *
  *   family :3000 + admin :3002 dev servers, then:
  *   node --conditions=react-server --env-file=apps/admin/.env.local --env-file=apps/family/.env.local \
@@ -73,9 +73,9 @@ try {
   await page.waitForURL((u) => u.pathname.includes("signin"), { timeout: 60_000 });
   check("stranger is sent to sign-in (queue not shown)", !(await page.content()).includes(`Shoveled snow`));
 
-  // Before any review: neither nickname nor text is public.
+  // Before any review: the nickname is NOT public (admins still gate nicknames), the deed text IS (parent approved).
   const before = await publicDeed(A.token);
-  check("pending nickname and pending text are NOT public yet", !before.includes(`Elves${tag}`) && !before.includes("Shoveled snow") && before.includes("A good deed"));
+  check("pending nickname NOT public yet; pending deed text IS public (no admin wait)", !before.includes(`Elves${tag}`) && before.includes(`Shoveled snow a${tag}`));
 
   // Admin signs in (password + authenticator code).
   await hydrated(page);
@@ -115,13 +115,20 @@ try {
   const again = await reviewAlias(admin.id, String(A.fam._id), "approved");
   check("a second review of an already-reviewed nickname is refused and changes nothing", !again.ok && (await Family.findById(A.fam._id).lean())?.aliasReview === "rejected");
 
-  // 5. Deed texts: still pending → not public; approve B's → public.
-  check("pending deed text still not public", !(await publicDeed(B.token)).includes("Shoveled snow"));
+  // 5. Deed texts: not checked yet → public; "Looks fine" on B's keeps it; "Hide" on A's takes it off at once.
+  check("not-yet-checked deed text is public", (await publicDeed(B.token)).includes(`Shoveled snow b${tag}`));
   await page.goto(`${adminBase}/moderation`);
   await hydrated(page);
-  await page.locator('[data-testid="moderation-list"] li', { hasText: `Shoveled snow b${tag}` }).locator("button", { hasText: "Approve" }).click();
+  check("deed texts section says they are already shown and checking is optional", (await page.locator("main").innerText()).includes("ALREADY SHOWN on the public thank-you page"));
+  await page.locator('[data-testid="moderation-list"] li', { hasText: `Shoveled snow b${tag}` }).locator("button", { hasText: "Looks fine" }).click();
   await waitFor(async () => (await Deed.findById(B.deedId).lean())?.customReview === "approved");
-  check("approved deed text appears on the public page", (await publicDeed(B.token)).includes(`Shoveled snow b${tag}`));
+  check("'Looks fine' saves approved and the text stays on the public page", (await Deed.findById(B.deedId).lean())?.customReview === "approved" && (await publicDeed(B.token)).includes(`Shoveled snow b${tag}`));
+  await hydrated(page);
+  await page.locator('[data-testid="moderation-list"] li', { hasText: `Shoveled snow a${tag}` }).locator("button", { hasText: "Hide" }).click();
+  await waitFor(async () => (await Deed.findById(A.deedId).lean())?.customReview === "rejected");
+  const hiddenNow = await publicDeed(A.token);
+  check("'Hide' removes the deed text from the public page at once ('A good deed')", (await Deed.findById(A.deedId).lean())?.customReview === "rejected" && !hiddenNow.includes("Shoveled snow") && hiddenNow.includes("A good deed"));
+  check("both deed-text decisions are audited", (await AuditLog.countDocuments({ actorUserId: new mongoose.Types.ObjectId(admin.id), action: "deed.text_review" })) === 2);
 
   check("no browser errors", errors.length === 0, errors.slice(0, 3).join(" | "));
 } catch (err) {

@@ -58,7 +58,7 @@ const deedSchema = new Schema(
     familyId: objectId("Family"),
     seasonYear: seasonYearField,
     deedTypeId: objectId("DeedType", false),
-    /** Free text for "Other". Goes through the admin moderation queue. */
+    /** Free text for "Other". Shown publicly once the parent approved it; admins may spot-check and hide it. */
     // Conditional `required` (not a pre-validate hook) so it runs in validate(),
     // validateSync() and update validators alike.
     customDescription: {
@@ -73,8 +73,9 @@ const deedSchema = new Schema(
       ],
     },
     /**
-     * "Other" text is shown on the PUBLIC QR page only once an admin approved it (children's free
-     * text can contain personal details). Until then the page says "a good deed". (Phase 4.)
+     * Admin spot-check state of the "Other" text (owner 2026-12-09: the PARENT's approval counts, admins are never a
+     * gate). "pending" = shown, not checked yet; "approved" = checked, fine; "rejected" = an admin hid it, so the
+     * PUBLIC QR page says "a good deed" instead, for good. THE rule: `otherTextShown` (@repo/deeds/public).
      */
     customReview: { type: String, enum: ["pending", "approved", "rejected"] },
     locale: { type: String, enum: LOCALES, default: "en" },

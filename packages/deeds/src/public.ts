@@ -1,8 +1,8 @@
 /**
  * The PUBLIC deed page behind a QR code (/d/<token>, family app). SERVER-ONLY. No account needed.
  *
- * What a stranger can learn (Phase 4 decisions): the deed (catalog title, or "Other" text ONLY
- * if an admin approved it), the kid's DISPLAY NAME and the family alias if the parent switched it
+ * What a stranger can learn (Phase 4 decisions): the deed (catalog title, or "Other" text unless an
+ * admin HID it: `otherTextShown`), the kid's DISPLAY NAME and the family alias if the parent switched it
  * on. Never a first name, age, town or anything else.
  * Rules: code must exist (hash lookup), be unused, unexpired, the kid registered, the season open
  * or frozen. "Thank you" confirms the deed (single use, atomic). Tips use Stripe Embedded
@@ -58,6 +58,22 @@ type DeedLite = {
   suggestedTipCents?: number | null;
 };
 
+/**
+ * THE rule for "may the public /d/ page show this deed's 'Other' text?" (single source; unit-tested).
+ *
+ * Owner decision 2026-12-09 ("parents approve good deeds, admin won't be able to keep up"): the PARENT's approval
+ * counts. A parent typed the text themselves, or said Yes to a helper's / requester's offer that carried it, so the
+ * text is shown straight away. The admin /moderation queue is an OPTIONAL spot-check, never a gate:
+ *   - "pending"  = shown, not spot-checked yet;
+ *   - "approved" = an admin checked it and it's fine (still shown);
+ *   - "rejected" = an admin HID it: never shown again (the page says "A good deed").
+ * Anything else (a missing or unknown value on hand-made/old data) is NOT shown: fail closed, so a typo in a
+ * migration can never publish text nobody approved.
+ */
+export function otherTextShown(review: string | null | undefined): boolean {
+  return review === "pending" || review === "approved";
+}
+
 /** Visitor-level limit on QR lookups/actions (tokens are unguessable; this just blunts scripts). */
 export async function publicLimit(headers: Headers, scope: string, limit: number): Promise<boolean> {
   return hitRateLimit(`qr-${scope}:${ipKey(clientIp(headers))}`, limit, 900);
@@ -90,7 +106,7 @@ async function view(token: unknown, locale: string): Promise<View> {
   ]);
   // Only registered kids (consent verified) ever appear publicly.
   if (!kid || kid.registration?.status !== "registered") return { view: { state: "invalid" }, deed: d };
-  const deed = type ? localized(type.title ?? undefined, locale) : d.customReview === "approved" ? (d.customDescription ?? undefined) : undefined;
+  const deed = type ? localized(type.title ?? undefined, locale) : otherTextShown(d.customReview) ? (d.customDescription ?? undefined) : undefined;
   return {
     view: {
       state: "open",

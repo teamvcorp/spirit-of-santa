@@ -572,11 +572,13 @@
   },
   "Moderation": {
     "title": "Deed text review",
-    "intro": "Text parents typed for \"Something else\" deeds. Approve to show it on the public QR page; hide to show \"a good deed\" instead. Hide anything with names, places or other personal details.",
+    "intro": "Text families typed that people outside the family can see.",
     "loading": "Loading…",
     "empty": "Nothing waiting for review.",
     "approve": "Approve",
     "hide": "Hide",
+    "looksFine": "Looks fine",
+    "deedTextsIntro": "\"Something else\" deed texts. A parent approved each one, so they are ALREADY SHOWN on the public thank-you page. Checking them is optional: nothing waits for you. \"Looks fine\" takes a text off this list. \"Hide\" removes it from the public page at once (it shows \"a good deed\" instead) and it is never shown again. Hide anything with names, addresses or other personal details. Only texts whose QR code can still be used are listed.",
     "errors": {
       "notFound": "Already reviewed. Reload the page.",
       "failed": "Couldn't save. Please try again."

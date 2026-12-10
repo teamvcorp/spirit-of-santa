@@ -362,6 +362,11 @@ export type ParentQueueRow = {
   kidNames: string[];
   /** Catalog title (in the parent's language) or the "Other" text; null = unknown (caller shows "A good deed"). */
   deed: string | null;
+  /**
+   * true = `deed` is free text someone typed (not a catalog title). Saying Yes is the approval that makes it public
+   * (owner 2026-12-09: no admin wait), so the page tells the parent these words will be on the thank-you page.
+   */
+  otherText: boolean;
   when: { day: string; part: DeedOfferDayPart };
   /** PARENT-ONLY. */
   where: string;
@@ -437,6 +442,7 @@ export async function listParentQueue(parent: Parent, locale: Locale, now = new 
       id: String(r._id),
       kidNames: names,
       deed: (r.deedTypeId ? titles.get(String(r.deedTypeId)) : r.customText) || null,
+      otherText: !r.deedTypeId && Boolean(r.customText),
       when: { day: r.when.day, part: r.when.part },
       where: r.where,
       ...(r.suggestedTipCents ? { suggestedTipCents: r.suggestedTipCents } : {}),

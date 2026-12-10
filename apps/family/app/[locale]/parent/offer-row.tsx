@@ -13,7 +13,7 @@ import { decideOfferAction, type OfferDecideState } from "./offer-actions";
 
 const INITIAL: OfferDecideState = { status: "idle" };
 
-export function OfferRow({ id, lines, note }: { id: string; lines: string[]; note?: string }) {
+export function OfferRow({ id, lines, notes = [] }: { id: string; lines: string[]; notes?: string[] }) {
   const t = useTranslations("DeedOffers.parent");
   const [state, action, pending] = useActionState(decideOfferAction, INITIAL);
   const hydrated = useHydrated();
@@ -24,7 +24,11 @@ export function OfferRow({ id, lines, note }: { id: string; lines: string[]; not
           <li key={i}>{line}</li>
         ))}
       </ul>
-      {note && <p className="text-sm text-muted">{note}</p>}
+      {notes.map((n, i) => (
+        <p key={i} className="text-sm text-muted">
+          {n}
+        </p>
+      ))}
       {state.status === "error" && state.error && <Alert tone="error">{t(`errors.${state.error}`)}</Alert>}
       <form key={state.nonce ?? "initial"} action={action} className="flex flex-wrap gap-2">
         <input type="hidden" name="id" value={id} />

@@ -65,6 +65,13 @@ const familySchema = new Schema(
      * nicknames don't expire, so the old ones only clear when an admin decides or the parent saves a new text.
      */
     aliasParentOk: { type: Boolean },
+    /**
+     * Fingerprint (sha256 hex of a normalised form) of the LAST nickname an admin hid, kept once the parent changes or
+     * clears that text (review fix 2026-12-10). Without it, "clear, then type the same text again" would count as a
+     * new text and go public at once, undoing the admin's Hide. A one-way hash, so the cleared text itself isn't kept.
+     * Written only by setFamilyAlias (`aliasUpdate`, @repo/families/settings); deleted with the family.
+     */
+    aliasHiddenHash: { type: String, match: /^[0-9a-f]{64}$/ },
     /** US ZIP for zip-targeted corporate donations. */
     zip: { type: String, match: /^\d{5}$/ },
 

@@ -133,6 +133,10 @@ the existing "Send a tip", which needs no request.
   plus a "Nicknames checked, still shown" list so Hide always works). Nicknames saved before this change
   (no `aliasParentOk`) keep the "Waiting for a quick check by our team" promise until an admin approves them. Because
   nothing is checked by a person first, the server refuses links, emails, phone-like numbers and hidden characters.
+  Review fixes 2026-12-10: those checks apply only when the text CHANGES (an older nickname can always be switched
+  off); a hidden nickname stays hidden if the parent clears it and types it again (we keep a one-way fingerprint of
+  the last hidden nickname, never the text); the admin nickname list shows public ones NEWEST first, older waiting
+  ones in their own list, and has a search box, so any public nickname can still be found and hidden.
 - A helper sees the done deed on their page. A public requester gets an email linking to the deed's `/d/<token>` page,
   where they thank or tip with the suggested tip pre-selected. Tipping uses the same Stripe flow and webhook.
 

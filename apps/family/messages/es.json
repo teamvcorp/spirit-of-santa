@@ -863,6 +863,8 @@
     "alias": "Alias público",
     "shown": "se muestra",
     "hidden": "no se muestra",
+    "hiddenNickname": "Apodo oculto",
+    "hiddenNicknameValue": "Guardamos una huella de un solo sentido (no el texto) del último apodo que nuestro equipo ocultó, para que siga oculto si se vuelve a escribir.",
     "zip": "Código postal",
     "address": "Dirección de entrega",
     "emails": "Correos que te enviamos",

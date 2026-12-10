@@ -5,19 +5,30 @@
  *
  * Owner decision 2026-12-09 ("yes parents approve nicknames too"): the PARENT's save is the approval, so a new or
  * changed nickname goes public at once; the admin /moderation list is an optional spot-check whose "Hide" takes it
- * down (THE rule: `aliasShown` / `publicFamilyAlias` in @repo/deeds/other-text). Because no human checks it first, the
- * text itself is checked more strictly here (`nicknameProblem`: no links, emails, phone-like numbers or hidden
+ * down (THE rule: `aliasShown` / `publicFamilyAlias` in @repo/deeds/other-text). Because no human checks it first, a
+ * NEW text is checked more strictly here (`nicknameProblem`: no links, emails, phone-like numbers or hidden
  * characters).
- * State changes on save (one transaction, read-then-write on the same row):
- *   - text CHANGED  → aliasReview "pending" + aliasParentOk true (shown at once; a new text undoes an old "hidden");
+ * State changes on save (one transaction, read-then-write on the same row; `aliasUpdate` below, unit-tested):
+ *   - text CHANGED  → aliasReview "pending" + aliasParentOk true (shown at once; a new text undoes an old "hidden"),
+ *                     EXCEPT a text matching the last nickname an admin hid (aliasHiddenHash) → "rejected" again;
  *   - text the SAME → review untouched: a nickname an admin hid STAYS hidden when the parent re-saves it, and an older
  *     nickname saved before this rule keeps waiting for the admin (its parent was promised "our team checks first");
- *   - text CLEARED  → alias, aliasReview and aliasParentOk all removed, switch off.
+ *   - text CLEARED  → alias, aliasReview and aliasParentOk removed, switch off; a hidden text is REMEMBERED as
+ *     aliasHiddenHash.
+ * Review fixes 2026-12-10:
+ *   - Hide can't be undone by "clear, then type the same text again" (that second save is a CHANGED text and would
+ *     have gone public at once). We keep a fingerprint of the last hidden nickname (sha256 of a normalised form: case,
+ *     width look-alikes, spacing and invisible characters ignored), never the text itself after the parent cleared it.
+ *     Only the LAST hidden one is remembered: a parent can always type some other variation, so this blocks the easy
+ *     undo, not every workaround (the admin can Hide again).
+ *   - The strict checks run only on a CHANGED text: an older nickname that wouldn't pass today's rules (e.g. a 7-digit
+ *     date) can still be switched OFF or on without retyping it. Switching off is the parent's privacy control.
  */
 import "server-only";
+import { createHash } from "node:crypto";
 import { AuditLog, Family, withTransaction } from "@repo/db";
 import { ownFamilyId, type Parent } from "@repo/auth/family-owner";
-import { nicknameProblem, NICKNAME_MAX } from "./schemas.ts";
+import { nicknamePlain, nicknameProblem, NICKNAME_MAX, type NicknameProblem } from "./schemas.ts";
 
 export type FamilySettings = { alias: string; show: boolean; review?: string; parentOk?: boolean };
 
@@ -29,31 +40,63 @@ export async function getFamilySettings(parent: Parent): Promise<FamilySettings 
 }
 
 /**
- * The $set/$unset for one save (pure; unit-tested). `changed` = the trimmed text differs from what is stored.
- * Kept separate from the database call so the three cases above are pinned by tests, not only by E2E.
+ * Fingerprint of a nickname for "an admin hid this one" (pure; unit-tested). Normalised first so trivial variations
+ * of a hidden text count as the same text: invisible format characters removed, NFKC (fullwidth look-alikes), lower
+ * case, runs of spaces collapsed. A one-way hash, so the cleared text itself is not kept.
  */
-export function aliasUpdate(alias: string, show: boolean, changed: boolean): Record<string, Record<string, unknown>> {
-  if (!alias) return { $unset: { alias: 1, aliasReview: 1, aliasParentOk: 1 }, $set: { showAliasPublicly: false } };
-  return { $set: { alias, showAliasPublicly: show, ...(changed ? { aliasReview: "pending", aliasParentOk: true } : {}) } };
+export function aliasFingerprint(alias: string): string {
+  const norm = nicknamePlain(alias).toLowerCase().replace(/\s+/gu, " ").trim();
+  return createHash("sha256").update(norm, "utf8").digest("hex");
+}
+
+/** What the save needs to know about the stored row. */
+export type AliasBefore = { alias?: string | null; aliasReview?: string | null; aliasHiddenHash?: string | null };
+
+/**
+ * The $set/$unset for one save (pure; unit-tested). `alias` is trimmed; `before` = the stored row.
+ * Kept separate from the database call so every case in the header is pinned by tests, not only by E2E.
+ */
+export function aliasUpdate(alias: string, show: boolean, before: AliasBefore | null | undefined): Record<string, Record<string, unknown>> {
+  // The nickname to keep hidden: the stored one if an admin hid it, else the one remembered from an earlier clear/change.
+  const hiddenHash = before?.aliasReview === "rejected" && before.alias ? aliasFingerprint(before.alias) : (before?.aliasHiddenHash ?? undefined);
+  const remember = hiddenHash ? { aliasHiddenHash: hiddenHash } : {};
+  if (!alias) return { $unset: { alias: 1, aliasReview: 1, aliasParentOk: 1 }, $set: { showAliasPublicly: false, ...remember } };
+  if ((before?.alias ?? "") === alias) return { $set: { alias, showAliasPublicly: show } };
+  // A CHANGED text that is really the hidden one again: stays hidden (no aliasParentOk: the parent's save is not an
+  // approval of a text our team already took down).
+  if (hiddenHash && aliasFingerprint(alias) === hiddenHash) return { $set: { alias, showAliasPublicly: show, aliasReview: "rejected", ...remember }, $unset: { aliasParentOk: 1 } };
+  return { $set: { alias, showAliasPublicly: show, aliasReview: "pending", aliasParentOk: true, ...remember } };
 }
 
 /**
- * Save the nickname; switching it on with an empty nickname is treated as off. The action already validated the
- * input with familyAliasSchema; the text is checked AGAIN here (defence in depth: this is the one write path for a
- * text that goes public with no human check, so no future caller can skip the rules).
+ * Why a save is refused, or null (pure; unit-tested). The strict checks apply only to a NEW text: an unchanged stored
+ * nickname (even an older one today's rules would refuse) can always be re-saved, i.e. switched off or on.
  */
-export async function setFamilyAlias(parent: Parent, rawAlias: string, show: boolean): Promise<{ ok: true } | { ok: false; error: "noFamily" | "invalid" }> {
+export function changedAliasProblem(alias: string, before: AliasBefore | null | undefined): NicknameProblem | null {
+  return alias && (before?.alias ?? "") !== alias ? nicknameProblem(alias) : null;
+}
+
+export type SetAliasResult = { ok: true } | { ok: false; error: "noFamily" | "invalid"; problem?: NicknameProblem };
+
+/**
+ * Save the nickname; switching it on with an empty nickname is treated as off. This is the ONE place the strict text
+ * checks run (defence in depth: the one write path for a text that goes public with no human check, so no caller can
+ * skip them). They run only when the text CHANGED (decided inside the transaction against the stored row), and a
+ * refusal returns the reason (`problem`) so the form can show a friendly message.
+ */
+export async function setFamilyAlias(parent: Parent, rawAlias: string, show: boolean): Promise<SetAliasResult> {
   const alias = rawAlias.trim();
-  if (alias.length > NICKNAME_MAX || nicknameProblem(alias)) return { ok: false, error: "invalid" };
+  if (alias.length > NICKNAME_MAX) return { ok: false, error: "invalid" };
   const fid = await ownFamilyId(parent);
   if (!fid) return { ok: false, error: "noFamily" };
   const on = show && alias.length > 0;
-  await withTransaction(async (session) => {
-    const before = await Family.findById(fid).select("alias").session(session).lean();
-    const changed = (before?.alias ?? "") !== alias;
-    await Family.updateOne({ _id: fid }, aliasUpdate(alias, on, changed), { session });
+  return withTransaction(async (session): Promise<SetAliasResult> => {
+    const before = await Family.findById(fid).select("alias aliasReview aliasHiddenHash").session(session).lean<AliasBefore | null>();
+    const problem = changedAliasProblem(alias, before);
+    if (problem) return { ok: false, error: "invalid", problem };
+    await Family.updateOne({ _id: fid }, aliasUpdate(alias, on, before), { session });
     // No alias text in the log: ids + on/off only.
     await AuditLog.create([{ actorUserId: parent.id, action: "family.alias", targetType: "family", targetId: fid, details: { shown: on } }], { session });
+    return { ok: true };
   });
-  return { ok: true };
 }

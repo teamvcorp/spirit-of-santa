@@ -45,6 +45,8 @@ const hydrated = (p: Page) =>
     const b = [...document.querySelectorAll("main button[type=submit]")];
     return b.length > 0 && b.every((x) => !(x as HTMLButtonElement).disabled);
   });
+// The /k/ page has TWO forms since deed helpers H3 (give + "ask for a good deed"): click the give form's button only.
+const donateSubmit = (p: Page) => p.locator("main form", { has: p.locator('[name="amount"]') }).locator("button[type=submit]");
 const linkOnKidPage = async () => {
   await page.goto(`${base}/kids/${maya._id}`);
   const img = page.locator("main img[data-donate-url]");
@@ -84,12 +86,12 @@ try {
   await hydrated(stranger);
   await stranger.check('main input[name="amount"][value="other"]');
   await stranger.fill('main [name="other"]', "2000");
-  await stranger.locator("main button[type=submit]").click();
+  await donateSubmit(stranger).click();
   await stranger.locator("main").getByText("Choose an amount between").waitFor({ timeout: 15_000 });
   check("over-$1,000 gift refused by the server", true);
   await hydrated(stranger);
   await stranger.check('main input[name="amount"][value="1000"]');
-  await stranger.locator("main button[type=submit]").click();
+  await donateSubmit(stranger).click();
   await stranger.locator('[data-testid="stripe-checkout"] iframe').first().waitFor({ timeout: 30_000 }).catch(async (e) => { console.error("PAGE:", await stranger.locator("main").innerText()); throw e; });
   check("$10 gift opens Stripe's embedded form", ((await stranger.locator('[data-testid="stripe-checkout"] iframe').first().getAttribute("src")) ?? "").startsWith("https://js.stripe.com/"));
 

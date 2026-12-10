@@ -863,6 +863,8 @@
     "alias": "Public alias",
     "shown": "shown publicly",
     "hidden": "not shown",
+    "hiddenNickname": "Hidden nickname",
+    "hiddenNicknameValue": "We keep a one-way fingerprint (not the text) of the last nickname our team hid, so typing it again keeps it hidden.",
     "zip": "ZIP code",
     "address": "Delivery address",
     "emails": "Emails we send you",

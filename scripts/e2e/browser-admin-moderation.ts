@@ -7,6 +7,8 @@
  *  2. Nicknames and "Other" deed texts appear in /moderation; markup in them is shown as plain text (no HTML/script
  *     runs) and no child or family surname appears. A parent-saved nickname is ALREADY public before any review; an
  *     older one (saved before parents could approve: no aliasParentOk) is NOT, and the queue marks it "Waiting for you".
+ *     Review fix 2026-12-10: public nicknames are listed newest first; older ones sit in their own "waiting" list; a
+ *     switched-off parent-approved one isn't listed; the search box narrows the nickname lists (any capitals).
  *  3. Nickname "Hide" → off the QR page at once; "Looks fine" → stays; older nickname "Approve" → shown; all audited.
  *  4. Reviewing the same item again (stale page / double click) changes nothing; a decision on a nickname whose text
  *     changed since the admin saw it is refused.
@@ -42,9 +44,9 @@ const year = getSeasonYear();
 const XSS = `<img src=x onerror="window.__pwned=1">Elves${tag}`;
 
 /** parentOk = the nickname was saved under the parent-approval rule (aliasParentOk); false = an older one. */
-async function mkFamily(n: string, alias: string, parentOk: boolean) {
+async function mkFamily(n: string, alias: string, parentOk: boolean, show = true) {
   const user = await User.create({ email: `e2e-mod-${n}-${tag}@spiritofsanta.test`, passwordHash: await hashSecret(`mod ${tag}`), role: "parent", status: "active" });
-  const fam = await Family.create({ ownerUserId: user._id, familyName: `Surname${n}${tag}`, alias, showAliasPublicly: true, aliasReview: "pending", ...(parentOk ? { aliasParentOk: true } : {}), consent: { version: "test", acceptedAt: new Date() } });
+  const fam = await Family.create({ ownerUserId: user._id, familyName: `Surname${n}${tag}`, alias, showAliasPublicly: show, aliasReview: "pending", ...(parentOk ? { aliasParentOk: true } : {}), consent: { version: "test", acceptedAt: new Date() } });
   const kid = await Kid.create({ familyId: fam._id, firstName: `Kidfirst${n}${tag}`, birthYear: 2017, displayName: "K.", registration: { status: "registered", registeredAt: new Date(), method: "card" } });
   const _id = new mongoose.Types.ObjectId();
   const token = deedToken(String(_id));
@@ -54,6 +56,7 @@ async function mkFamily(n: string, alias: string, parentOk: boolean) {
 const A = await mkFamily("a", XSS, true); // nickname will be HIDDEN
 const B = await mkFamily("b", `Snowmen${tag}`, true); // nickname "Looks fine", then hidden from the checked list
 const C = await mkFamily("c", `Oldnick${tag}`, false); // OLDER nickname (no aliasParentOk): waits for an admin's Approve
+const D = await mkFamily("d", `Offnick${tag}`, true, false); // parent-approved but switched OFF: nothing to hide, not listed
 // An older "Other" text, saved before the parent-approval rule (no customParentOk): keeps the old "team approves first" promise.
 const legacyId = new mongoose.Types.ObjectId();
 const legacyToken = deedToken(String(legacyId));
@@ -109,21 +112,36 @@ try {
   await page.waitForURL((u) => !u.pathname.includes("signin"), { timeout: 60_000 });
 
   // 2. Queue: both kinds, markup shown as text, no child/surname, older nickname marked.
+  // Review fix 2026-12-10: public nicknames are listed NEWEST first (B was created after A), so the newest public
+  // nickname is never past the list cap, whatever else is in the database.
   await page.goto(`${adminBase}/moderation`);
   const aliases = page.locator('[data-testid="alias-list"]');
   await aliases.waitFor({ timeout: 60_000 });
+  const unfiltered = await aliases.innerText();
+  check("unfiltered: newest public nicknames at the top (B above A)", unfiltered.includes(`Snowmen${tag}`) && unfiltered.includes(`Elves${tag}`) && unfiltered.indexOf(`Snowmen${tag}`) < unfiltered.indexOf(`Elves${tag}`));
+  // The search box narrows every nickname list to the text (any capitals): how an admin finds ANY public nickname.
+  await hydrated(page);
+  await page.fill('[data-testid="alias-search"] [name="nick"]', tag.toUpperCase());
+  await page.locator('[data-testid="alias-search"] button[type=submit]').click();
+  await page.waitForURL((u) => u.searchParams.get("nick") === tag.toUpperCase(), { timeout: 60_000 });
+  await aliases.waitFor({ timeout: 60_000 });
   const aliasText = await aliases.innerText();
+  const waitingList = page.locator('[data-testid="alias-waiting-list"]');
+  const waitingText = await waitingList.innerText();
   const textList = await page.locator('[data-testid="moderation-list"]').innerText();
-  check("queue lists the pending nicknames and the pending deed texts", aliasText.includes(`Snowmen${tag}`) && aliasText.includes(`Elves${tag}`) && aliasText.includes(`Oldnick${tag}`) && textList.includes(`Shoveled snow a${tag}`) && textList.includes(`Shoveled snow b${tag}`));
+  check("queue lists the public nicknames and the pending deed texts", aliasText.includes(`Snowmen${tag}`) && aliasText.includes(`Elves${tag}`) && textList.includes(`Shoveled snow a${tag}`) && textList.includes(`Shoveled snow b${tag}`));
+  check("search: only matching nicknames are listed", (await aliases.locator("li").allInnerTexts()).every((s) => s.includes(tag)) && (await aliases.locator("li").count()) === 2);
+  check("older nickname is in 'Nicknames waiting for you', not in the public list", waitingText.includes(`Oldnick${tag}`) && !aliasText.includes(`Oldnick${tag}`));
+  check("a parent-approved nickname that is switched OFF isn't listed (nothing to hide)", !(await page.locator("main").innerText()).includes(`Offnick${tag}`));
   check("markup in a nickname is shown as plain text and never runs", aliasText.includes(`<img src=x`) && !(await page.evaluate(() => (window as unknown as { __pwned?: number }).__pwned)));
   const whole = await page.content();
   check("queue shows no child first name or family surname", !whole.includes(`Kidfirsta${tag}`) && !whole.includes(`Surnamea${tag}`));
-  check("nicknames section says they are already shown and checking is optional", (await page.locator("main").innerText()).includes("A parent saved each one, so they are ALREADY SHOWN"));
+  check("nicknames section says they are already shown and checking is optional", (await page.locator("main").innerText()).includes("so these are ALREADY SHOWN"));
   check("parent-saved nickname: 'Looks fine' + 'Hide', not marked waiting",
     (await aliasRow("alias-list", `Snowmen${tag}`).locator("button", { hasText: "Looks fine" }).count()) === 1 &&
       (await aliasRow("alias-list", `Snowmen${tag}`).locator("button", { hasText: "Approve" }).count()) === 0 &&
       (await aliasRow("alias-list", `Snowmen${tag}`).locator('[data-testid="not-shown-yet"]').count()) === 0);
-  const oldRow = aliasRow("alias-list", `Oldnick${tag}`);
+  const oldRow = aliasRow("alias-waiting-list", `Oldnick${tag}`);
   check("older nickname is marked 'Waiting for you' with an Approve button",
     (await oldRow.locator('[data-testid="not-shown-yet"]').innerText()).includes("Waiting for you") && (await oldRow.locator("button", { hasText: "Approve" }).count()) === 1);
 
@@ -135,7 +153,7 @@ try {
   await aliasRow("alias-list", `Snowmen${tag}`).locator("button", { hasText: "Looks fine" }).click();
   await waitFor(async () => (await famReview(B.fam._id)) === "approved");
   await hydrated(page);
-  await aliasRow("alias-list", `Oldnick${tag}`).locator("button", { hasText: "Approve" }).click();
+  await aliasRow("alias-waiting-list", `Oldnick${tag}`).locator("button", { hasText: "Approve" }).click();
   await waitFor(async () => (await famReview(C.fam._id)) === "approved");
   check("nickname decisions saved (A hidden, B fine, older C approved)", (await famReview(A.fam._id)) === "rejected" && (await famReview(B.fam._id)) === "approved" && (await famReview(C.fam._id)) === "approved");
   check("three nickname reviews audited, each from 'pending'", (await AuditLog.countDocuments({ actorUserId: adminOid, action: "family.alias_review", "details.from": "pending", targetId: trusted({ $in: [A.fam._id, B.fam._id, C.fam._id] }) })) === 3);
@@ -154,7 +172,8 @@ try {
   await hydrated(page);
   const checkedAliases = page.locator('[data-testid="alias-checked-list"]');
   check("'Looks fine' nickname is listed under 'Nicknames checked, still shown' (not in the to-check list)",
-    (await checkedAliases.innerText()).includes(`Snowmen${tag}`) && !(await aliases.innerText()).includes(`Snowmen${tag}`));
+    // The to-check list may be empty now (then it isn't rendered at all), so count rows instead of reading its text.
+    (await checkedAliases.innerText()).includes(`Snowmen${tag}`) && (await aliases.locator("li", { hasText: `Snowmen${tag}` }).count()) === 0);
   check("checked nicknames offer Hide only", (await checkedAliases.locator("li", { hasText: `Snowmen${tag}` }).locator("button").count()) === 1);
   await checkedAliases.locator("li", { hasText: `Snowmen${tag}` }).locator("button", { hasText: "Hide" }).click();
   await waitFor(async () => (await famReview(B.fam._id)) === "rejected");
@@ -207,11 +226,11 @@ try {
   throw err;
 } finally {
   await browser.close();
-  const fams = [A.fam._id, B.fam._id, C.fam._id];
+  const fams = [A.fam._id, B.fam._id, C.fam._id, D.fam._id];
   await Deed.collection.deleteMany({ familyId: { $in: fams } });
   await Kid.collection.deleteMany({ familyId: { $in: fams } });
   await Family.collection.deleteMany({ _id: { $in: fams } });
-  await User.collection.deleteMany({ _id: { $in: [A.user._id, B.user._id, C.user._id, adminOid] } });
+  await User.collection.deleteMany({ _id: { $in: [A.user._id, B.user._id, C.user._id, D.user._id, adminOid] } });
   await AuditLog.collection.deleteMany({ actorUserId: adminOid });
   await mongoose.disconnect();
 }

@@ -83,6 +83,8 @@ async function Content() {
                 : t("none")
             }
           />
+          {/* Review fix 2026-12-10: we hold a fingerprint of a nickname our team hid (settings.ts), so say so. */}
+          {data.family.hiddenNicknameRemembered && <Row label={t("hiddenNickname")} value={t("hiddenNicknameValue")} />}
           <Row label={t("zip")} value={data.family.zip ?? t("none")} />
           <Row
             label={t("address")}

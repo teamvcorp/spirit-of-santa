@@ -15,6 +15,7 @@
 import "server-only";
 import { AuditLog, connectDb, Deed, Family, trusted, withTransaction } from "@repo/db";
 import { normalizeObjectId } from "@repo/lib/ids";
+import { escapeRegex } from "@repo/lib/regex";
 import { aliasShown, otherTextShown } from "./other-text.ts";
 
 /**
@@ -63,7 +64,10 @@ export function reviewableFrom(decision: "approved" | "rejected"): ("pending" | 
   return decision === "rejected" ? ["pending", "approved"] : ["pending"];
 }
 
-/** Nicknames waiting for a decision (the dashboard count and the first nickname list). */
+/**
+ * Nicknames not checked yet, public or older-and-waiting: the DASHBOARD COUNT only (the page splits them into lists,
+ * aliasListFilter). Switched-off ones count too: the count means "no decision yet", not "public right now".
+ */
 const pendingAlias = () => ({ aliasReview: "pending" as const, alias: trusted({ $exists: true }) });
 
 export async function countPendingTexts(): Promise<number> {
@@ -75,26 +79,40 @@ export async function countPendingTexts(): Promise<number> {
 type AliasRow = { _id: unknown; alias?: string | null; aliasReview?: string | null; aliasParentOk?: boolean | null; updatedAt: Date };
 const toAlias = (r: AliasRow): PendingText => ({ id: String(r._id), text: r.alias ?? "", createdAt: r.updatedAt, shown: aliasShown(r.aliasReview, r.aliasParentOk) });
 
-/**
- * Family nicknames not checked yet (text + date only), oldest first. Two kinds, told apart by `shown`:
- *   - saved by a parent under the new rule (aliasParentOk): ALREADY public if switched on; checking is optional;
- *   - saved before it (no aliasParentOk): NOT public yet; waiting for an admin's Approve, as the parent was promised.
- */
-export async function listPendingAliases(limit = MODERATION_LIST_LIMIT): Promise<PendingText[]> {
-  await connectDb();
-  const rows = await Family.find(pendingAlias()).sort({ updatedAt: 1 }).limit(limit).select("alias aliasReview aliasParentOk updatedAt").lean<AliasRow[]>();
-  return rows.map(toAlias);
-}
+/** Longest nickname search the admin page sends (= the Family.alias maxlength). */
+export const ALIAS_SEARCH_MAX = 80;
 
 /**
- * Nicknames an admin already marked "Looks fine" (or approved) that strangers can see RIGHT NOW (switched on), newest
- * first: "Looks fine" is not final, so Hide stays reachable here after a mistaken click or a complaint. A switched-off
- * one isn't listed (nothing to hide); if the parent switches it back on it shows up here again.
+ * Which nicknames each of the three admin lists holds (pure; unit-tested). Review fix 2026-12-10: a nickname now goes
+ * public the moment the parent saves it and nicknames never expire, so ONE oldest-first list of every "pending" row
+ * would fill its MODERATION_LIST_LIMIT with old, switched-off or waiting rows, and the NEWEST public nickname (the one
+ * most likely to draw a complaint) would sit past the cap where Hide can't be reached. So:
+ *   - "public":  not checked yet AND strangers can see it right now (parent-approved + switched on), NEWEST first;
+ *   - "waiting": saved before parents could approve (no aliasParentOk): NOT public, needs an admin's Approve, OLDEST
+ *                first (longest-waiting family first). Listed whether switched on or off: the decision is on the text;
+ *   - "checked": marked "Looks fine" and switched on (still public, Hide only), newest first. "Looks fine" is not
+ *                final, so Hide stays reachable after a mistaken click or a complaint.
+ * A parent-approved nickname that is switched OFF isn't listed (nothing to hide). Switching it on bumps updatedAt
+ * (schema timestamps), so it comes back at the TOP of "public".
+ * `search` (the admin's search box) narrows a list to nicknames CONTAINING that text, any capitals, so an older public
+ * nickname past the cap can still be found and hidden (e.g. after a complaint). The typed text is escaped (escapeRegex):
+ * it only ever matches itself, never acts as a pattern.
  */
-export async function listCheckedAliases(limit = MODERATION_LIST_LIMIT): Promise<PendingText[]> {
+export type AliasListKind = "public" | "waiting" | "checked";
+export function aliasListFilter(kind: AliasListKind, search?: string): Record<string, unknown> {
+  const q = search?.trim().slice(0, ALIAS_SEARCH_MAX);
+  // trusted(): sanitizeFilter would strip a plain $regex / $exists / $ne (see @repo/db).
+  const alias = q ? trusted({ $regex: escapeRegex(q), $options: "i" }) : trusted({ $exists: true });
+  if (kind === "public") return { aliasReview: "pending", aliasParentOk: true, showAliasPublicly: true, alias };
+  if (kind === "waiting") return { aliasReview: "pending", aliasParentOk: trusted({ $ne: true }), alias };
+  return { aliasReview: "approved", showAliasPublicly: true, alias };
+}
+
+/** One nickname list (text + date only; see aliasListFilter for which rows and why this order). */
+export async function listAliases(kind: AliasListKind, search?: string, limit = MODERATION_LIST_LIMIT): Promise<PendingText[]> {
   await connectDb();
-  const rows = await Family.find({ aliasReview: "approved", showAliasPublicly: true, alias: trusted({ $exists: true }) })
-    .sort({ updatedAt: -1 })
+  const rows = await Family.find(aliasListFilter(kind, search))
+    .sort({ updatedAt: kind === "waiting" ? 1 : -1 })
     .limit(limit)
     .select("alias aliasReview aliasParentOk updatedAt")
     .lean<AliasRow[]>();

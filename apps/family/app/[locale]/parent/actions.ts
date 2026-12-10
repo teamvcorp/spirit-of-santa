@@ -141,8 +141,10 @@ export async function thankNoteAction(_prev: ParentFormState, fd: FormData): Pro
 
 /**
  * Family nickname for public QR pages (PIN re-checked here). Since 2026-12-09 it goes public as soon as it's saved
- * (the parent's save is the approval), so familyAliasSchema refuses links, emails, phone-like numbers and hidden
- * characters with a friendly per-field message (Parent.errors.alias*); setFamilyAlias checks again.
+ * (the parent's save is the approval). familyAliasSchema checks shape and length; setFamilyAlias refuses links,
+ * emails, phone-like numbers and hidden characters in a CHANGED text and returns the reason, shown as a friendly
+ * per-field message (Parent.errors.alias*). An unchanged older nickname is never refused, so the on/off switch always
+ * works (review fix 2026-12-10).
  */
 export async function aliasAction(_prev: ParentFormState, fd: FormData): Promise<ParentFormState> {
   const values = { alias: str(fd, "alias").slice(0, 60), show: str(fd, "show") === "on" ? "on" : "off" };
@@ -151,7 +153,7 @@ export async function aliasAction(_prev: ParentFormState, fd: FormData): Promise
   const parsed = familyAliasSchema.safeParse(values);
   if (!parsed.success) return { status: "error", fieldErrors: fieldErrors(parsed.error), values, nonce: randomUUID() };
   const r = await setFamilyAlias(parent, parsed.data.alias, parsed.data.show === "on");
-  if (!r.ok && r.error === "invalid") return { status: "error", fieldErrors: { alias: "invalid" }, values, nonce: randomUUID() };
+  if (!r.ok && r.error === "invalid") return { status: "error", fieldErrors: { alias: r.problem ?? "invalid" }, values, nonce: randomUUID() };
   if (!r.ok) return err("noFamily", values);
   refresh();
   return { status: "done", nonce: randomUUID() };

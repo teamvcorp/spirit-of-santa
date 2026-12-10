@@ -15,10 +15,10 @@ import "server-only";
 import { AuditLog, connectDb, Store, trusted, User, withTransaction, type AuditAction } from "@repo/db";
 import { ROLES, type Role } from "@repo/lib/roles";
 import { normalizeObjectId } from "@repo/lib/ids";
+// Search input is never a pattern (single source, shared with the admin nickname search).
+import { escapeRegex } from "@repo/lib/regex";
 
 export const USER_PAGE_SIZE = 50;
-/** Escape a string for use inside a RegExp (search input is never a pattern). */
-const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 export type UserListFilter = { q?: string; role?: Role; status?: "pending" | "active" | "suspended"; page?: number };
 

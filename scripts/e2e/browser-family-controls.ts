@@ -2,7 +2,9 @@
  * Real-browser E2E (Edge) for Phase 4 slice 5: parent controls (Naughty/Nice vote, wish-list item
  * limit, family nickname on QR pages). Nickname (owner 2026-12-09): the parent's save is the approval (shown at once),
  * links/emails/phone-like numbers refused by the server, admin Hide, same hidden text stays hidden, older pending
- * nickname (no aliasParentOk) keeps waiting for the team, switch off, clear.
+ * nickname (no aliasParentOk) keeps waiting for the team, switch off, clear. Review fixes 2026-12-10: an older
+ * nickname that fails today's rules can still be switched off/on; a hidden nickname stays hidden after "clear, then
+ * type it again" (fingerprint only, never the text).
  *
  *   (from apps/family) NEXTAUTH_URL=http://localhost:3016 node ../../node_modules/next/dist/bin/next start -p 3016
  *   node --conditions=react-server --env-file=apps/family/.env.local scripts/e2e/browser-family-controls.ts http://localhost:3016
@@ -203,14 +205,40 @@ try {
   await saveAlias("Old Elves", false);
   check("nickname switched off → not shown", !(await publicText()).includes("Old Elves") && (await famA())?.aliasReview === "approved");
 
+  // 6g2. Review fix 2026-12-10: an older nickname that today's stricter rules would refuse ("Mrs.Claus" looks like a
+  //      web address) can still be switched off and on WITHOUT retyping it: the checks apply to a changed text only.
+  await Family.collection.updateOne({ _id: A.family._id }, { $set: { alias: "Mrs.Claus Crew", aliasReview: "approved", showAliasPublicly: true } });
+  await saveAlias("Mrs.Claus Crew", false);
+  check("older nickname that fails today's rules can still be switched OFF", (await famA())?.showAliasPublicly === false && !(await publicText()).includes("Mrs.Claus"));
+  await saveAlias("Mrs.Claus Crew", true);
+  check("…and back on", (await famA())?.showAliasPublicly === true && (await publicText()).includes("Mrs.Claus Crew"));
+
   // 6h. Clearing it removes the text, the review and the parent flag.
   await saveAlias("", false);
   const fa4 = await famA();
   check("clearing the nickname removes alias, review and parent flag", !fa4?.alias && fa4?.aliasReview === undefined && fa4?.aliasParentOk === undefined);
+
+  // 6i. Review fix: the nickname hidden in 6c is remembered (a fingerprint, not the text), so typing it again later
+  //     (any capitals) stays hidden instead of going public at once.
+  await saveAlias("north pole helpers", true);
+  check("re-typing an earlier hidden nickname keeps it hidden", (await famA())?.aliasReview === "rejected" && !(await publicText()).toLowerCase().includes("north pole helpers"));
+  check("…and the parent is asked to choose another", (await note()).includes("Our team hid this nickname"), await note());
+
+  // 6j. Review fix: Hide can't be undone in two saves (clear, then type the same text again).
+  await saveAlias("Frost Crew", true);
+  check("a new nickname is shown at once", (await publicText()).includes("Frost Crew"));
+  check("admin Hide", (await reviewAlias(fakeAdmin, String(A.family._id), "rejected", "Frost Crew")).ok && !(await publicText()).includes("Frost Crew"));
+  await saveAlias("", false);
+  const cleared = await famA();
+  check("clearing a hidden nickname keeps only a fingerprint, never the text", !cleared?.alias && /^[0-9a-f]{64}$/.test(cleared?.aliasHiddenHash ?? "") && !JSON.stringify(cleared).includes("Frost"));
+  await saveAlias("Frost Crew", true);
+  check("clear + re-type the hidden text → still hidden, not on the QR page", (await famA())?.aliasReview === "rejected" && !(await publicText()).includes("Frost Crew"));
+  await AuditLog.collection.deleteMany({ actorUserId: new mongoose.Types.ObjectId(fakeAdmin) });
+
   const aliasAudits = await AuditLog.find({ actorUserId: A.user._id, action: "family.alias" }).lean();
-  // 5 real saves (6a, 6d, 6e, 6g, 6h); the 3 refused ones wrote nothing.
+  // 11 real saves (6a, 6d, 6e, 6g, 6g2 x2, 6h, 6i, 6j x3); the 3 refused ones wrote nothing.
   check("nickname saves audited, refused ones not, and no text in the log",
-    aliasAudits.length - auditsBefore === 5 && !/North Pole|Snow Elves|Old Elves|northpole/.test(JSON.stringify(aliasAudits)), String(aliasAudits.length - auditsBefore));
+    aliasAudits.length - auditsBefore === 11 && !/North Pole|Snow Elves|Old Elves|northpole|Claus|Frost|north pole/i.test(JSON.stringify(aliasAudits)), String(aliasAudits.length - auditsBefore));
 
   // 7. Deleting the kid deletes their votes too.
   await page.goto(`${base}/parent`);

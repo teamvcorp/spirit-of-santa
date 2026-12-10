@@ -1903,6 +1903,24 @@ approves every one before a child sees it; the place (`where`) and a requester's
   refusals, admin Hide, same text stays hidden, changed text shown, older pending hidden + parent copy, off, clear, 5
   audits without text; step 5 clicks now scoped to the item-limit form), browser-family-donate nickname step 4/4 (its
   tip step needs giving open: frozen today).
+  **Nickname review fixes (2026-12-10):** (1) Admin lists split so Hide is always reachable: `listAliases(kind, search?)`
+  + pure `aliasListFilter` replace listPendingAliases/listCheckedAliases: "public" (pending + aliasParentOk + switched on,
+  NEWEST first, `alias-list`), "waiting" (older, no aliasParentOk, oldest first, `alias-waiting-list`, Approve),
+  "checked" (approved + on, `alias-checked-list`); switched-off parent-approved ones not listed. Search box GET `?nick=`
+  (`alias-search`, contains, any capitals, `ALIAS_SEARCH_MAX` 80) via new `escapeRegex` (@repo/lib/regex, also used by
+  admin-users). Messages `Moderation.aliasSearch*`, `aliasesEmpty`, `aliasMore`, `waitingAliases*` EN+ES. Dashboard
+  count unchanged (all pending). (2) Hide survives "clear, then type it again": new `Family.aliasHiddenHash`
+  (`aliasFingerprint` = sha256 of `nicknamePlain` + lower case + collapsed spaces); `aliasUpdate(alias, show, before)`
+  keeps a matching CHANGED text "rejected" (no aliasParentOk) and remembers the last hidden text on clear/change.
+  Export `family.hiddenNicknameRemembered` (boolean, never the hash) + our-data row `hiddenNickname*` EN+ES.
+  (3) Strict checks on a CHANGED text only (`changedAliasProblem`, inside the transaction); `familyAliasSchema` = shape +
+  length; setFamilyAlias returns `problem` → the action's friendly field error. So an older nickname that fails today's
+  rules ("Mrs.Claus Crew", a 7+ digit date) can still be switched off/on. (4) Memory deed-helpers.md fixed.
+  Tests: families nickname.test.ts 13, deeds moderation.test.ts 6. E2E: browser-admin-moderation 38/38 (+newest
+  first, search, waiting list, switched-off not listed), browser-family-controls 36/36 (+old invalid nickname switch
+  off/on, re-typed hidden text stays hidden, clear + re-type stays hidden, fingerprint only), browser-qr-page 29/29 and
+  browser-family-donate 15/15 (giving opened in *_dev only for the run, restored; donate clicks now scoped to the give
+  form: /k/ has the H3 "ask for a deed" form too), browser-family-our-data 12/12.
 
 ## Open items / TODO
 

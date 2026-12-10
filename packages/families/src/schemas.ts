@@ -37,23 +37,28 @@ export type NicknameProblem = "aliasChars" | "aliasLink" | "aliasNumber";
  */
 export function nicknameProblem(raw: string): NicknameProblem | null {
   if (UNSAFE_TEXT_RE.test(raw)) return "aliasChars";
-  const plain = raw.replace(/\p{Cf}/gu, "").normalize("NFKC");
+  const plain = nicknamePlain(raw);
   if (looksLinkLike(plain)) return "aliasLink";
   if ((plain.match(/\p{Nd}/gu) ?? []).length > NICKNAME_MAX_DIGITS) return "aliasNumber";
   return null;
 }
 
-/** Family nickname for public QR pages ("From the {alias} family"). Blank = none. */
+/**
+ * A nickname as it READS: invisible format characters (Unicode Cf) removed, then NFKC (fullwidth look-alikes become
+ * plain letters/digits). Single source for the checks above and the "hidden nickname" fingerprint (settings.ts).
+ */
+export function nicknamePlain(raw: string): string {
+  return raw.replace(/\p{Cf}/gu, "").normalize("NFKC");
+}
+
+/**
+ * Family nickname form: shape and length only. The strict text checks (nicknameProblem) are NOT here on purpose
+ * (review fix 2026-12-10): the form always re-sends the stored nickname with the on/off switch, and an older nickname
+ * that wouldn't pass today's rules must still be switchable OFF without retyping it. So setFamilyAlias runs
+ * nicknameProblem only when the text CHANGED, and returns the reason for a friendly per-field message. Blank = none.
+ */
 export const familyAliasSchema = z.object({
-  alias: z
-    .string()
-    .trim()
-    .max(NICKNAME_MAX, "tooLong")
-    .superRefine((s, ctx) => {
-      const problem = nicknameProblem(s);
-      // The message IS the error code (fieldErrors in @repo/auth/schemas passes short messages through).
-      if (problem) ctx.addIssue({ code: "custom", message: problem });
-    }),
+  alias: z.string().trim().max(NICKNAME_MAX, "tooLong"),
   show: z.enum(["on", "off"]),
 });
 

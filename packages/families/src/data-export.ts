@@ -109,6 +109,8 @@ export type FamilyExport = {
     aliasReview: string | null;
     /** true = the parent saved this nickname under the parent-approval rule (2026-12-09), so their save counted as approval. */
     aliasParentApproved: boolean;
+    /** true = we keep a one-way fingerprint of a nickname our team hid, so re-typing it keeps it hidden (never the text). */
+    hiddenNicknameRemembered: boolean;
     showAliasPublicly: boolean;
     zip: string | null;
     emailSettings: Record<string, boolean>;
@@ -231,8 +233,8 @@ export async function familyDataExport(parent: Parent, locale = "en"): Promise<F
   const [user, fam, kids] = await Promise.all([
     User.findById(parent.id).select("email name locale createdAt lastLoginAt status").lean<{ email: string; name?: string; locale?: string; createdAt?: Date; lastLoginAt?: Date; status: string }>(),
     Family.findById(fid)
-      .select("familyName alias aliasReview aliasParentOk showAliasPublicly zip notify consent deliveryAddressUpdatedAt +deliveryAddressEnc +parentPinHash")
-      .lean<{ familyName: string; alias?: string; aliasReview?: string; aliasParentOk?: boolean; showAliasPublicly?: boolean; zip?: string; notify?: Record<string, unknown>; consent?: { version?: string; acceptedAt?: Date; emailVerifiedAt?: Date }; deliveryAddressUpdatedAt?: Date; deliveryAddressEnc?: string; parentPinHash?: string }>(),
+      .select("familyName alias aliasReview aliasParentOk aliasHiddenHash showAliasPublicly zip notify consent deliveryAddressUpdatedAt +deliveryAddressEnc +parentPinHash")
+      .lean<{ familyName: string; alias?: string; aliasReview?: string; aliasParentOk?: boolean; aliasHiddenHash?: string; showAliasPublicly?: boolean; zip?: string; notify?: Record<string, unknown>; consent?: { version?: string; acceptedAt?: Date; emailVerifiedAt?: Date }; deliveryAddressUpdatedAt?: Date; deliveryAddressEnc?: string; parentPinHash?: string }>(),
     Kid.find({ familyId: fid }).sort({ createdAt: 1 }).lean(),
   ]);
   if (!user || !fam) return null;
@@ -311,6 +313,7 @@ export async function familyDataExport(parent: Parent, locale = "en"): Promise<F
       publicAlias: fam.alias ?? null,
       aliasReview: fam.aliasReview ?? null,
       aliasParentApproved: fam.aliasParentOk === true,
+      hiddenNicknameRemembered: typeof fam.aliasHiddenHash === "string",
       showAliasPublicly: fam.showAliasPublicly === true,
       zip: fam.zip ?? null,
       emailSettings: notify,

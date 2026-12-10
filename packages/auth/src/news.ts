@@ -121,12 +121,20 @@ function confirmedUpdate(c: { source: NewsSource; locale: Locale; consentVersion
  * second confirm email). Callers MUST only pass an address proven that way; a typed-in address goes through
  * sendNewsConfirm instead. An address whose earlier account is being deleted (forgetAt) is left alone: the unique
  * email index makes the filtered upsert collide (E11000), and we skip rather than put a deleted family back.
+ * An address that UNSUBSCRIBED before is also left alone (main-session fix 2026-12-09, CAN-SPAM): the helper's
+ * news box starts ticked, so leaving it ticked is not a fresh, active "yes" and must never undo an earlier "stop".
+ * Such a person can still join again on purpose through the normal news form (confirm email).
  */
 export async function subscribeProvenEmail(email: string, c: { source: ConfirmSource; locale: Locale; consentVersion: string; consentAt: Date }): Promise<void> {
   await connectDb();
   const addr = email.trim().toLowerCase();
   try {
-    await NewsSubscription.updateOne({ email: addr, forgetAt: null }, confirmedUpdate({ ...c, now: new Date() }), { upsert: true, runValidators: true });
+    // Filter skips deleted (forgetAt) and unsubscribed rows; both then collide on the unique email index (E11000).
+    await NewsSubscription.updateOne(
+      { email: addr, forgetAt: null, status: trusted({ $ne: "unsubscribed" }) },
+      confirmedUpdate({ ...c, now: new Date() }),
+      { upsert: true, runValidators: true },
+    );
   } catch (err) {
     if ((err as { code?: number }).code === 11000) return;
     throw err;

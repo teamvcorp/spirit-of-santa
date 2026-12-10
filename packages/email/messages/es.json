@@ -183,6 +183,25 @@
       "body": "Este es tu enlace privado para dar Magia Navideña como {storeName}. Las donaciones hechas con él aparecen como de tu tienda, y las tiendas cuyas donaciones de esta temporada alcancen nuestro nivel de donante reciben la insignia de donante de Magia Navideña (la Estrella Polar) en nuestra página Nuestras tiendas.\n\nEl enlace funciona una sola vez. Para donaciones grandes, un cheque, ACH o transferencia evita las comisiones de tarjeta: responde a este correo y lo organizamos.",
       "button": "Dar Magia Navideña",
       "expiry": "Este enlace funciona una sola vez y vence en 7 días. Puedes pedir uno nuevo cuando quieras."
+    },
+    "inviteHelper": {
+      "subject": "Te invitan a ser ayudante de buenas acciones en Spirit of Santa",
+      "heading": "Sé ayudante de buenas acciones",
+      "body": "¡Hola, {helperName}! Una madre o un padre te invitó a ser ayudante de buenas acciones para sus hijos en Spirit of Santa, un sitio donde los niños ganan regalos de Navidad haciendo buenas acciones.\n\nQué hace un ayudante:\n• Publicas buenas acciones que los niños podrían hacer, para ti o para alguien que conoces (por ejemplo, rastrillar hojas o leerle a un vecino), con un día y un lugar.\n• Un padre o una madre aprueba cada acción antes de que los niños la vean. Los padres deciden adónde y cuándo van los niños, y solo ellos ven el lugar.\n• Puedes sugerir una propina por una acción terminada. Las propinas siempre son opcionales, nunca obligatorias.\n\nMensajes de texto: el único mensaje de texto que te enviaremos es el enlace de \"pagar después\" para una propina, y solo si lo pides en tu página de ayudante. Responde STOP a cualquiera de nuestros mensajes para dejar de recibirlos.\n\nNo necesitas cuenta ni contraseña: al aceptar, recibes un enlace personal de ayudante. Para dejar de ser ayudante cuando quieras, usa \"Dejar de ser ayudante\" en tu página de ayudante o pide a los padres que te desactiven.\n\nAbrir este correo no cambia nada. No pasa nada hasta que pulses el botón en la página.",
+      "button": "Ver la invitación",
+      "expiry": "Este enlace funciona una vez y vence en 7 días."
+    },
+    "helperLink": {
+      "subject": "Tu enlace de ayudante de Spirit of Santa",
+      "heading": "Tu enlace personal de ayudante",
+      "body": "¡Hola, {helperName}! Este es tu enlace personal para publicar buenas acciones para la familia a la que ayudas en Spirit of Santa. Guárdalo en privado: cualquiera que lo tenga puede publicar acciones en tu nombre (los padres siguen aprobando cada una).\n\nSi los padres te crean un enlace nuevo, este deja de funcionar. Para dejar de ser ayudante, usa \"Dejar de ser ayudante\" en esa página.",
+      "button": "Abrir mi página de ayudante"
+    },
+    "deedOfferWaiting": {
+      "subject": "Una oferta de buena acción te espera",
+      "heading": "Una buena acción espera tu respuesta",
+      "body": "Un ayudante o un vecino ofreció una buena acción a tus hijos. No pasa nada hasta que digas que sí, y tus hijos solo ven las que apruebes. Abre el área de padres para responder.",
+      "button": "Abrir el área de padres"
     }
   }
 }

@@ -33,6 +33,14 @@ export const deedToken = (deedId: string) => createHmac("sha256", key()).update(
 /** A kid's shareable donation-link token (version: bumped by "make a new link"). */
 export const donationToken = (kidId: string, version: number) => createHmac("sha256", key()).update(`donate|${kidId}|${version}`).digest("base64url");
 
+/**
+ * A good-deed helper's personal link token (/h/<token>, deed helpers H2). Same recipe as the donation link: HMAC under
+ * DEED_QR_KEY of "helper|<helperId>|<linkVersion>", with only its SHA-256 stored (FamilyHelper.linkTokenHash). Bumping
+ * linkVersion (switch off, switch back on) gives a different token, and the old one no longer matches anything.
+ * The "helper|" label keeps it from ever equalling a donation or deed token for the same id.
+ */
+export const helperToken = (helperId: string, version: number) => createHmac("sha256", key()).update(`helper|${helperId}|${version}`).digest("base64url");
+
 /** What the database stores / looks up by. */
 export const hashDeedToken = (token: string) => createHash("sha256").update(token).digest("hex");
 

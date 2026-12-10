@@ -183,6 +183,25 @@
       "body": "Here is your private link to give Christmas Magic as {storeName}. Gifts made with it are shown as coming from your store, and stores whose gifts this season reach our donor level get the Christmas Magic donor badge (the North Star) on our Our stores page.\n\nThe link works once. For large gifts, a check, ACH or wire transfer avoids card fees: reply to this email and we’ll arrange it.",
       "button": "Give Christmas Magic",
       "expiry": "This link works once and expires in 7 days. You can ask for a new one any time."
+    },
+    "inviteHelper": {
+      "subject": "You're invited to be a good-deed helper on Spirit of Santa",
+      "heading": "Be a good-deed helper",
+      "body": "Hello {helperName}! A parent invited you to be a good-deed helper for their children on Spirit of Santa, a site where children earn Christmas gifts by doing good deeds.\n\nWhat a helper does:\n• You post good deeds the children could do, for you or for someone you know (for example raking leaves or reading to a neighbor), with a day and a place.\n• A parent approves every deed before the children see it. The parent decides where and when the children go, and only the parent sees the place.\n• You can suggest a tip for a finished deed. Tips are always optional, never required.\n\nText messages: the only text message we ever send you is the \"pay later\" link for a tip, and only if you ask for it on your helper page. Reply STOP to any of our texts to stop them.\n\nYou don't need an account or a password: after you accept, you get a personal helper link. To stop being a helper at any time, use \"Stop being a helper\" on your helper page, or ask the parent to switch you off.\n\nOpening this email changes nothing. Nothing happens until you press the button on the page.",
+      "button": "See the invitation",
+      "expiry": "This link works once and expires in 7 days."
+    },
+    "helperLink": {
+      "subject": "Your Spirit of Santa helper link",
+      "heading": "Your personal helper link",
+      "body": "Hello {helperName}! Here is your personal link for posting good deeds for the family you help on Spirit of Santa. Keep it private: anyone with it can post deeds in your name (a parent still approves each one).\n\nIf the parent makes you a new link, this one stops working. To stop being a helper, use \"Stop being a helper\" on that page.",
+      "button": "Open my helper page"
+    },
+    "deedOfferWaiting": {
+      "subject": "A good-deed offer is waiting for you",
+      "heading": "A good deed is waiting for your answer",
+      "body": "A helper or a neighbor offered your children a good deed. Nothing happens until you say yes, and your children only see the ones you approve. Open the parent area to answer.",
+      "button": "Open the parent area"
     }
   }
 }

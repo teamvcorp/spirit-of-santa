@@ -57,6 +57,10 @@ async function Content() {
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold">{t("title")}</h1>
         <div className="flex flex-wrap gap-3">
+          {/* Deed helpers H2: invite / switch off trusted good-deed helpers. */}
+          <Link href="/parent/helpers" className="rounded-lg border border-current px-4 py-2 font-semibold" data-testid="helpers-link">
+            {offerT("helpersLink")}
+          </Link>
           <Link href="/parent/notifications" className="rounded-lg border border-current px-4 py-2 font-semibold">
             {t("emailSettings")}
           </Link>

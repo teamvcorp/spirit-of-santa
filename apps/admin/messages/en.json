@@ -457,6 +457,7 @@
       "parent": "Parents",
       "public": "Home page form",
       "donor": "Donors and tippers",
+      "helper": "Good-deed helpers",
       "waiting": "Waiting for Resend",
       "stuck": "Resend refused (check)"
     }
@@ -514,6 +515,9 @@
     "helper_invite": "Helper invited",
     "helper_accept": "Helper accepted the invite",
     "helper_off": "Helper switched off",
+    "deed_offer_cancel": "Good-deed offer cancelled (helper switched off)",
+    "helper_on": "Helper switched back on",
+    "helper_kids": "Helper's children changed",
     "kid_add": "Child added",
     "kid_update": "Child edited",
     "kid_delete": "Child deleted",

@@ -17,8 +17,11 @@ import mongoose, { type InferSchemaType, type Model } from "mongoose";
 const { Schema, model, models } = mongoose;
 import { objectId } from "./_shared.ts";
 
-/** Where the person said yes: parent sign-up/settings, the public form, or the donate/tip pages. */
-export const NEWS_SOURCES = ["parent", "public", "donor", "tip"] as const;
+/**
+ * Where the person said yes: parent sign-up/settings, the public form, the donate/tip pages, or (deed helpers H2) a
+ * good-deed helper accepting a parent's invite.
+ */
+export const NEWS_SOURCES = ["parent", "public", "donor", "tip", "helper"] as const;
 export type NewsSource = (typeof NEWS_SOURCES)[number];
 export const NEWS_STATUSES = ["subscribed", "unsubscribed"] as const;
 

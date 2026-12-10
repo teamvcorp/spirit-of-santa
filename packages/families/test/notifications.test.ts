@@ -8,8 +8,9 @@ const { prefsOf, readUnsubscribeToken, unsubscribeToken } = await import("../src
 const FID = "65f0c0ffee0000000000abcd";
 
 test("missing preferences mean ON; only an explicit false is OFF", () => {
-  assert.deepEqual(prefsOf(undefined), { magic: true, deeds: true, reminders: true });
-  assert.deepEqual(prefsOf({ magic: false, deeds: null }), { magic: false, deeds: true, reminders: true });
+  assert.deepEqual(prefsOf(undefined), { magic: true, deeds: true, reminders: true, requests: true });
+  assert.deepEqual(prefsOf({ magic: false, deeds: null }), { magic: false, deeds: true, reminders: true, requests: true });
+  assert.deepEqual(prefsOf({ requests: false }), { magic: true, deeds: true, reminders: true, requests: false }); // H2: "offer waiting" emails
 });
 
 test("a token round-trips to its family and kind", () => {

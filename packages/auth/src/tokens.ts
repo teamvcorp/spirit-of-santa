@@ -20,6 +20,7 @@ export const TOKEN_TTL_MS: Record<ActionTokenPurpose, number> = {
   news_confirm: 7 * 24 * 60 * 60 * 1000,
   store_signup: 14 * 24 * 60 * 60 * 1000,
   store_gift: 7 * 24 * 60 * 60 * 1000,
+  invite_helper: 7 * 24 * 60 * 60 * 1000,
 };
 
 /** Purposes whose row (and its email address) is deleted as soon as the link expires (owner 2026-11-19). */
@@ -33,12 +34,16 @@ export const hashToken = (raw: string) => createHash("sha256").update(raw, "utf8
 /** Ids may be ObjectIds or strings; stored as ObjectIds (Mongoose casts the string form). */
 type Id = { toString(): string } | null | undefined;
 type TokenTarget = {
-  email: string;
+  /** Required for every purpose except invite_helper (a parent's "Invite by text" link has no address yet). */
+  email?: string;
   userId?: Id;
   storeId?: Id;
   createdByUserId?: Id;
+  /** invite_helper only: which family invites, and the FamilyHelper row the link activates. */
+  familyId?: Id;
+  helperId?: Id;
   /** news_confirm only (see the ActionToken model). */
-  newsSource?: "public" | "donor" | "tip";
+  newsSource?: "public" | "donor" | "tip" | "helper";
   locale?: "en" | "es";
   newsConsentVersion?: string;
 };
@@ -54,17 +59,22 @@ export async function createActionToken(
   /** false = keep older links working; call cancelOtherTokens() once the new email is sent. */
   opts: { cancelOlder?: boolean } = {},
 ): Promise<{ raw: string; id: string }> {
-  const email = target.email.trim().toLowerCase();
+  const email = target.email?.trim().toLowerCase() || undefined;
+  // Fail loudly in code, not in the database: only a helper invite may go without an address, and it must name its helper.
+  if (!email && purpose !== "invite_helper") throw new Error(`createActionToken(${purpose}): email required`);
+  if (purpose === "invite_helper" && (target.helperId == null || target.familyId == null)) throw new Error("createActionToken(invite_helper): familyId + helperId required");
   const now = new Date();
-  if (opts.cancelOlder !== false) await cancelOtherTokens(purpose, { email, storeId: target.storeId });
+  if (opts.cancelOlder !== false) await cancelOtherTokens(purpose, { email, storeId: target.storeId, helperId: target.helperId });
   const raw = randomBytes(32).toString("base64url");
   const doc = await ActionToken.create({
     purpose,
     tokenHash: hashToken(raw),
-    email,
+    ...(email ? { email } : {}),
     userId: idString(target.userId),
     storeId: idString(target.storeId),
     createdByUserId: idString(target.createdByUserId),
+    familyId: idString(target.familyId),
+    helperId: idString(target.helperId),
     ...(target.newsSource ? { newsSource: target.newsSource } : {}),
     ...(target.locale ? { locale: target.locale } : {}),
     ...(target.newsConsentVersion ? { newsConsentVersion: target.newsConsentVersion } : {}),
@@ -102,13 +112,22 @@ export async function peekActionToken(raw: unknown, purpose: ActionTokenPurpose)
  * Cancel unused tokens of `purpose` for this email, except `keepId`. Invites are scoped to
  * the same store: one store's invite must never cancel another store's pending invite to the
  * same person (review finding 2026-11-05).
+ * Helper invites (H2) are scoped to the HELPER row instead (they may have no email, and one person may help two
+ * families): only that helper's older links die.
  */
 export async function cancelOtherTokens(
   purpose: ActionTokenPurpose,
-  target: { email: string; storeId?: Id },
+  target: { email?: string; storeId?: Id; helperId?: Id },
   keepId?: string,
 ): Promise<void> {
-  const email = target.email.trim().toLowerCase();
+  const keep = keepId ? { _id: trusted({ $ne: keepId }) } : {};
+  if (purpose === "invite_helper") {
+    if (target.helperId == null) return;
+    await ActionToken.updateMany({ helperId: idString(target.helperId), purpose, usedAt: null, ...keep }, { $set: { usedAt: new Date() } });
+    return;
+  }
+  const email = target.email?.trim().toLowerCase();
+  if (!email) return;
   const scoped = (purpose === "invite_rep" || purpose === "invite_owner") && target.storeId != null;
   await ActionToken.updateMany(
     {
@@ -116,7 +135,7 @@ export async function cancelOtherTokens(
       purpose,
       usedAt: null,
       ...(scoped ? { storeId: idString(target.storeId) } : {}),
-      ...(keepId ? { _id: trusted({ $ne: keepId }) } : {}),
+      ...keep,
     },
     { $set: { usedAt: new Date() } },
   );

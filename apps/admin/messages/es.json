@@ -457,6 +457,7 @@
       "parent": "Padres",
       "public": "Formulario de la página principal",
       "donor": "Donantes y propinas",
+      "helper": "Ayudantes de buenas acciones",
       "waiting": "Esperando a Resend",
       "stuck": "Rechazados por Resend (revisar)"
     }
@@ -514,6 +515,9 @@
     "helper_invite": "Ayudante invitado",
     "helper_accept": "El ayudante aceptó la invitación",
     "helper_off": "Ayudante desactivado",
+    "deed_offer_cancel": "Oferta de buena acción cancelada (ayudante desactivado)",
+    "helper_on": "Ayudante activado de nuevo",
+    "helper_kids": "Niños del ayudante cambiados",
     "kid_add": "Niño agregado",
     "kid_update": "Niño editado",
     "kid_delete": "Niño eliminado",

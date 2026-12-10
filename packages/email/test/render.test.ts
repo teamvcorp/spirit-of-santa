@@ -70,3 +70,16 @@ test("Snap a Gift S5: digest line for presents the elves couldn't get, and the t
     }
   }
 });
+
+test("deed helpers H2: the invite escapes the parent-typed helper name and explains texts + STOP in both languages", () => {
+  const link = "https://www.spiritofsanta.com/helper/accept?token=abc";
+  const en = renderEmail("inviteHelper", { link, helperName: "<b>Rose</b>" }, "en");
+  assert.ok(!en.html.includes("<b>Rose</b>") && en.html.includes("&lt;b&gt;Rose&lt;/b&gt;"), "name escaped in HTML");
+  assert.ok(en.text.includes("STOP") && en.text.includes("pay later") && en.text.includes("never required"));
+  const es = renderEmail("inviteHelper", { link, helperName: "Rosa" }, "es");
+  assert.ok(es.text.includes("STOP") && es.text.includes("nunca obligatorias"));
+  // The parent's "offer waiting" note is a notification (opt-out links), with no "ignore this email" advice.
+  const links = { optOut: "https://www.spiritofsanta.com/unsubscribe?t=a.b.c", oneClick: "https://www.spiritofsanta.com/api/unsubscribe?t=a.b.c", manage: "https://www.spiritofsanta.com/parent/notifications" };
+  const wait = renderEmail("deedOfferWaiting", { link: "https://www.spiritofsanta.com/parent" }, "en", links);
+  assert.ok(wait.text.includes("Stop emails like this") && !wait.text.includes("you can ignore this email"));
+});

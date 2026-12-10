@@ -102,10 +102,19 @@ export type EmailTemplates = {
    */
   partnerFeeInvoice: { link: string; storeName: string; invoiceNo: string; amount: string; date: string; orgName: string; orgAddress: string };
   partnerFeePaid: { link: string; storeName: string; invoiceNo: string; amount: string; paidDate: string; method: string; reference: string };
+  /**
+   * Deed helpers H2: invite to be a good-deed helper. helperName = the ONLY free text, typed by the PARENT (escaped like
+   * every value). Never the family name or a child's name: the invite may go to an address nobody has proven yet.
+   */
+  inviteHelper: { link: string; helperName: string };
+  /** H2: the helper's personal /h/ link (after accepting, or a new link after being switched back on). */
+  helperLink: { link: string; helperName: string };
+  /** H2, to the PARENT (notify kind "requests", with opt-out links): an offer waits for a Yes/No. No user-typed text. */
+  deedOfferWaiting: { link: string };
 };
 
 /** Security alerts and "you already have an account": "ignore this email" would be wrong advice. */
-const NO_IGNORE_LINE: ReadonlySet<EmailTemplateName> = new Set(["accountExists", "mfaEnabled", "passwordChanged", "accountDeleted", "accountDeletionStarted", "giftOnItsWayClosing", "donationReceipt", "storeOrders", "giftOnItsWay", "surpriseOnItsWay", "photoGiftAdded", "photoGiftCheck", "familyDigest", "cutoffReminder", "payUpReminder", "partnerFeeInvoice", "partnerFeePaid"]);
+const NO_IGNORE_LINE: ReadonlySet<EmailTemplateName> = new Set(["accountExists", "mfaEnabled", "passwordChanged", "accountDeleted", "accountDeletionStarted", "giftOnItsWayClosing", "donationReceipt", "storeOrders", "giftOnItsWay", "surpriseOnItsWay", "photoGiftAdded", "photoGiftCheck", "familyDigest", "cutoffReminder", "payUpReminder", "partnerFeeInvoice", "partnerFeePaid", "deedOfferWaiting"]);
 
 /**
  * Winter Night look for emails (Phase 8.5.4). Same values as the site palette in

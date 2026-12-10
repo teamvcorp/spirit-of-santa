@@ -42,6 +42,8 @@ const familySchema = new Schema(
       magic: Boolean,
       deeds: Boolean,
       reminders: Boolean,
+      /** Deed helpers H2: "a good-deed offer/request is waiting for your Yes/No" (missing = ON). */
+      requests: Boolean,
       lastDigestAt: Date,
       cutoffSentYear: Number,
       payUpSentYear: Number,

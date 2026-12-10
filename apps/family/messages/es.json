@@ -754,6 +754,10 @@
       "reminders": {
         "label": "Recordatorios de la temporada",
         "help": "Un recordatorio antes de que las listas se congelen (1 de diciembre) y antes de la fecha límite para completar regalos."
+      },
+      "requests": {
+        "label": "Ofertas de buenas acciones",
+        "help": "Cuando un ayudante o un vecino ofrece a tus hijos una buena acción que espera tu sí o no (como máximo un correo por hora)."
       }
     },
     "save": "Guardar",
@@ -1072,6 +1076,148 @@
       "errors": {
         "locked": "El área de padres se bloqueó sola (15 minutos). Escribe tu PIN otra vez.",
         "notFound": "Esta oferta ya fue respondida o venció."
+      },
+      "helpersLink": "Ayudantes"
+    }
+  },
+  "Helpers": {
+    "parent": {
+      "title": "Ayudantes de buenas acciones",
+      "intro": "Invita a personas de confianza (abuelos, vecinos, entrenadores) a publicar buenas acciones que tus hijos pueden hacer. Tú apruebas cada acción antes de que tus hijos la vean, y solo tú ves el lugar. Los ayudantes solo ven el nombre visible de tus hijos.",
+      "back": "Volver al área de padres",
+      "inviteTitle": "Invitar a un ayudante",
+      "name": "Nombre del ayudante",
+      "nameHint": "Lo que verán tus hijos, por ejemplo \"Abuela Rosa\".",
+      "email": "Su correo (opcional)",
+      "emailHint": "Déjalo vacío para invitar por mensaje de texto: recibes un enlace para enviarlo desde tu propio teléfono.",
+      "kids": "¿Para qué niños puede publicar acciones?",
+      "noKids": "Primero registra a un niño: los ayudantes solo pueden publicar acciones para niños registrados.",
+      "invite": "Invitar",
+      "invitedEmail": "Invitación enviada a {email}. El enlace funciona 7 días.",
+      "emailFailed": "No pudimos enviar el correo. Usa \"Invitar por mensaje\" abajo, o prueba \"Nuevo enlace de invitación\" más tarde.",
+      "invitedText": "Invitación lista. Envíala desde tu teléfono:",
+      "shareTitle": "Envía este enlace",
+      "smsBody": "¡Hola! Me encantaría que fueras ayudante de buenas acciones de mis hijos en Spirit of Santa. Toca para ver qué significa y aceptar: {link}",
+      "smsButton": "Invitar por mensaje",
+      "shareButton": "Compartir…",
+      "copyButton": "Copiar enlace",
+      "copied": "Copiado.",
+      "shareNote": "Este enlace es privado: envíalo solo a {name}. Funciona una vez, durante 7 días.",
+      "newLinkTitle": "Su nuevo enlace de ayudante",
+      "newLinkNote": "El enlace anterior ya no funciona. También le enviamos el nuevo por correo.",
+      "newLinkSmsBody": "Este es tu nuevo enlace de ayudante de Spirit of Santa: {link}",
+      "listTitle": "Tus ayudantes",
+      "none": "Todavía no tienes ayudantes.",
+      "limit": "Puedes tener hasta {max} ayudantes a la vez. Desactiva uno para invitar a alguien nuevo.",
+      "status": {
+        "invited": "Invitado (aún no acepta)",
+        "active": "Activo",
+        "off": "Desactivado"
+      },
+      "viaText": "Invitado por mensaje",
+      "kidsLine": "Puede publicar para: {names}",
+      "kidsNone": "Ningún niño elegido",
+      "switchOff": "Desactivar",
+      "switchOffNote": "Su enlace deja de funcionar enseguida y se cancelan sus acciones que siguen abiertas.",
+      "switchOn": "Activar de nuevo",
+      "newInvite": "Nuevo enlace de invitación",
+      "changeKids": "Cambiar niños",
+      "saveKids": "Guardar niños",
+      "saved": "Guardado.",
+      "errors": {
+        "locked": "El área de padres se bloqueó (15 minutos). Escribe tu PIN otra vez.",
+        "invalid": "Revisa el nombre y el correo, y elige al menos un niño.",
+        "notFound": "No encontramos a este ayudante o niño. Actualiza la página.",
+        "limit": "Puedes tener hasta {max} ayudantes a la vez. Desactiva uno para invitar a alguien nuevo.",
+        "alreadyHelper": "Esta persona ya es uno de tus ayudantes."
+      }
+    },
+    "accept": {
+      "title": "Sé ayudante de buenas acciones",
+      "hello": "¡Hola, {name}!",
+      "intro": "Una familia de Spirit of Santa te invitó a ser ayudante de buenas acciones para sus hijos.",
+      "what": "Qué hace un ayudante",
+      "point1": "Publicas buenas acciones que los niños podrían hacer, con un día y un lugar.",
+      "point2": "Los padres aprueban cada acción antes de que los niños la vean. Solo los padres ven el lugar.",
+      "point3": "Puedes sugerir una propina por una acción terminada. Las propinas siempre son opcionales, nunca obligatorias.",
+      "point4": "El único mensaje de texto que te enviaremos es el enlace de \"pagar después\" para una propina, y solo si lo pides. Responde STOP para dejar de recibirlos.",
+      "point5": "Sin cuenta ni contraseña: recibes un enlace personal. Puedes dejar de ser ayudante cuando quieras en tu página de ayudante.",
+      "yourEmail": "Tu correo: {email}",
+      "email": "Tu correo",
+      "emailHint": "Para enviarte tu enlace personal de ayudante.",
+      "news": "También te enviaremos noticias de Spirit of Santa. Cancela la suscripción cuando quieras con un clic.",
+      "newsNote": "Puedes desmarcar esta casilla: ayudar funciona igual.",
+      "accept": "Aceptar y ser ayudante",
+      "invalid": "Este enlace de invitación ya no es válido (usado, vencido o retirado). Pide uno nuevo a los padres.",
+      "done": "¡Ya eres ayudante! Gracias.",
+      "linkIntro": "Este es tu enlace personal de ayudante. Guárdalo en favoritos; también te lo enviamos por correo. Mantenlo en privado.",
+      "open": "Abrir mi página de ayudante",
+      "newsConfirm": "Para recibir nuestras noticias, haz clic en el enlace del correo de confirmación que te acabamos de enviar.",
+      "errors": {
+        "rateLimited": "Demasiados intentos. Espera unos minutos y vuelve a intentarlo.",
+        "email": "Escribe un correo válido.",
+        "emailTaken": "Este correo ya pertenece a uno de los ayudantes de esta familia.",
+        "invalidLink": "Este enlace de invitación ya no es válido (usado, vencido o retirado). Pide uno nuevo a los padres."
+      }
+    },
+    "page": {
+      "title": "Página de ayudante",
+      "hello": "¡Hola, {name}!",
+      "family": "Familia: {family}",
+      "intro": "Publica buenas acciones que estos niños podrían hacer. Los padres aprueban cada una antes de que los niños la vean.",
+      "kidsTitle": "Niños para los que puedes publicar",
+      "noKids": "Ahora mismo no hay niños para los que publicar.",
+      "invalid": "Este enlace de ayudante ya no funciona. Puede que los padres hayan creado uno nuevo o desactivado a los ayudantes.",
+      "postTitle": "Publicar una buena acción",
+      "whichKids": "¿Para qué niños?",
+      "whichDeed": "¿Qué buena acción?",
+      "other": "Otra cosa",
+      "otherLabel": "Describe la buena acción",
+      "day": "Día",
+      "part": "Momento del día",
+      "parts": {
+        "morning": "Mañana",
+        "afternoon": "Tarde",
+        "evening": "Noche",
+        "any": "Cualquier momento"
+      },
+      "where": "Dónde",
+      "whereHint": "Un lugar corto, por ejemplo \"el jardín de mi casa en la calle Elm\". Solo los padres lo ven.",
+      "tip": "Propina sugerida (opcional)",
+      "noTip": "Sin propina",
+      "tipNote": "Las propinas nunca son obligatorias.",
+      "post": "Publicar la buena acción",
+      "posted": "¡Publicada! Los padres la revisarán.",
+      "closed": "Ahora no se pueden publicar buenas acciones (la temporada está cerrada).",
+      "yoursTitle": "Tus buenas acciones",
+      "yoursNone": "Todavía no has publicado ninguna.",
+      "aDeed": "Una buena acción",
+      "row": "{deed} · {names} · {date}, {part}",
+      "tipLine": "Propina sugerida: {amount}",
+      "statuses": {
+        "unconfirmed": "En espera",
+        "pending_parent": "Esperando a los padres",
+        "approved": "Aprobada",
+        "declined": "Esta vez no",
+        "done": "Hecha",
+        "expired": "Vencida",
+        "cancelled": "Cancelada"
+      },
+      "stopTitle": "Dejar de ser ayudante",
+      "stopNote": "Tu enlace deja de funcionar y se cancelan tus acciones abiertas. Los padres pueden invitarte de nuevo más adelante.",
+      "stop": "Dejar de ser ayudante",
+      "stopped": "Ya no eres ayudante de esta familia. ¡Gracias por tu ayuda!",
+      "errors": {
+        "rateLimited": "Demasiados intentos. Espera unos minutos y vuelve a intentarlo.",
+        "invalid": "Revisa el formulario: elige un niño y una acción, un día y un lugar corto.",
+        "notFound": "Uno de estos niños ya no puede recibir acciones tuyas. Actualiza la página.",
+        "linkDead": "Este enlace de ayudante ya no funciona.",
+        "seasonClosed": "Ahora no se pueden publicar buenas acciones (la temporada está cerrada).",
+        "deedUnavailable": "Esa buena acción ya no se ofrece. Elige otra.",
+        "dailyLimit": "Ya publicaste el máximo de buenas acciones por hoy. Vuelve a intentarlo mañana.",
+        "past": "Elige hoy o un día posterior.",
+        "tooFar": "Elige un día dentro de los próximos {days} días.",
+        "afterClose": "Elige un día antes de que termine la temporada."
       }
     }
   }

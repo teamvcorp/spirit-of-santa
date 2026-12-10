@@ -60,7 +60,7 @@ export async function dashboardStats() {
     pendingTexts,
     views: views[0]?.n ?? 0,
     onLists,
-    news: { parent: news.parent ?? 0, public: news.public ?? 0, donor: (news.donor ?? 0) + (news.tip ?? 0), waiting: newsUnsynced - newsStuck, stuck: newsStuck },
+    news: { parent: news.parent ?? 0, public: news.public ?? 0, donor: (news.donor ?? 0) + (news.tip ?? 0), helper: news.helper ?? 0, waiting: newsUnsynced - newsStuck, stuck: newsStuck },
     activity: activity.map((a) => ({ action: a.action, at: a.createdAt, by: emailOf.get(String(a.actorUserId)) ?? "—" })),
   };
 }

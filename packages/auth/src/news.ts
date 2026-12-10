@@ -4,6 +4,8 @@
  *   requestNews(email, "public", ctx)     public form: rate-limited, sends a "confirm" email (double opt-in)
  *   sendNewsConfirm(email, "donor", ...)  after a paid donation/tip whose payer ticked the box (no request IP)
  *   confirmNews(rawToken)                 the confirm link's button: records consent, adds them in Resend
+ *   subscribeProvenEmail(email, ...)      an address ALREADY proven by a click on a link we emailed to it (deed
+ *                                         helper accepting an emailed invite, H2): records consent, no 2nd email
  *   applySignupNewsOptIn(userId)          parent ticked "news" at sign-up: applied once the email is confirmed
  *   setParentNews(userId, on) / parentNewsOn(userId)   the parent's email settings switch (PIN page)
  *   markNewsForDeletion + forgetNews      account deletion: our row AND the Resend contact go
@@ -39,10 +41,17 @@ export type NewsRequestResult = { ok: true } | { ok: false; error: "rateLimited"
  * link changes only Resend, so our row may be stale, and skipping would lock that person out forever. Doing the
  * same work either way also means the response time says nothing about the address.
  */
-export async function sendNewsConfirm(email: string, source: ConfirmSource, locale: Locale, appOrigin: string): Promise<void> {
+export async function sendNewsConfirm(
+  email: string,
+  source: ConfirmSource,
+  locale: Locale,
+  appOrigin: string,
+  /** The wording they ticked (H2: the helper accept page has its own, HELPER_NEWS_CONSENT_VERSION). */
+  consentVersion: string = NEWS_CONSENT_VERSION,
+): Promise<void> {
   await connectDb();
   if (!(await hitRateLimit(`news:email:${emailKey(email)}`, 3, 24 * HOUR))) return;
-  const { raw } = await createActionToken("news_confirm", { email, newsSource: source, locale, newsConsentVersion: NEWS_CONSENT_VERSION });
+  const { raw } = await createActionToken("news_confirm", { email, newsSource: source, locale, newsConsentVersion: consentVersion });
   const url = new URL(localizePath("/news/confirm", locale), appOrigin);
   url.searchParams.set("token", raw);
   try {
@@ -78,24 +87,13 @@ export async function confirmNews(raw: unknown): Promise<boolean> {
   if (!token?.newsSource) return false;
   const now = new Date();
   const locale = isLocale(token.locale) ? token.locale : DEFAULT_LOCALE;
+  if (!token.email) return false; // news links always have an address (only helper invites may not)
   try {
     await NewsSubscription.updateOne(
       { email: token.email },
-      {
-        $set: {
-          status: "subscribed",
-          locale,
-          // The wording shown when they TICKED the box (stored on the link), not whatever is current at the click.
-          consentVersion: token.newsConsentVersion ?? NEWS_CONSENT_VERSION,
-          consentAt: token.createdAt ?? now, // when they asked (the link was made at that moment)
-          confirmedAt: now,
-          syncedAt: null,
-          syncAttempts: 0,
-        },
-        $unset: { unsubscribedAt: "", forgetAt: "", syncAttemptAt: "" },
-        $inc: { rev: 1 },
-        $setOnInsert: { source: token.newsSource }, // where they FIRST said yes stays the source
-      },
+      // The wording shown when they TICKED the box (stored on the link), not whatever is current at the click;
+      // consentAt = when they asked (the link was made at that moment).
+      confirmedUpdate({ source: token.newsSource, locale, consentVersion: token.newsConsentVersion ?? NEWS_CONSENT_VERSION, consentAt: token.createdAt ?? now, now }),
       { upsert: true, runValidators: true },
     );
   } catch (err) {
@@ -105,6 +103,35 @@ export async function confirmNews(raw: unknown): Promise<boolean> {
   }
   await syncOne(token.email);
   return true;
+}
+
+/** THE update that records a confirmed "yes" (shared by the confirm link and subscribeProvenEmail: one rule). */
+function confirmedUpdate(c: { source: NewsSource; locale: Locale; consentVersion: string; consentAt: Date; now: Date }) {
+  return {
+    $set: { status: "subscribed", locale: c.locale, consentVersion: c.consentVersion, consentAt: c.consentAt, confirmedAt: c.now, syncedAt: null, syncAttempts: 0 },
+    $unset: { unsubscribedAt: "", forgetAt: "", syncAttemptAt: "" },
+    $inc: { rev: 1 },
+    $setOnInsert: { source: c.source }, // where they FIRST said yes stays the source
+  };
+}
+
+/**
+ * Deed helpers H2: a helper accepted an invite WE EMAILED to this address and left "Send me news" ticked. Clicking
+ * that emailed link already proved they own the address, so it counts as the double opt-in (owner 2026-12-09: no
+ * second confirm email). Callers MUST only pass an address proven that way; a typed-in address goes through
+ * sendNewsConfirm instead. An address whose earlier account is being deleted (forgetAt) is left alone: the unique
+ * email index makes the filtered upsert collide (E11000), and we skip rather than put a deleted family back.
+ */
+export async function subscribeProvenEmail(email: string, c: { source: ConfirmSource; locale: Locale; consentVersion: string; consentAt: Date }): Promise<void> {
+  await connectDb();
+  const addr = email.trim().toLowerCase();
+  try {
+    await NewsSubscription.updateOne({ email: addr, forgetAt: null }, confirmedUpdate({ ...c, now: new Date() }), { upsert: true, runValidators: true });
+  } catch (err) {
+    if ((err as { code?: number }).code === 11000) return;
+    throw err;
+  }
+  await syncOne(addr);
 }
 
 

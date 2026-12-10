@@ -1673,8 +1673,45 @@ approves every one before a child sees it; the place (`where`) and a requester's
     kid-board projection), db models (+2). E2E `scripts/e2e/deed-offers.ts` (service level, *_dev only, opens the
     season only if needed and restores it): 44/44. turbo lint/check-types/test 47/47.
   - Left for later slices: erase/export of offers + helpers (H5; erasing a kid today leaves its offers until they expire
-    and purge), `Kid.publicAsks` check in createPublicRequest (H4), honeypot + per-visitor limit (H3 form); H2 switch-off should cancel that helper's open offers (today the parent
-    queue still lists them and the parent decides).
+    and purge), `Kid.publicAsks` check in createPublicRequest (H4), honeypot + per-visitor limit (H3 form). (H2 switch-off
+    now cancels that helper's open offers: done in H2.)
+- **H2 helpers (DONE, branch deed-helpers):**
+  - Service `@repo/deeds/helpers` (ONE place for helper rules): parent side `listHelpers`, `inviteHelper(parent, raw,
+    {origin, locale})` (Zod `helperInviteInputSchema` in @repo/lib/deed-offers; email OPTIONAL = invite by text; same
+    email reuses its row, active = "alreadyHelper"; cap MAX_HELPERS_PER_FAMILY counts invited+active under lock
+    `family-helpers:<fid>`; audit helper.invite), `reissueInvite` ("New invite link"), `switchHelperOff`, `switchHelperOn`
+    (accepted before → active with a NEW linkVersion + link, emailed; never accepted → invited + new invite),
+    `setHelperKids` (audit helper.kids). Switch off = `switchOffInSession` (ALSO the helper's own `helperStepDown`):
+    takes `helper-offers:<id>` (the lock createHelperOffer uses), CAS `helperOffFilter` invited|active → off,
+    linkVersion+1, link hash unset, invite tokens used, every pending_parent/approved offer → cancelled with its own
+    audit `deed_offer.cancel`, then `helper.off` {by, cancelled}. Public side `peekHelperInvite` (GET, never consumes),
+    `acceptHelperInvite` (token consumed INSIDE the tx like acceptRepInvite; invited → active CAS; 11000 = "emailTaken"
+    and the link still works), `resolveHelperLink` (hash lookup + constant-time recompute from the CURRENT linkVersion),
+    `getHelperPage` (display names only, own offers only, no `where`), `postHelperOffer` (re-resolves the link, H1
+    createHelperOffer, then `notifyOfferWaiting`).
+  - Personal link token: `helperToken(id, version)` in qr.ts = HMAC(DEED_QR_KEY, "helper|id|version"); stored hash
+    `FamilyHelper.linkTokenHash` (select:false, partial unique). FamilyHelper.email now OPTIONAL (+ `invitedBy`
+    email|text); the {familyId,email} unique index is PARTIAL (rows with an email) - run db:sync-indexes after deploy.
+  - ActionToken purpose `invite_helper` (7 days) with new `familyId` + `helperId`; `email` required for every OTHER
+    purpose (typed as string everywhere else via ActionTokenDoc). `createActionToken`/`cancelOtherTokens` scope helper
+    invites by helperId.
+  - News: `subscribeProvenEmail` (@repo/auth/news) for an address proven by OUR emailed link (shares `confirmedUpdate`
+    with confirmNews; skips a forgetAt row); typed address → `sendNewsConfirm(..., "helper", ..., consentVersion)`.
+    New NewsSource "helper" (admin dashboard counts it), `HELPER_NEWS_CONSENT_VERSION` "2026-12-09-helper" (@repo/lib/news).
+  - Parent email `notifyOfferWaiting(familyId, offerId)` in `@repo/deeds/offer-notify` (H3 reuses it): notify kind
+    `requests` (NOTIFY_KINDS, default on, unsubscribe scope), at most 1 per family per hour, no offer text in it.
+  - Emails (packages/email): `inviteHelper` {link, helperName} (what a helper does, approval, tips optional, only text =
+    pay-later on request, STOP, how to stop; no family/child names), `helperLink`, `deedOfferWaiting` (opt-out links).
+  - Pages (family): `/parent/helpers` (PIN, safeNext; actions.ts inviteHelperAction/helperAction, helper-forms.tsx
+    InviteForm/HelperRow/`SharePanel` = sms:?&body= link + Web Share + copy; we never text invites), link from /parent;
+    `/helper/accept?token=` (peek on GET, POST accepts; news box PRE-TICKED with the owner's disclosure, untickable);
+    `/h/[token]` (noindex, no-referrer, publicLimit, honeypot; post form, own offers + status, "Stop being a helper";
+    TODO(H4) hook for thanks/tip + pay-later on done offers). /parent/notifications shows "Good-deed offers".
+  - Audit: deed_offer.cancel, helper.on, helper.kids (admin labels EN+ES).
+  - Tests: deeds helpers.test (7: token versioning/label/key, off filter, cancellable statuses, junk link, invite Zod),
+    email render (+1), db models (+1), families notifications (requests default on). E2E
+    `scripts/e2e/browser-deed-helpers.ts` 32/32 (dev server log for emails; syncs the 2 changed indexes on *_dev).
+    H1 `scripts/e2e/deed-offers.ts` 44/44. Page audit list gained /parent/helpers + /helper/accept (not run in H2).
 
 ## Open items / TODO
 

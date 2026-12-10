@@ -31,7 +31,7 @@ export { NOTIFY_KINDS, type NotifyKind, type NotifyPrefs };
  */
 export const UNSUB_SCOPES = [...NOTIFY_KINDS, "digest"] as const;
 export type UnsubScope = (typeof UNSUB_SCOPES)[number];
-const SCOPE_KINDS: Record<UnsubScope, NotifyKind[]> = { magic: ["magic"], deeds: ["deeds"], reminders: ["reminders"], digest: ["magic", "deeds"] };
+const SCOPE_KINDS: Record<UnsubScope, NotifyKind[]> = { magic: ["magic"], deeds: ["deeds"], reminders: ["reminders"], requests: ["requests"], digest: ["magic", "deeds"] };
 
 const isScope = (v: unknown): v is UnsubScope => typeof v === "string" && (UNSUB_SCOPES as readonly string[]).includes(v);
 /** Missing = never chosen = ON (the default). */

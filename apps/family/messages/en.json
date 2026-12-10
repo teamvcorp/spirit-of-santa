@@ -754,6 +754,10 @@
       "reminders": {
         "label": "Season reminders",
         "help": "A reminder before wish lists freeze (December 1) and before the deadline to finish gifts."
+      },
+      "requests": {
+        "label": "Good-deed offers",
+        "help": "When a helper or a neighbor offers your children a good deed that waits for your yes or no (at most one email an hour)."
       }
     },
     "save": "Save",
@@ -1072,6 +1076,148 @@
       "errors": {
         "locked": "The parent area locked itself (15 minutes). Enter your PIN again.",
         "notFound": "This offer was already answered or has expired."
+      },
+      "helpersLink": "Helpers"
+    }
+  },
+  "Helpers": {
+    "parent": {
+      "title": "Good-deed helpers",
+      "intro": "Invite people you trust (grandparents, neighbors, coaches) to post good deeds your children can do. You approve every deed before your children see it, and only you see the place. Helpers see your children's display names only.",
+      "back": "Back to the parent area",
+      "inviteTitle": "Invite a helper",
+      "name": "Helper's name",
+      "nameHint": "What your children will see, for example \"Grandma Rose\".",
+      "email": "Their email (optional)",
+      "emailHint": "Leave it empty to invite by text: you get a link to send from your own phone.",
+      "kids": "Which children may they post deeds for?",
+      "noKids": "Register a child first: helpers can only post deeds for registered children.",
+      "invite": "Invite",
+      "invitedEmail": "Invitation sent to {email}. The link works for 7 days.",
+      "emailFailed": "We couldn't send the email. Use \"Invite by text\" below, or try \"New invite link\" later.",
+      "invitedText": "Invite ready. Send it from your phone:",
+      "shareTitle": "Send this link",
+      "smsBody": "Hi! I'd love you to be a good-deed helper for my kids on Spirit of Santa. Tap to see what it means and accept: {link}",
+      "smsButton": "Invite by text",
+      "shareButton": "Share…",
+      "copyButton": "Copy link",
+      "copied": "Copied.",
+      "shareNote": "This link is private: send it only to {name}. It works once, for 7 days.",
+      "newLinkTitle": "Their new helper link",
+      "newLinkNote": "The old link no longer works. We emailed the new one to them too.",
+      "newLinkSmsBody": "Here is your new Spirit of Santa helper link: {link}",
+      "listTitle": "Your helpers",
+      "none": "No helpers yet.",
+      "limit": "You can have up to {max} helpers at once. Switch one off to invite someone new.",
+      "status": {
+        "invited": "Invited (not accepted yet)",
+        "active": "Active",
+        "off": "Switched off"
+      },
+      "viaText": "Invited by text",
+      "kidsLine": "Can post for: {names}",
+      "kidsNone": "No children chosen",
+      "switchOff": "Switch off",
+      "switchOffNote": "Their link stops working at once, and their deeds that are still open are cancelled.",
+      "switchOn": "Switch back on",
+      "newInvite": "New invite link",
+      "changeKids": "Change children",
+      "saveKids": "Save children",
+      "saved": "Saved.",
+      "errors": {
+        "locked": "The parent area locked itself (15 minutes). Enter your PIN again.",
+        "invalid": "Please check the name, the email and pick at least one child.",
+        "notFound": "This helper or child wasn't found. Refresh the page.",
+        "limit": "You can have up to {max} helpers at once. Switch one off to invite someone new.",
+        "alreadyHelper": "This person is already one of your helpers."
+      }
+    },
+    "accept": {
+      "title": "Be a good-deed helper",
+      "hello": "Hello {name}!",
+      "intro": "A Spirit of Santa family invited you to be a good-deed helper for their children.",
+      "what": "What a helper does",
+      "point1": "You post good deeds the children could do, with a day and a place.",
+      "point2": "A parent approves every deed before the children see it. Only the parent sees the place.",
+      "point3": "You can suggest a tip for a finished deed. Tips are always optional, never required.",
+      "point4": "The only text message we ever send you is the \"pay later\" link for a tip, and only if you ask for it. Reply STOP to stop.",
+      "point5": "No account or password: you get a personal link. You can stop being a helper any time on your helper page.",
+      "yourEmail": "Your email: {email}",
+      "email": "Your email",
+      "emailHint": "So we can send you your personal helper link.",
+      "news": "We'll also send you Spirit of Santa news. Unsubscribe any time with one click.",
+      "newsNote": "You can untick this: helping works the same either way.",
+      "accept": "Accept and become a helper",
+      "invalid": "This invitation link isn't valid any more (used, expired, or withdrawn). Ask the parent for a new one.",
+      "done": "You're a helper now. Thank you!",
+      "linkIntro": "This is your personal helper link. Bookmark it; we also emailed it to you. Keep it private.",
+      "open": "Open my helper page",
+      "newsConfirm": "To get our news, click the link in the confirmation email we just sent you.",
+      "errors": {
+        "rateLimited": "Too many tries. Please wait a few minutes and try again.",
+        "email": "Please enter a valid email address.",
+        "emailTaken": "This email already belongs to one of this family's helpers.",
+        "invalidLink": "This invitation link isn't valid any more (used, expired, or withdrawn). Ask the parent for a new one."
+      }
+    },
+    "page": {
+      "title": "Helper page",
+      "hello": "Hello {name}!",
+      "family": "Family: {family}",
+      "intro": "Post good deeds these children could do. A parent approves each one before the children see it.",
+      "kidsTitle": "Children you can post for",
+      "noKids": "There are no children to post for right now.",
+      "invalid": "This helper link doesn't work any more. The parent may have made a new one or switched helpers off.",
+      "postTitle": "Post a good deed",
+      "whichKids": "For which children?",
+      "whichDeed": "Which good deed?",
+      "other": "Something else",
+      "otherLabel": "Describe the good deed",
+      "day": "Day",
+      "part": "Time of day",
+      "parts": {
+        "morning": "Morning",
+        "afternoon": "Afternoon",
+        "evening": "Evening",
+        "any": "Any time"
+      },
+      "where": "Where",
+      "whereHint": "A short place, for example \"my front yard on Elm St\". Only the parent sees this.",
+      "tip": "Suggested tip (optional)",
+      "noTip": "No tip",
+      "tipNote": "Tips are never required.",
+      "post": "Post the good deed",
+      "posted": "Posted! The parent will look at it.",
+      "closed": "Good deeds can't be posted right now (the season is closed).",
+      "yoursTitle": "Your good deeds",
+      "yoursNone": "You haven't posted any yet.",
+      "aDeed": "A good deed",
+      "row": "{deed} · {names} · {date}, {part}",
+      "tipLine": "Suggested tip: {amount}",
+      "statuses": {
+        "unconfirmed": "Waiting",
+        "pending_parent": "Waiting for the parent",
+        "approved": "Approved",
+        "declined": "Not this time",
+        "done": "Done",
+        "expired": "Expired",
+        "cancelled": "Cancelled"
+      },
+      "stopTitle": "Stop being a helper",
+      "stopNote": "Your link stops working and your open deeds are cancelled. The parent can invite you again later.",
+      "stop": "Stop being a helper",
+      "stopped": "You're no longer a helper for this family. Thank you for your help!",
+      "errors": {
+        "rateLimited": "Too many tries. Please wait a few minutes and try again.",
+        "invalid": "Please check the form: pick a child and a deed, a day, and a short place.",
+        "notFound": "One of these children can't get deeds from you any more. Refresh the page.",
+        "linkDead": "This helper link doesn't work any more.",
+        "seasonClosed": "Good deeds can't be posted right now (the season is closed).",
+        "deedUnavailable": "That good deed is no longer offered. Pick another.",
+        "dailyLimit": "You've posted the most good deeds for today. Try again tomorrow.",
+        "past": "Pick today or a later day.",
+        "tooFar": "Pick a day within the next {days} days.",
+        "afterClose": "Pick a day before the season ends."
       }
     }
   }

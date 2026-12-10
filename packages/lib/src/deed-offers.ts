@@ -25,6 +25,7 @@ import {
   DEED_OFFER_TEXT_MAX,
   DEED_OFFER_WHERE_MAX,
   DEED_REQUEST_CONFIRM_HOURS,
+  HELPER_NAME_MAX,
   REQUESTER_NAME_MAX,
   TIP_PRESETS_CENTS,
 } from "./limits.ts";
@@ -210,3 +211,32 @@ export type PublicRequestInput = z.infer<typeof publicRequestInputSchema>;
 /** The parent's answer on /parent. */
 export const offerDecisionSchema = z.enum(["yes", "no"]);
 export type OfferDecision = z.infer<typeof offerDecisionSchema>;
+
+// ── Helpers (H2): the parent's invite form and "change children" (Zod; the engine re-checks the children) ──────────
+
+/** The children a helper may post for: 1..MAX_KIDS_PER_FAMILY ids, duplicates removed. "All" = the form ticks every box. */
+export const helperKidsSchema = z
+  .array(objectId)
+  .min(1)
+  .max(DEED_OFFER_MAX_KIDS)
+  .transform((ids) => [...new Set(ids)]);
+
+/**
+ * The parent's "Invite a helper" form. `email` is OPTIONAL: "Invite by text" makes the invite with no email and the
+ * parent sends the link from their OWN phone (the helper types their email on the accept page). `displayName` is the
+ * only free text that ever goes into the invite email (escaped there, like every value).
+ */
+export const helperInviteInputSchema = z
+  .object({
+    displayName: plainText(HELPER_NAME_MAX),
+    email: z
+      .union([z.literal(""), z.email().max(254)])
+      .optional()
+      .transform((e) => (e ? e.toLowerCase() : undefined)),
+    kidIds: helperKidsSchema,
+  })
+  .strict();
+export type HelperInviteInput = z.infer<typeof helperInviteInputSchema>;
+
+/** The helper's own email on the accept page (text invites only; an emailed invite already proved its address). */
+export const helperEmailSchema = z.email().max(254).transform((e) => e.toLowerCase());

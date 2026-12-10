@@ -12,7 +12,9 @@
     "./moderation": "./src/moderation.ts",
     "./donate": "./src/donate.ts",
     "./pay-later": "./src/pay-later.ts",
-    "./offers": "./src/offers.ts"
+    "./offers": "./src/offers.ts",
+    "./offer-notify": "./src/offer-notify.ts",
+    "./helpers": "./src/helpers.ts"
   },
   "scripts": {
     "lint": "eslint . --max-warnings 0",
@@ -22,7 +24,9 @@
   "dependencies": {
     "@repo/auth": "*",
     "@repo/db": "*",
+    "@repo/email": "*",
     "@repo/families": "*",
+    "@repo/i18n": "*",
     "@repo/lib": "*",
     "@repo/payments": "*",
     "@repo/sms": "*",

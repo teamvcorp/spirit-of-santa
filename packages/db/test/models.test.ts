@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import mongoose from "mongoose";
-import { Deed, DeedOffer, FamilyHelper, Item, Kid, Store, Transaction, User, WishListItem } from "../src/index.ts";
+import { ActionToken, Deed, DeedOffer, FamilyHelper, Item, Kid, Store, Transaction, User, WishListItem } from "../src/index.ts";
 
 const id = () => new mongoose.Types.ObjectId();
 /** Paths that fail validation, e.g. ["priceCents"]. */
@@ -219,4 +219,13 @@ test("FamilyHelper: email lower-cased, statuses enforced, one person per family 
   assert.ok(errorPaths(new FamilyHelper({ familyId: id(), displayName: "X", email: "x@y.co", linkVersion: 0 })).includes("linkVersion"));
   const unique = FamilyHelper.schema.indexes().find(([k]) => JSON.stringify(k) === JSON.stringify({ familyId: 1, email: 1 }));
   assert.equal(unique?.[1]?.unique, true);
+});
+
+test("deed helpers H2: a text invite has no email yet (helper + invite token), and that can't collide on null", () => {
+  assert.deepEqual(errorPaths(new FamilyHelper({ familyId: id(), displayName: "Coach Sam", invitedBy: "text" })), []);
+  const unique = FamilyHelper.schema.indexes().find(([k]) => JSON.stringify(k) === JSON.stringify({ familyId: 1, email: 1 }));
+  assert.deepEqual(unique?.[1]?.partialFilterExpression, { email: { $type: "string" } }, "only rows WITH an email are unique");
+  assert.equal(FamilyHelper.schema.path("linkTokenHash").options.select, false, "the link hash never loads by default");
+  assert.deepEqual(errorPaths(new ActionToken({ purpose: "invite_helper", tokenHash: "a".repeat(64), expiresAt: new Date(), familyId: id(), helperId: id() })), []);
+  assert.ok(errorPaths(new ActionToken({ purpose: "reset_password", tokenHash: "a".repeat(64), expiresAt: new Date() })).includes("email"), "every other link still needs an address");
 });

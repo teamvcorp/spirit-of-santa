@@ -113,9 +113,15 @@ export const AUDIT_ACTIONS = [
   "deed_offer.decide",
   "deed_offer.done",
   "deed_offer.expire",
+  /** H2: an open offer closed because its helper was switched off (by the parent, or the helper stepped down). */
+  "deed_offer.cancel",
   "helper.invite",
   "helper.accept",
   "helper.off",
+  /** H2: switched back on (new personal link, or a new invite if they never accepted). */
+  "helper.on",
+  /** H2: the parent changed which children a helper may post for. */
+  "helper.kids",
   "settings.update",
   "donations.split",
 ] as const;

@@ -569,7 +569,8 @@
     "shop_find": "Elf Shop: \"Find it\" search run",
     "shop_share": "Elf Shop: gift shared or un-shared",
     "shop_reprice": "Elf Shop: gift re-priced",
-    "shop_recheck": "Elf Shop: daily price/stock check"
+    "shop_recheck": "Elf Shop: daily price/stock check",
+    "donation_review": "Community gift checked"
   },
   "Moderation": {
     "title": "Deed text review",
@@ -609,7 +610,7 @@
   "Settings": {
     "title": "Settings",
     "donationsTitle": "Community donations",
-    "donationsIntro": "Gifts on the public donation page are taken all year, pooled and shared equally among registered children at the season freeze. From the freeze on, new gifts wait for next Christmas's share-out. Spirit of Santa's fee is taken off the top and shown to donors before they give.",
+    "donationsIntro": "Gifts on the public donation page are taken all year. \"Whole program\" gifts are unrestricted: never split, no fee. \"Kids near me\" gifts (and store gift-link gifts) are pooled and shared equally among registered children at the season freeze, after Spirit of Santa's fee, which donors see before they give. From the freeze on, new pooled gifts wait for next Christmas's share-out.",
     "fee": "Platform fee (%)",
     "feeHint": "0 to 30, up to two decimals (e.g. 10 or 12.5). Shown on the donation page.",
     "feeMissing": "The platform fee isn't set yet: the public donation page stays closed (and the Dec 1 split won't run) until you save one.",
@@ -663,8 +664,8 @@
     "nextPoolsIntro": "Gifts made from this season's freeze date on wait here for the {year} share-out. This season's split and season end never touch them.",
     "noNextPools": "No gifts for next Christmas yet.",
     "generalTitle": "Whole-program gifts (general fund, unrestricted)",
-    "generalIntro": "\"Give Christmas Magic to the whole program\" gifts are Spirit of Santa's to use (children's gifts or running the program). They are never split and no platform fee is taken. Totals by season.",
-    "generalLine": "Season {year}: {amount} ({gifts, plural, one {# gift} other {# gifts}})",
+    "generalIntro": "\"Give Christmas Magic to the whole program\" gifts are Spirit of Santa's to use (children's gifts or running the program). They are never split and no platform fee is taken. Totals by season. Gifts made from a freeze date on count toward the next Christmas; for tax years use each gift's date (receipts).",
+    "generalLine": "Given toward Christmas {year}: {amount} ({gifts, plural, one {# gift} other {# gifts}})",
     "noGeneral": "No whole-program gifts yet.",
     "pool": "Pool",
     "allKids": "All children",
@@ -706,11 +707,13 @@
       "notYet": "Pools are shared while the season is frozen (Dec 1 to Dec 25).",
       "feeMissing": "Set the platform fee in Settings first.",
       "seasonOver": "The season is over: pools are no longer shared (Christmas Magic would be reset on Jan 1). Remaining gifts are handled at the season end.",
-      "changed": "Something changed meanwhile. Reload the page."
+      "changed": "Something changed meanwhile. Reload the page.",
+      "reviewConfirm": "Choose what to do and tick the box.",
+      "reviewNotAllowed": "That choice isn't allowed for this gift now (for example, it was refunded). Reload the page."
     },
     "seasonEndTitle": "Season end (Jan 1)",
     "reviewTitle": "Community gifts held for a check",
-    "reviewIntro": "Paid, but in no pool: for example an amount over the limit, a refund or dispute, or a pool label that didn't match when the checkout was opened. They are never shared or kept automatically and get no tax receipt. Check each one in Stripe.",
+    "reviewIntro": "Paid, but not in any pool yet: the webhook couldn't confirm the gift (amount, pool label, what it is for, or the acknowledgment wording), Stripe reported a refund or dispute, or the donor's acknowledgment is missing. Nothing here is shared, kept or receipted automatically. For each gift: 1. Find the payment in the Stripe dashboard by the payment id shown (pi_…) and read the reason. 2. Choose: \"Release to pool\" if the gift is genuine (it joins the pool its ZIP or store link says, for the Christmas it was given toward; if that Christmas is already over it waits for the next one; the tax receipt is sent). \"Count as general fund\" only if the donor gave to the whole program or agreed in writing. \"Keep held\" if the money should go back, then refund it in Stripe. Refunded or disputed gifts can only be kept (a won dispute can be released). Every choice is saved in the audit log.",
     "reviewLine": "{when}: {amount} for Christmas {year}: {reason}",
     "noReview": "None.",
     "seasonEndIntro": "Each Jan 1 the daily job resets every child's Christmas Magic to zero (with a ledger entry) and keeps donation money of the season that ended that was never shared, as the platform's. Gifts already given for the new Christmas stay in their pools.",
@@ -719,7 +722,21 @@
     "resetRunning": "Season {year}: in progress since {when} ({kids} children reset so far). It continues with the next daily run.",
     "attentionLine": "{kids, plural, one {1 child still had Christmas Magic after the reset.} other {# children still had Christmas Magic after the reset.}} Check them, correct their balances if needed, then mark this handled. The daily job reports a failure every day until then.",
     "attentionConfirm": "I've checked these children and corrected their Christmas Magic where needed.",
-    "attentionClear": "Mark as handled"
+    "attentionClear": "Mark as handled",
+    "reviewStripe": "Stripe payment: {id}",
+    "reviewRefunded": "Refunded in Stripe: {amount}",
+    "reviewDispute": "Dispute: {status}",
+    "choicePool": "Release to pool ({to, select, zip {children in ZIP {zip}} other {all children}})",
+    "choiceGeneral": "Count as general fund (unrestricted)",
+    "choiceKeep": "Keep held (refund it in Stripe)",
+    "choiceKeepUsed": "Mark checked (this money was already shared or kept)",
+    "generalWarn": "General fund: only if the donor gave to the whole program or agreed in writing. For a gift to kids it removes the donor's restriction.",
+    "reviewConfirm": "I checked this payment in Stripe.",
+    "reviewApply": "Apply",
+    "reviewDone": "{choice, select, pool {Released to the Christmas {year} pool.} general {Counted as general fund.} other {Kept out of every pool.}}{moved, select, yes { Its own Christmas ({fromYear}) was already over, so it waits for Christmas {year}.} other {}}{receipt, select, created { Tax receipt created.} noAck { No tax receipt: the donor's acknowledgment is missing.} other {}} Reload the page to see the new totals.",
+    "reviewPage": "Page {page} of {pages} ({total, plural, one {# gift} other {# gifts}})",
+    "reviewPrev": "Previous",
+    "reviewNext": "Next"
   },
   "Fulfilment": {
     "title": "Gift fulfilment",
@@ -832,7 +849,7 @@
     "wholesaleMargin": "Wholesale margin (retail − store payouts)",
     "paidVsOwed": "Still owed to stores (paid so far: {paid})",
     "breakage": "Breakage: Christmas Magic never spent ({reset} reset Jan 1, {forfeit} from unfinished gifts)",
-    "moneyNote": "Card processing fees aren't included (see the Stripe dashboard). Store gifts count once Spirit of Santa received them; gifts we buy online count once bought.",
+    "moneyNote": "Card processing fees aren't included (see the Stripe dashboard). Store gifts count once Spirit of Santa received them; gifts we buy online count once bought. Community donations are counted under the Christmas they were given toward (from a freeze date on, the next one); for tax years use each gift's date (receipts).",
     "historyTitle": "Payments made",
     "noHistory": "No payments recorded yet.",
     "gifts": "{count, plural, one {# gift} other {# gifts}}",

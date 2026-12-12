@@ -4,7 +4,7 @@
  * IN this page (card details go straight to Stripe's iframe). Form keyed by nonce, defaults from
  * the echoed values (see lib/amount-form.ts: React 19 resets forms after an action).
  */
-import { useActionState, useState } from "react";
+import { useActionState, useId, useState } from "react";
 import { useTranslations } from "next-intl";
 import { loadStripe } from "@stripe/stripe-js";
 import { EmbeddedCheckout, EmbeddedCheckoutProvider } from "@stripe/react-stripe-js";
@@ -17,6 +17,7 @@ import { TextField } from "@repo/ui/text-field";
 import { useHydrated } from "@repo/ui/use-hydrated";
 import { AmountPicker } from "../../../components/amount-picker";
 import { NewsOptInBox } from "../../../components/news-opt-in-box";
+import type { DonorAckKind } from "@repo/lib/donor-ack";
 import { communityDonateAction, type CommunityState } from "./actions";
 
 // Module scope: one Stripe.js load per page (Stripe's guidance).
@@ -32,19 +33,29 @@ const stripePromise = publishableKey ? loadStripe(publishableKey) : null;
  */
 function ScopeFields({ scope, setScope, zip, suggestedZip, store }: { scope: "all" | "zip"; setScope: (s: "all" | "zip") => void; zip?: string; suggestedZip?: string; store: boolean }) {
   const t = useTranslations("Community");
+  const uid = useId();
   return (
     <>
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-2 font-semibold">{t("who")}</legend>
-        {(["all", "zip"] as const).map((s) => (
-          <label key={s} className="flex items-start gap-2">
-            <input type="radio" name="scope" value={s} checked={scope === s} onChange={() => setScope(s)} className="mt-0.5 size-5 shrink-0" data-testid={`scope-${s}`} />
-            <span>
-              {store ? t(s === "all" ? "all" : "zipChoice") : t(s === "all" ? "generalChoice" : "nearMeChoice")}
-              {!store && s === "all" && <span className="block text-sm text-muted">{t("generalHint")}</span>}
-            </span>
-          </label>
-        ))}
+        {(["all", "zip"] as const).map((s) => {
+          // The hint sits OUTSIDE the <label> (a11y review): inside it, screen readers read the whole hint as the
+          // radio's name. aria-describedby makes it the radio's description instead (read after the name).
+          const hintId = !store && s === "all" ? `${uid}-all-hint` : undefined;
+          return (
+            <div key={s} className="flex flex-col gap-1">
+              <label className="flex items-start gap-2">
+                <input type="radio" name="scope" value={s} checked={scope === s} onChange={() => setScope(s)} aria-describedby={hintId} className="mt-0.5 size-5 shrink-0" data-testid={`scope-${s}`} />
+                <span>{store ? t(s === "all" ? "all" : "zipChoice") : t(s === "all" ? "generalChoice" : "nearMeChoice")}</span>
+              </label>
+              {hintId && (
+                <p id={hintId} className="ml-7 text-sm text-muted">
+                  {t("generalHint")}
+                </p>
+              )}
+            </div>
+          );
+        })}
       </fieldset>
       {scope === "zip" && (
         <TextField
@@ -67,13 +78,18 @@ function ScopeFields({ scope, setScope, zip, suggestedZip, store }: { scope: "al
  * The donor acknowledgment (owner 2026-11-18, wording version @repo/lib/donor-ack). Real checkbox + label, never
  * pre-ticked (it remembers a tick only across a refused try). The server action re-checks it.
  */
-function AckBox({ orgName, kind, checked, onChange }: { orgName: string; kind: "general" | "kids"; checked: boolean; onChange: (v: boolean) => void }) {
+function AckBox({ orgName, kind, checked, onChange }: { orgName: string; kind: DonorAckKind; checked: boolean; onChange: (v: boolean) => void }) {
   const t = useTranslations("Community");
   return (
-    <label className="flex items-start gap-3 rounded-xl border border-input p-3 text-sm">
-      <input type="checkbox" name="ack" value="on" required checked={checked} onChange={(e) => onChange(e.target.checked)} className="mt-0.5 size-5 shrink-0" data-testid="donor-ack" />
-      <span>{t("ack", { orgName, kind })}</span>
-    </label>
+    <>
+      {/* WHICH wording was on screen when the box was ticked (review 2026-12-12). The server re-derives the kind from
+          the gift (ZIP? store link?) and refuses a mismatch, then records the matching version (@repo/lib/donor-ack). */}
+      <input type="hidden" name="ackKind" value={kind} />
+      <label className="flex items-start gap-3 rounded-xl border border-input p-3 text-sm">
+        <input type="checkbox" name="ack" value="on" required checked={checked} onChange={(e) => onChange(e.target.checked)} className="mt-0.5 size-5 shrink-0" data-testid="donor-ack" />
+        <span>{t("ack", { orgName, kind })}</span>
+      </label>
+    </>
   );
 }
 
@@ -97,6 +113,12 @@ export function CommunityDonateForm({ orgName, storeToken, suggestedZip }: { org
     setAckFor(state.nonce);
     setAck(state.ack === true);
   }
+  // Switching "whole program" <-> "kids near me" CHANGES the acknowledgment's wording, so a tick given to the old
+  // wording must not carry over (review 2026-12-12): the donor ticks again under the text now on screen.
+  const chooseScope = (s: "all" | "zip") => {
+    if (s !== scope) setAck(false);
+    setScope(s);
+  };
 
   if ("ok" in state && state.ok) {
     if (!stripePromise) return <Alert tone="error">{t("errors.stripe")}</Alert>;
@@ -123,7 +145,7 @@ export function CommunityDonateForm({ orgName, storeToken, suggestedZip }: { org
       )}
       <LocaleField />
       {storeToken && <input type="hidden" name="store" value={storeToken} />}
-      <ScopeFields scope={scope} setScope={setScope} zip={state.zip} {...(suggestedZip ? { suggestedZip } : {})} store={!!storeToken} />
+      <ScopeFields scope={scope} setScope={chooseScope} zip={state.zip} {...(suggestedZip ? { suggestedZip } : {})} store={!!storeToken} />
       <AmountPicker
         values={state.values}
         initial={storeToken ? STORE_GIFT_PRESETS_CENTS[0] : DONATION_PRESETS_CENTS[1]}
@@ -133,7 +155,7 @@ export function CommunityDonateForm({ orgName, storeToken, suggestedZip }: { org
         otherAmountLabel={t("otherAmount")}
       />
       <NewsOptInBox />
-      {/* The wording follows the choice: whole program = unrestricted (DONOR_ACK_VERSION covers both variants). */}
+      {/* The wording follows the choice: whole program = unrestricted, otherwise for children (one version each). */}
       <AckBox orgName={orgName} kind={!storeToken && scope === "all" ? "general" : "kids"} checked={ack} onChange={setAck} />
       {/* Disabled until the box is ticked (owner): a convenience only, the server action refuses without it. */}
       <Button type="submit" pending={pending} disabled={!hydrated || !ack} className="self-start">

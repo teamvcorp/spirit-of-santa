@@ -115,6 +115,30 @@ lint/check-types/test 47/47 tasks green. E2E on the _dev DB: `browser-donate-yea
 - **ZIP pre-fill** (apps/family/lib/donate-zip.ts): signed-in parent's Family.zip, else Vercel IP headers (US,
   5 digits). Never stored or logged; read inside /donate's Suspense hole.
 
+## Review fixes (2026-12-12, two independent reviews of f815a45..702b097)
+- **M1 gifts held for a check can now be released.** Before, nothing cleared needsReview and the admin list was
+  read-only (max 50). Now admin /donations pages the list (25 a page) and each gift has a form: "Release to pool",
+  "Count as general fund" (only with the donor's agreement for a kids gift: copy says so), "Keep held (refund in
+  Stripe)". Refunded or disputed (not won) = keep only; already shared/kept money = "mark checked" only.
+  **Safe choice when the gift's own pool is over** (Dec 26-31 of its season, or an older season): it is released into
+  the pool being collected NOW (next Christmas), with its ZIP, and the admin is told. Never into a finished pool (it
+  would be stranded, then kept by the Jan 1 season end). If its pool's share-out ran but the season is still frozen
+  (Dec 1-25), it joins that pool and the next daily split run shares it (the existing late-gift rule).
+  Compare-and-set on the row's updatedAt (+ fulfilment, refund, dispute, reason); audit `donation.review` with
+  from/to; the receipt is created after a release (none without an acknowledgment, and it is not re-flagged).
+- **M2 receipt date = payment moment** (Payment.paidAt = PaymentIntent.created), not webhook processing time. Lawyer
+  question added (§4b): ACH authorization vs settlement date.
+- **M3** "given so far" excludes refunded / disputed / flagged gifts (same KEPT_MONEY_MATCH as the general-fund totals
+  and the split). **M4** a refund/dispute appends its reason. **M5** a won dispute can be released (M1).
+- **M6** rollback warning: docs/PRODUCTION-SETUP.md §9.
+- **C2** the acknowledgment unticks when the choice changes; one version per wording (donor-ack-2026-12-12g / k),
+  checked by the server and the webhook. **C1, C3-C9** copy (EN+ES, back-translated; glossary rows added: todo el
+  programa, niños cerca de ti, sin restricciones, fondo general, después de descontar la comisión). The hint is now
+  outside the radio's label (aria-describedby).
+- Every finding was confirmed in the code and fixed; none was rejected. M2 uses PaymentIntent.created (the Charge time is not in the webhook payload without an extra Stripe call).
+- E2E: browser-donate-year-round.ts 64/64, browser-community-donate.ts 41/41 (admin review form; also fixed for the
+  Snap a Gift second settings form and the whole-program default), browser-family-closed.ts 28/28.
+
 ## Open / not done
 - The SeasonFrozen home banner still says giving is paused in December for KIDS' gift pages (correct for them; the
   Secret Santa card on home says /donate is open for next Christmas).

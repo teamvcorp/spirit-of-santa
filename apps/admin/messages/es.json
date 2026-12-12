@@ -569,7 +569,8 @@
     "shop_find": "Tienda de los duendes: búsqueda \"Buscarlo\"",
     "shop_share": "Tienda de los duendes: se compartió o se dejó de compartir un regalo",
     "shop_reprice": "Tienda de los duendes: nuevo precio",
-    "shop_recheck": "Tienda de los duendes: revisión diaria de precio y existencias"
+    "shop_recheck": "Tienda de los duendes: revisión diaria de precio y existencias",
+    "donation_review": "Donación de la comunidad revisada"
   },
   "Moderation": {
     "title": "Revisión de textos de buenas acciones",
@@ -609,7 +610,7 @@
   "Settings": {
     "title": "Ajustes",
     "donationsTitle": "Donaciones de la comunidad",
-    "donationsIntro": "Las donaciones que se hacen en la página pública de donaciones se aceptan todo el año, se reúnen en un fondo y se reparten en partes iguales entre los niños registrados al congelar la temporada. Desde la congelación, las donaciones nuevas esperan el reparto de la próxima Navidad. La comisión de Spirit of Santa se descuenta primero y se muestra a los donantes antes de donar.",
+    "donationsIntro": "Las donaciones de la página pública se aceptan todo el año. Las de \"todo el programa\" son sin restricciones: nunca se reparten y no tienen comisión. Las de \"niños cerca de mí\" (y las del enlace de donación de una tienda) se juntan en un fondo y se reparten en partes iguales entre los niños registrados al congelar la temporada, después de la comisión de Spirit of Santa, que los donantes ven antes de donar. Desde la congelación, las donaciones nuevas para un fondo esperan el reparto de la próxima Navidad.",
     "fee": "Comisión de la plataforma (%)",
     "feeHint": "De 0 a 30, hasta dos decimales (p. ej. 10 o 12.5). Se muestra en la página de donaciones.",
     "feeMissing": "La comisión aún no está definida: la página pública de donaciones sigue cerrada (y el reparto del 1 de diciembre no se ejecutará) hasta que guardes una.",
@@ -663,8 +664,8 @@
     "nextPoolsIntro": "Las donaciones hechas desde la fecha de congelación de esta temporada esperan aquí el reparto de {year}. El reparto y el cierre de esta temporada nunca las tocan.",
     "noNextPools": "Aún no hay donaciones para la próxima Navidad.",
     "generalTitle": "Donaciones para todo el programa (fondo general, sin restricciones)",
-    "generalIntro": "Las donaciones de \"Da Magia Navideña a todo el programa\" son de Spirit of Santa para usarlas (regalos de los niños o funcionamiento del programa). Nunca se reparten y no se descuenta comisión de la plataforma. Totales por temporada.",
-    "generalLine": "Temporada {year}: {amount} ({gifts, plural, one {# donación} other {# donaciones}})",
+    "generalIntro": "Las donaciones de \"Da Magia Navideña a todo el programa\" son de Spirit of Santa para usarlas (regalos de los niños o funcionamiento del programa). Nunca se reparten y no se descuenta comisión de la plataforma. Totales por temporada. Las donaciones hechas desde una fecha de congelación cuentan para la próxima Navidad; para el año fiscal usa la fecha de cada donación (recibos).",
+    "generalLine": "Donado para la Navidad de {year}: {amount} ({gifts, plural, one {# donación} other {# donaciones}})",
     "noGeneral": "Aún no hay donaciones para todo el programa.",
     "pool": "Fondo",
     "allKids": "Todos los niños",
@@ -706,11 +707,13 @@
       "notYet": "Los fondos se reparten mientras la temporada está congelada (del 1 al 25 de diciembre).",
       "feeMissing": "Primero define la comisión en Ajustes.",
       "seasonOver": "La temporada terminó: los fondos ya no se reparten (la Magia Navideña se reinicia el 1 de enero). Las donaciones restantes se manejan al cierre de la temporada.",
-      "changed": "Algo cambió mientras tanto. Recarga la página."
+      "changed": "Algo cambió mientras tanto. Recarga la página.",
+      "reviewConfirm": "Elige qué hacer y marca la casilla.",
+      "reviewNotAllowed": "Esa opción ya no está permitida para esta donación (por ejemplo, se reembolsó). Recarga la página."
     },
     "seasonEndTitle": "Cierre de temporada (1 de enero)",
     "reviewTitle": "Donaciones de la comunidad en revisión",
-    "reviewIntro": "Pagadas, pero fuera de todo fondo: por ejemplo un monto mayor al límite, un reembolso o una disputa, o una etiqueta de fondo que no coincidía con el momento en que se abrió el pago. Nunca se reparten ni se guardan automáticamente y no generan recibo de impuestos. Revisa cada una en Stripe.",
+    "reviewIntro": "Pagadas, pero todavía fuera de todo fondo: el webhook no pudo confirmar la donación (monto, etiqueta del fondo, para qué es o el texto de la confirmación del donante), Stripe informó un reembolso o una disputa, o falta la confirmación del donante. Nada de esto se reparte, se guarda ni genera recibo de impuestos automáticamente. Para cada donación: 1. Busca el pago en el panel de Stripe con el identificador que se muestra (pi_…) y lee el motivo. 2. Elige: \"Pasar al fondo\" si la donación es válida (se suma al fondo que indican su código postal o el enlace de la tienda, para la Navidad para la que se hizo; si esa Navidad ya terminó, espera la siguiente; se envía el recibo de impuestos). \"Contar como fondo general\" solo si el donante donó a todo el programa o lo aceptó por escrito. \"Dejar retenida\" si el dinero se debe devolver; después reembólsalo en Stripe. Las donaciones reembolsadas o en disputa solo se pueden dejar retenidas (una disputa ganada sí se puede pasar al fondo). Cada decisión se guarda en el registro de auditoría.",
     "reviewLine": "{when}: {amount} para la Navidad {year}: {reason}",
     "noReview": "Ninguna.",
     "seasonEndIntro": "Cada 1 de enero la tarea diaria pone en cero la Magia Navideña de todos los niños (con un registro) y guarda como de la plataforma el dinero donado de la temporada que terminó que nunca se repartió. Las donaciones ya hechas para la nueva Navidad se quedan en sus fondos.",
@@ -719,7 +722,21 @@
     "resetRunning": "Temporada {year}: en curso desde {when} ({kids} niños en cero hasta ahora). Continúa con la siguiente tarea diaria.",
     "attentionLine": "{kids, plural, one {1 niño todavía tenía Magia Navideña después del reinicio.} other {# niños todavía tenían Magia Navideña después del reinicio.}} Revísalos, corrige sus saldos si hace falta y luego márcalo como resuelto. La tarea diaria reporta una falla cada día hasta entonces.",
     "attentionConfirm": "Revisé a estos niños y corregí su Magia Navideña donde hacía falta.",
-    "attentionClear": "Marcar como resuelto"
+    "attentionClear": "Marcar como resuelto",
+    "reviewStripe": "Pago en Stripe: {id}",
+    "reviewRefunded": "Reembolsado en Stripe: {amount}",
+    "reviewDispute": "Disputa: {status}",
+    "choicePool": "Pasar al fondo ({to, select, zip {niños del código postal {zip}} other {todos los niños}})",
+    "choiceGeneral": "Contar como fondo general (sin restricciones)",
+    "choiceKeep": "Dejar retenida (reembólsala en Stripe)",
+    "choiceKeepUsed": "Marcar como revisada (este dinero ya se repartió o se guardó)",
+    "generalWarn": "Fondo general: solo si el donante donó a todo el programa o lo aceptó por escrito. En una donación para niños, esto quita la restricción que puso el donante.",
+    "reviewConfirm": "Revisé este pago en Stripe.",
+    "reviewApply": "Aplicar",
+    "reviewDone": "{choice, select, pool {Pasó al fondo de la Navidad de {year}.} general {Se cuenta como fondo general.} other {Quedó fuera de todo fondo.}}{moved, select, yes { Su Navidad ({fromYear}) ya había terminado, así que espera la Navidad de {year}.} other {}}{receipt, select, created { Se creó el recibo de impuestos.} noAck { Sin recibo de impuestos: falta la confirmación del donante.} other {}} Recarga la página para ver los totales nuevos.",
+    "reviewPage": "Página {page} de {pages} ({total, plural, one {# donación} other {# donaciones}})",
+    "reviewPrev": "Anterior",
+    "reviewNext": "Siguiente"
   },
   "Fulfilment": {
     "title": "Entrega de regalos",
@@ -832,7 +849,7 @@
     "wholesaleMargin": "Margen mayorista (venta − pagos a tiendas)",
     "paidVsOwed": "Todavía adeudado a tiendas (pagado hasta ahora: {paid})",
     "breakage": "Magia Navideña que nunca se gastó (breakage): {reset} reiniciada el 1 de enero, {forfeit} de regalos incompletos",
-    "moneyNote": "No incluye las comisiones de tarjeta (ver el panel de Stripe). Los regalos de las tiendas cuentan cuando Spirit of Santa los recibe; los que compramos en línea cuentan al comprarlos.",
+    "moneyNote": "No incluye las comisiones de tarjeta (ver el panel de Stripe). Los regalos de las tiendas cuentan cuando Spirit of Santa los recibe; los que compramos en línea cuentan al comprarlos. Las donaciones de la comunidad se cuentan en la Navidad para la que se hicieron (desde una fecha de congelación, la próxima); para el año fiscal usa la fecha de cada donación (recibos).",
     "historyTitle": "Pagos realizados",
     "noHistory": "Todavía no hay pagos registrados.",
     "gifts": "{count, plural, one {# regalo} other {# regalos}}",

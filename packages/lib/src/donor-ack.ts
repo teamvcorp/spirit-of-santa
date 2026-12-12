@@ -11,18 +11,52 @@
  * the old behaviour (they still get their receipt): DONOR_ACK_REQUIRED_FROM is a day comfortably after the
  * release, so a checkout opened just before the release (open for up to 23.5 h) still gets its receipt.
  */
+import type { DonationDesignation } from "./donations.ts";
 import { startOfDayInZone } from "./season.ts";
 
 /**
- * History: "donor-ack-2026-11-18" = first wording (approved by the owner 2026-11-18).
- * "donor-ack-2026-12-12" = the box now depends on the donor's choice (owner 2026-12-12): "whole program" says the gift
- * is UNRESTRICTED (Spirit of Santa decides: children's presents or running the program); "kids near me" and store
- * gifts keep the 2026-11-18 sentence. One version covers both variants (Community.ack is one ICU select).
+ * Which of the two wordings the donor saw (owner 2026-12-12; Community.ack is one ICU select on this):
+ *  - general = "whole program": the gift is UNRESTRICTED (Spirit of Santa decides: children's presents or running
+ *    the program);
+ *  - kids = "kids near me" and store gifts: the 2026-11-18 sentence (Christmas Magic for children's presents).
  */
-export const DONOR_ACK_VERSION = "donor-ack-2026-12-12";
+export const DONOR_ACK_KINDS = ["general", "kids"] as const;
+export type DonorAckKind = (typeof DONOR_ACK_KINDS)[number];
+
+/**
+ * History:
+ *  - "donor-ack-2026-11-18" = first wording (approved by the owner 2026-11-18). Every gift until 2026-12-12.
+ *  - "donor-ack-2026-12-12g" / "donor-ack-2026-12-12k" = the box depends on the donor's choice (owner 2026-12-12):
+ *    g = the general (unrestricted) wording, k = the kids wording. One version PER wording (review 2026-12-12), so
+ *    the Payment records exactly which sentence the donor agreed to. (A plain "donor-ack-2026-12-12" was only used
+ *    on the unpushed branch's test data; never reuse it.)
+ */
+export const DONOR_ACK_VERSIONS: Record<DonorAckKind, string> = {
+  general: "donor-ack-2026-12-12g",
+  kids: "donor-ack-2026-12-12k",
+};
+
+/** Kept for older imports (E2E scripts): the kids wording, which is also what store gifts show. */
+export const DONOR_ACK_VERSION = DONOR_ACK_VERSIONS.kids;
 
 /** Stripe metadata / form value shape for any version (old versions must still parse in the webhook). */
 export const DONOR_ACK_VERSION_PATTERN = /^donor-ack-\d{4}-\d{2}-\d{2}[a-z]?$/;
+
+/** THE rule: which wording goes with a gift's designation (an unrestricted gift says so; every other one is for kids). */
+export function donorAckKindFor(designation: DonationDesignation): DonorAckKind {
+  return designation === "general" ? "general" : "kids";
+}
+
+/**
+ * Webhook side: does the recorded version fit the gift's designation? Only CURRENT versions carry a kind; older ones
+ * (2026-11-18, before there were two wordings) are fine for any gift. A current version of the OTHER wording means
+ * the donor agreed to a different sentence than what the gift is: held for an admin.
+ */
+export function ackFitsDesignation(version: string | undefined, designation: DonationDesignation): boolean {
+  if (!version) return true; // a missing ack is handled by the receipt rule (ackAllowsReceipt), not here
+  const kind = (Object.keys(DONOR_ACK_VERSIONS) as DonorAckKind[]).find((k) => DONOR_ACK_VERSIONS[k] === version);
+  return kind === undefined || kind === donorAckKindFor(designation);
+}
 
 /** Central-Time calendar day from which a donation receipt REQUIRES the acknowledgment. */
 export const DONOR_ACK_REQUIRED_FROM = "2026-11-20";

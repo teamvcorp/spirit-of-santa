@@ -86,13 +86,17 @@ should the surprise checkout show the store price next to what the parent pays?*
     stored (PRIVACY_VERSION 2026-12-12, same repo rule). We never use the browser's GPS location.
   - Donor acknowledgment box: a new wording for whole-program gifts ("...as an unrestricted gift: Spirit of Santa
     decides how to use it, for children's presents or to keep the program running."); the kids wording is unchanged.
-    Its meaning changed, so DONOR_ACK_VERSION is now donor-ack-2026-12-12 (every gift records the version it was
-    shown).
+    Its meaning changed, so there is now one version PER wording: donor-ack-2026-12-12g (whole program, unrestricted)
+    and donor-ack-2026-12-12k (kids); every gift records exactly which sentence the donor ticked, and the server
+    refuses a tick given under the other wording.
   - Tax receipt email: adds one line saying what the gift is for: "This is an unrestricted gift: Spirit of Santa
     decides how to use it..." / "This gift is for Christmas gifts for children registered in ZIP code {zip}." /
     "...for all registered children." For a December gift to kids it also adds "This gift will be shared with
     children for Christmas {year}". The receipt is still dated the day of the gift, and its number uses that
     (tax) year.
+  - **Receipt date (review 2026-12-12):** "the day of the gift" = the moment the donor PAID as Stripe records it
+    (the PaymentIntent's creation time, set when the donor confirms payment in Checkout), no longer the moment our
+    server processed Stripe's notice (that can be hours or days later, e.g. a Dec 31 gift processed on Jan 1).
   - The donation page, its thank-you page and the home page Secret Santa card.
 - *Questions:*
   - *Restricted vs unrestricted: is the "whole program" wording clear enough that the gift is unrestricted (it can
@@ -103,6 +107,12 @@ should the surprise checkout show the store price next to what the parent pays?*
   - *Is the receipt wording above right for each kind (unrestricted / restricted to a ZIP)?*
   - *Is suggesting a ZIP code from the visitor's approximate IP location (never stored unless used) acceptable as
     written in the privacy notice?*
+  - *Bank debits (ACH) on the donation page: which date makes the gift, for the receipt and the donor's tax year: the
+    day the donor AUTHORIZES the debit (what we use now, the same moment as a card payment) or the day the bank
+    SETTLES it (often 2-5 business days later; it can cross Dec 31)?*
+  - *An admin can release a gift held for a check (e.g. a won chargeback) and, only with the donor's written
+    agreement, count a kids gift as unrestricted general fund. Is "agreed in writing" enough to lift a donor
+    restriction?*
 
 ## 5. Text messages (pay-later links)
 

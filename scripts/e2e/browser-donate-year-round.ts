@@ -18,6 +18,11 @@
  *     default; "kids near me" (ZIP). The ZIP box is pre-filled from a signed-in parent's Family.zip, from Vercel's
  *     US IP headers, and never for a plain local visitor. Legacy all-kids gifts (no designation) still split; a
  *     store's gift without a ZIP stays all-kids; a designation that doesn't match the checkout is held for review.
+ *  7. Review fixes (2026-12-12): switching the choice UNTICKS the acknowledgment and the form says which wording it
+ *     showed (the server refuses a mismatch; each wording has its own version); the payment moment (paidAt) dates the
+ *     receipt; a refund ADDS to the review reason and leaves the public total; the admin decision service
+ *     (decideDonationReview, M1): refunded/disputed = keep only, compare-and-set on what was seen, release to pool with
+ *     the recomputed year + receipt + audit, a WON dispute released to the general fund and counted again.
  * Restores the Season document + platform settings exactly; deletes its payments/events/receipts; expires sessions.
  * Why the payment itself is a signed test event: the embedded card form isn't reliably scriptable (same as the other
  * donate E2Es); the checkout session it would pay IS real, and its metadata is what the event carries.
@@ -27,14 +32,15 @@ import { Types } from "mongoose";
 import Stripe from "stripe";
 import { chromium, type Browser, type Page } from "playwright-core";
 import { hashSecret } from "@repo/auth/password";
-import { cleanHeldDonations, connectDb, DonationReceipt, Family, Payment, PlatformSettings, Season, StripeEvent, User } from "@repo/db";
-import { poolDonationTotal } from "@repo/payments/community";
+import { AuditLog, cleanHeldDonations, connectDb, DonationReceipt, Family, Payment, PlatformSettings, Season, StripeEvent, User } from "@repo/db";
+import { poolDonationTotal, startCommunityDonation } from "@repo/payments/community";
+import { decideDonationReview } from "@repo/payments/donation-review";
 import { generalFundTotals } from "@repo/payments/split";
 import { calendarDateIn, getSeasonYear, isoDay, startOfDayInZone } from "@repo/lib/season";
 import { buildPaymentMetadata, getStripe } from "@repo/payments/checkout";
 import { nextPoolTotals, previewDonationSplit } from "@repo/payments/split";
 import { getSeasonState } from "@repo/stores/season";
-import { DONOR_ACK_VERSION } from "@repo/lib/donor-ack";
+import { DONOR_ACK_VERSION, DONOR_ACK_VERSIONS } from "@repo/lib/donor-ack";
 import { MAX_CHECKOUT_MS } from "@repo/lib/limits";
 import { makeChecks } from "./lib.ts";
 
@@ -75,6 +81,7 @@ const parentUser = await User.create({ email: `e2e-donate-yr-${tag}@spiritofsant
 const parentFam = await Family.create({ ownerUserId: parentUser._id, familyName: `Donate${tag}`, alias: "Elves", zip: ZIP_PARENT, parentPinHash: await hashSecret("8159"), consent: { version: "2026-11-07-draft", acceptedAt: new Date() } });
 await User.updateOne({ _id: parentUser._id }, { $set: { familyId: parentFam._id } });
 const started = Math.floor(Date.now() / 1000) - 5;
+const reviewer = new Types.ObjectId().toString(); // stands in for an admin's user id (audit rows removed at the end)
 const piIds: string[] = [];
 const evtIds: string[] = [];
 const sessionIds: string[] = [];
@@ -105,6 +112,7 @@ async function startCheckout(p: Page, zip: string) {
   await p.locator('main:visible [data-testid="donor-ack"]').check();
   await hydrated(p);
   await p.check('main:visible input[name="scope"][value="zip"]');
+  await p.locator('main:visible [data-testid="donor-ack"]').check(); // switching the choice unticked it (C2)
   await p.fill('main:visible [name="zip"]', zip);
   await p.check('main:visible input[name="amount"][value="5000"]');
   const before = new Set(sessionIds);
@@ -147,6 +155,15 @@ async function paid(md: Record<string, string>, amount: number, paidAtSec = Math
   const res = await fetch(`${base}/api/webhooks/stripe`, { method: "POST", headers: { "content-type": "application/json", "stripe-signature": Stripe.webhooks.generateTestHeaderString({ payload: body, secret: whsec }) }, body });
   return { status: res.status, pay: await Payment.findOne({ stripePaymentIntentId: piId }).lean() };
 }
+/** Deliver another signed Stripe event (refund / dispute) for one of our PaymentIntents. */
+async function stripeEvent(type: string, object: Record<string, unknown>) {
+  const evtId = `evt_e2eyr${randomBytes(6).toString("hex")}`;
+  evtIds.push(evtId);
+  const body = JSON.stringify({ id: evtId, object: "event", type, livemode: false, created: Math.floor(Date.now() / 1000), data: { object: { livemode: false, ...object } } });
+  const res = await fetch(`${base}/api/webhooks/stripe`, { method: "POST", headers: { "content-type": "application/json", "stripe-signature": Stripe.webhooks.generateTestHeaderString({ payload: body, secret: whsec }) }, body });
+  return res.status;
+}
+const payOf = (piId: string) => Payment.findOne({ stripePaymentIntentId: piId }).lean();
 const inPool = async (year: number, piId: string | undefined) => !!piId && !!(await Payment.exists({ ...cleanHeldDonations(year), stripePaymentIntentId: piId }));
 
 try {
@@ -162,7 +179,7 @@ try {
   check("frozen: the giving form is shown (no closed card, ack box present)",
     (await page.locator('[data-testid="season-closed"]').count()) === 0 && (await page.locator('main:visible [data-testid="donor-ack"]').count()) === 1);
   check("frozen: next-Christmas copy with its share-out day and year",
-    en.includes("already on their way") && en.includes("next Christmas") && en.includes(`December 1, ${NEXT}`) &&
+    en.includes("already been shared among the kids") && en.includes("next Christmas") && en.includes(`December 1, ${NEXT}`) &&
       (await page.locator('main:visible [data-testid="next-christmas"]').getAttribute("data-pool-year")) === String(NEXT), en.slice(0, 400));
   const es = await newPage(); // its own context: /es sets the language cookie
   const esText = await donateText(es, "/es/donate");
@@ -176,13 +193,14 @@ try {
   const s1 = await startCheckout(page, ZIP_NEXT);
   const nowSec = Math.floor(Date.now() / 1000);
   check("real test-mode checkout is labelled NEXT Christmas's pool (sos_pool) with our open time",
-    s1?.metadata?.sos_pool === String(NEXT) && Math.abs(Number(s1?.metadata?.sos_pool_at) - nowSec) < 120 && s1?.metadata?.sos_ack === DONOR_ACK_VERSION, JSON.stringify(s1?.metadata));
+    s1?.metadata?.sos_pool === String(NEXT) && Math.abs(Number(s1?.metadata?.sos_pool_at) - nowSec) < 120 && s1?.metadata?.sos_ack === DONOR_ACK_VERSIONS.kids, JSON.stringify(s1?.metadata));
   check("its expiry is the usual 23.5 h (next share-out is months away)",
     !!s1 && s1.expires_at <= nowSec + MAX_CHECKOUT_MS / 1000 + 5 && s1.expires_at > nowSec + 23 * 3600 && s1.expires_at * 1000 < shareNext.getTime());
 
   // ── 2. Paid → stamped with the POOL year, and only next Christmas's pools see it. ──
   const g1 = await paid(s1!.metadata as Record<string, string>, 5000);
   check("December gift recorded HELD with seasonYear = next year", g1.status === 200 && g1.pay?.fulfilment === "held" && g1.pay.seasonYear === NEXT && g1.pay.zip === ZIP_NEXT, JSON.stringify({ s: g1.status, f: g1.pay?.fulfilment, y: g1.pay?.seasonYear }));
+  check("the ZIP gift records the KIDS wording version (one version per wording)", g1.pay?.donorAck?.version === DONOR_ACK_VERSIONS.kids);
   check("this season's split/season-end rule never sees it; next season's does", !(await inPool(Y, g1.pay?.stripePaymentIntentId)) && (await inPool(NEXT, g1.pay?.stripePaymentIntentId)));
   const preview = await previewDonationSplit();
   const next = await nextPoolTotals();
@@ -216,7 +234,12 @@ try {
   const labels = await donateText(page);
   check("labels: 'whole program' and 'kids near me', with the whole-program hint",
     labels.includes("Give Christmas Magic to the whole program") && labels.includes("Give Christmas Magic to kids near me") &&
-      labels.includes("Supports everything Spirit of Santa does: kids' gifts and keeping the program running."));
+      labels.includes("An unrestricted gift: Spirit of Santa decides how to use it, for kids' gifts or to keep the program running. It isn't shared out on a set day, and no fee is taken."));
+  // a11y (C3): the hint is OUTSIDE the radio's <label> and is the radio's description.
+  const hintId = await page.locator('main:visible [data-testid="scope-all"]').getAttribute("aria-describedby");
+  check("the whole-program hint describes its radio (aria-describedby), outside the label",
+    !!hintId && (await page.locator(`main:visible [id="${hintId}"]`).innerText()).startsWith("An unrestricted gift") &&
+      (await page.locator(`main:visible label [id="${hintId}"]`).count()) === 0);
   check("'whole program' is the default choice (and no ZIP box until 'near me' is picked)",
     (await page.locator('main:visible [data-testid="scope-all"]').isChecked()) && !(await page.locator('main:visible [data-testid="scope-zip"]').isChecked()) &&
       (await page.locator('main:visible [name="zip"]').count()) === 0);
@@ -239,7 +262,7 @@ try {
   const raisedBefore = await poolDonationTotal(NEXT);
   const gen = await startGeneral(page);
   check("whole-program checkout: designation general, no ZIP, pool label next year",
-    gen?.metadata?.sos_designation === "general" && !gen.metadata.sos_zip && gen.metadata.sos_pool === String(NEXT), JSON.stringify(gen?.metadata));
+    gen?.metadata?.sos_designation === "general" && !gen.metadata.sos_zip && gen.metadata.sos_pool === String(NEXT) && gen.metadata.sos_ack === DONOR_ACK_VERSIONS.general, JSON.stringify(gen?.metadata));
   const g3 = await paid(gen!.metadata as Record<string, string>, 5000);
   check("whole-program gift recorded as GENERAL fund (designation general), never held for a split",
     g3.pay?.fulfilment === "general" && g3.pay.designation === "general" && g3.pay.seasonYear === NEXT && !g3.pay.needsReview &&
@@ -261,6 +284,83 @@ try {
   check("a pool label without a designation (not something our code makes) → held for review",
     noDes.pay?.fulfilment === "review" && (noDes.pay.reviewReason ?? "").includes("designation_missing"));
 
+  // ── 7. Review fixes (2026-12-12). ──
+  // C2: switching the choice unticks the box, and the form says which wording it showed.
+  const ackPage = await newPage();
+  await donateText(ackPage);
+  await ackPage.locator('main:visible [data-testid="donor-ack"]').check();
+  await hydrated(ackPage);
+  const kindNow = () => ackPage.locator('main:visible input[name="ackKind"]').inputValue();
+  check("C2 whole program: the form reports the general wording", (await kindNow()) === "general");
+  await ackPage.check('main:visible input[name="scope"][value="zip"]');
+  check("C2 switching to 'kids near me' unticks the acknowledgment (its wording changed) and disables the button",
+    !(await ackPage.locator('main:visible [data-testid="donor-ack"]').isChecked()) && (await ackPage.locator("main:visible button[type=submit]").isDisabled()) && (await kindNow()) === "kids");
+  await ackPage.locator('main:visible [data-testid="donor-ack"]').check();
+  await ackPage.check('main:visible input[name="scope"][value="all"]');
+  check("C2 and back again: unticked once more", !(await ackPage.locator('main:visible [data-testid="donor-ack"]').isChecked()) && (await kindNow()) === "general");
+  const wrongKind = await startCommunityDonation({ zip: null, amountCents: 5000, locale: "en", ack: true, ackKind: "kids" }, base, (x) => x);
+  const wrongKind2 = await startCommunityDonation({ zip: ZIP_NEXT, amountCents: 5000, locale: "en", ack: true, ackKind: "general" }, base, (x) => x);
+  check("C2 server refuses a tick given under the OTHER wording (no checkout opened)", !wrongKind.ok && wrongKind.error === "ack" && !wrongKind2.ok && wrongKind2.error === "ack");
+  const ackMix = await paid(buildPaymentMetadata({ sos_purpose: "donation", sos_ack: DONOR_ACK_VERSIONS.kids, sos_ack_at: String(now), sos_pool: String(NEXT), sos_pool_at: String(now), sos_designation: "general" }), 2500);
+  check("C2 webhook: a whole-program gift carrying the kids wording → held for review",
+    ackMix.pay?.fulfilment === "review" && (ackMix.pay.reviewReason ?? "").includes("ack_wording_mismatch"));
+
+  // M2: the payment moment is stored and dates the receipt (the late gift was paid 10 min before the share-out but
+  // processed just now).
+  check("M2 Payment.paidAt = Stripe's payment time; the receipt is dated by it, not by processing time",
+    late.pay?.paidAt?.getTime() === (shareThis - 600) * 1000 &&
+      (await DonationReceipt.findOne({ stripePaymentIntentId: late.pay.stripePaymentIntentId }).lean())?.donatedAt?.getTime() === (shareThis - 600) * 1000);
+
+  // M3 + M4: a refund on a pooled gift: the public total drops, and a refund on a held-for-review gift ADDS its reason.
+  const totalBeforeRefund = await poolDonationTotal(NEXT);
+  check("M3 refund webhook accepted", (await stripeEvent("charge.refunded", { id: `ch_e2eyr${tag}`, object: "charge", payment_intent: g1.pay!.stripePaymentIntentId, amount: 5000, amount_refunded: 5000 })) === 200);
+  check("M3 a refunded gift leaves the 'given so far' total (and the split)",
+    totalBeforeRefund.cents - (await poolDonationTotal(NEXT)).cents === 5000 && !(await inPool(NEXT, g1.pay!.stripePaymentIntentId)));
+  await stripeEvent("charge.refunded", { id: `ch_e2eyr2${tag}`, object: "charge", payment_intent: mismatch.pay!.stripePaymentIntentId, amount: 2500, amount_refunded: 500 });
+  const mismatchNow = await payOf(mismatch.pay!.stripePaymentIntentId);
+  check("M4 the refund reason is ADDED to the earlier one (designation_mismatch kept)",
+    (mismatchNow?.reviewReason ?? "").includes("designation_mismatch") && (mismatchNow?.reviewReason ?? "").includes("Refund issued"), mismatchNow?.reviewReason);
+
+  // M1: the admin decision service (the admin form calls exactly this after Zod + requireRole).
+  // seenUpdatedAt = the row's updatedAt as the admin page would have shown it (compare-and-set).
+  const decide = (pay: { _id: unknown; fulfilment: string; updatedAt?: Date }, choice: "pool" | "general" | "keep", seen = pay.fulfilment) =>
+    decideDonationReview(reviewer, { paymentId: String(pay._id), seenFulfilment: seen as "review", seenUpdatedAt: pay.updatedAt ?? new Date(0), choice });
+  check("M1 refunded gift: release refused (keep only)", (await decide(mismatchNow!, "pool")).ok === false && (await decide(mismatchNow!, "general")).ok === false);
+  const kept = await decide(mismatchNow!, "keep");
+  const keptRow = await payOf(mismatch.pay!.stripePaymentIntentId);
+  check("M1 'keep held': out of every pool, flag cleared, decision recorded",
+    kept.ok && keptRow?.fulfilment === "review" && keptRow.needsReview === false && keptRow.adminReview?.choice === "keep" && !(await inPool(NEXT, keptRow.stripePaymentIntentId)));
+  const forgedRow = await payOf(forged.pay!.stripePaymentIntentId);
+  check("M1 compare-and-set: a form showing another state is refused ('changed')", (await decide(forgedRow!, "pool", "held")).ok === false && (await payOf(forged.pay!.stripePaymentIntentId))?.needsReview === true);
+  check("M1 compare-and-set: a form drawn before the row last changed is refused ('changed')",
+    (await decide({ ...forgedRow!, updatedAt: new Date(forgedRow!.updatedAt!.getTime() - 1000) }, "pool")).ok === false && (await payOf(forged.pay!.stripePaymentIntentId))?.needsReview === true);
+  const released = await decide(forgedRow!, "pool");
+  const relRow = await payOf(forged.pay!.stripePaymentIntentId);
+  const relReceipt = await DonationReceipt.findOne({ stripePaymentIntentId: forged.pay!.stripePaymentIntentId }).lean();
+  check("M1 'release to pool': held in its ZIP pool for the RECOMPUTED Christmas, flag cleared, receipt created",
+    released.ok && released.seasonYear === NEXT && !released.moved && released.receipt === "created" &&
+      relRow?.fulfilment === "held" && relRow.designation === "zip" && relRow.seasonYear === NEXT && relRow.needsReview === false && (await inPool(NEXT, relRow.stripePaymentIntentId)) &&
+      !!relReceipt && relReceipt.receiptNo.startsWith(`SOS-${getSeasonYear(relRow.paidAt!)}-`), JSON.stringify(released));
+  const audit = await AuditLog.findOne({ action: "donation.review", targetId: relRow!._id }).lean<{ actorUserId?: unknown; details?: { choice?: string; from?: { fulfilment?: string }; to?: { fulfilment?: string; seasonYear?: number } } }>();
+  check("M1 audit row with from/to state and the admin", String(audit?.actorUserId) === reviewer && audit?.details?.choice === "pool" && audit.details.from?.fulfilment === "review" && audit.details.to?.fulfilment === "held" && audit.details.to.seasonYear === NEXT);
+  check("M1 a second decision on the same gift is refused (already decided)", (await decide(forgedRow!, "pool")).ok === false);
+  const crossedRow = await payOf(crossed.pay!.stripePaymentIntentId);
+  const crossedRel = await decide(crossedRow!, "pool");
+  check("M1 a gift opened before this season's share-out, released while frozen → THIS season's pool (next daily split run)",
+    crossedRel.ok && crossedRel.seasonYear === Y && !crossedRel.moved && (await inPool(Y, crossed.pay!.stripePaymentIntentId)), JSON.stringify(crossedRel));
+  // M5: a won dispute. Disputed → keep only; once WON → may be released (here: to the general fund, it has no ZIP).
+  const disputeId = `dp_e2eyr${tag}`;
+  await stripeEvent("charge.dispute.created", { id: disputeId, object: "dispute", payment_intent: noDes.pay!.stripePaymentIntentId, amount: 2500, status: "needs_response" });
+  const disputed = await payOf(noDes.pay!.stripePaymentIntentId);
+  check("M5 an open dispute: release refused", (await decide(disputed!, "general")).ok === false && (disputed?.reviewReason ?? "").includes("designation_missing"));
+  await stripeEvent("charge.dispute.closed", { id: disputeId, object: "dispute", payment_intent: noDes.pay!.stripePaymentIntentId, amount: 2500, status: "won" });
+  const won = await payOf(noDes.pay!.stripePaymentIntentId);
+  const genBefore = (await generalFundTotals()).find((r) => r.seasonYear === NEXT)?.cents ?? 0;
+  const wonRel = await decide(won!, "general");
+  check("M5 a WON dispute may be released; counted in the general-fund total again",
+    wonRel.ok && (await payOf(noDes.pay!.stripePaymentIntentId))?.fulfilment === "general" && ((await generalFundTotals()).find((r) => r.seasonYear === NEXT)?.cents ?? 0) - genBefore === 2500,
+    JSON.stringify(wonRel));
+
   // ── 4. OPEN (simulated: this season's freeze moved to tomorrow, or the day after if midnight is < 1 h away). ──
   const tomorrow = isoDay(calendarDateIn(new Date(Date.now() + 86_400_000)));
   const freezeOpen = startOfDayInZone(tomorrow).getTime() - Date.now() < 3_600_000 ? isoDay(calendarDateIn(new Date(Date.now() + 2 * 86_400_000))) : tomorrow;
@@ -280,6 +380,11 @@ try {
   check("simulated closed (Dec 26-31)", (await getSeasonState()).phase === "closed");
   const closedText = await donateText(page);
   check("closed: /donate still takes gifts for next Christmas", (await page.locator('[data-testid="season-closed"]').count()) === 0 && closedText.includes("next Christmas") && (await page.locator('main:visible [data-testid="donor-ack"]').count()) === 1);
+  // M1: Dec 26-31 this season's pools are over (no more split runs; Jan 1 would keep them): a release goes to next Christmas.
+  const overGift = await paid(buildPaymentMetadata({ sos_purpose: "donation", sos_zip: ZIP_NEXT, sos_ack: DONOR_ACK_VERSIONS.kids, sos_ack_at: String(oldOpen), sos_pool: String(Y + 5), sos_pool_at: String(oldOpen), sos_designation: "zip" }), 2500, shareThis - 1200);
+  const overRel = await decide(overGift.pay!, "pool");
+  check("M1 released after this season's sharing is over → moved to next Christmas's pool (admin told)",
+    overGift.pay?.fulfilment === "review" && overRel.ok && overRel.moved && overRel.seasonYear === NEXT && (await inPool(NEXT, overGift.pay!.stripePaymentIntentId)), JSON.stringify(overRel));
   await setSeason({ freezeDate: freezeOpen, forceFrozen: true });
   check("simulated emergency force-freeze", (await getSeasonState()).phaseSource === "forced");
   const pausedText = await donateText(page);
@@ -297,6 +402,7 @@ try {
   await PlatformSettings.collection.deleteOne({ key: "platform" });
   if (savedSettings) await PlatformSettings.collection.insertOne(savedSettings);
   await DonationReceipt.collection.deleteMany({ stripePaymentIntentId: { $in: piIds } });
+  await AuditLog.collection.deleteMany({ actorUserId: new Types.ObjectId(reviewer) });
   await Payment.collection.deleteMany({ stripePaymentIntentId: { $in: piIds } });
   await StripeEvent.collection.deleteMany({ eventId: { $in: evtIds } });
   await Family.collection.deleteOne({ _id: parentFam._id });

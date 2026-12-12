@@ -92,7 +92,8 @@ try {
       document.querySelectorAll("main input").forEach((i) => i.removeAttribute("pattern")); // server must check
       document.querySelectorAll("main form [role=alert], main form [role=status]").forEach((a) => a.remove()); // wait for a FRESH result
     });
-    await ap.locator("main:visible button[type=submit]").click();
+    // The settings page has more than one form since Snap a Gift (its on/off switch): click THIS form's button.
+    await ap.locator("main:visible button[type=submit]", { hasText: "Save settings" }).click();
     // The form's own result (the page also has a "fee isn't set" alert outside the form).
     const result = ap.locator("main:visible form [role=alert], main:visible form [role=status]").first();
     await result.waitFor({ timeout: 60_000 }).catch(async (e) => {
@@ -134,7 +135,12 @@ try {
 
   // 4. Server-side validation (browser hints removed); the typed choices are kept.
   await hydrated(visitor);
+  // "Whole program" is the default (owner 2026-12-12); "near me" changes the acknowledgment wording, so the tick is
+  // cleared and must be given again (review 2026-12-12, C2).
+  check("'whole program' is the default choice", await visitor.locator('main:visible input[name="scope"][value="all"]').isChecked());
   await visitor.check('main:visible input[name="scope"][value="zip"]');
+  check("switching to 'kids near me' clears the acknowledgment tick", !(await visitor.locator('main:visible [data-testid="donor-ack"]').isChecked()));
+  await visitor.locator('main:visible [data-testid="donor-ack"]').check();
   await visitor.fill('main:visible [name="zip"]', "12");
   await visitor.evaluate(() => document.querySelectorAll("main input").forEach((i) => i.removeAttribute("pattern")));
   await visitor.locator("main:visible button[type=submit]").click();
@@ -169,6 +175,42 @@ try {
   const tooBig = await sendEvent(buildPaymentMetadata({ sos_purpose: "donation" }), 6_000_000);
   check("$60,000 donation (over the cap) → review, not pooled", (await Payment.findOne({ stripePaymentIntentId: tooBig.piId }).lean())?.fulfilment === "review" && tooBig.status === 200);
   check("a gift held for review gets NO tax receipt", (await DonationReceipt.countDocuments({ stripePaymentIntentId: tooBig.piId })) === 0);
+
+  // 6b. The admin decides on gifts held for a check (review 2026-12-12, M1): admin /donations shows each one with its
+  //     Stripe id and ONLY the allowed choices; a stale form is refused (compare-and-set); a release is audited.
+  const tb = await Payment.findOne({ stripePaymentIntentId: tooBig.piId }).lean();
+  const refundedGift = await sendEvent(buildPaymentMetadata({ sos_purpose: "donation", sos_zip: "50588", sos_ack: DONOR_ACK_VERSION, sos_ack_at: String(Math.floor(Date.now() / 1000) - 60) }), 2500);
+  await Payment.updateOne({ stripePaymentIntentId: refundedGift.piId }, { $set: { refundedCents: 2500, needsReview: true, reviewReason: "Refund issued in Stripe (E2E)" } });
+  const refundedRow = await Payment.findOne({ stripePaymentIntentId: refundedGift.piId }).lean();
+  const donationsText = await text(ap, `${adminBase}/donations`);
+  const row = ap.locator(`main:visible li[data-payment="${String(tb!._id)}"]`);
+  check("admin /donations lists the held gift with its Stripe payment id and real instructions",
+    donationsText.includes(tooBig.piId) && donationsText.includes("Find the payment in the Stripe dashboard") && !donationsText.includes("Check each one in Stripe"));
+  check("over-the-cap gift: release to pool (all children) / general fund / keep are offered",
+    (await row.locator('[data-testid="review-pool"]').count()) === 1 && (await row.locator('[data-testid="review-general"]').count()) === 1 && (await row.locator('[data-testid="review-keep"]').count()) === 1 &&
+      (await row.innerText()).includes("Release to pool (all children)"));
+  const refundedLi = ap.locator(`main:visible li[data-payment="${String(refundedRow!._id)}"]`);
+  check("a refunded gift offers ONLY 'keep held'", (await refundedLi.locator('[data-testid="review-pool"]').count()) === 0 && (await refundedLi.locator('[data-testid="review-general"]').count()) === 0 && (await refundedLi.locator('[data-testid="review-keep"]').count()) === 1);
+  // Stale form: the gift changes under the open page (as a refund/dispute webhook would) → refused, nothing written.
+  await Payment.updateOne({ _id: tb!._id }, { $set: { reviewReason: `${tb!.reviewReason} | changed meanwhile (E2E)` } });
+  await row.locator("button[type=submit]:not([disabled])").waitFor({ timeout: 60_000 }); // hydrated (Split now may stay disabled)
+  await row.locator('[data-testid="review-pool"]').check();
+  await row.locator('[data-testid="review-confirm"]').check();
+  await row.locator("button[type=submit]").click();
+  await row.getByText("Something changed meanwhile").waitFor({ timeout: 60_000 });
+  check("stale review form refused (compare-and-set), gift still held for a check", (await Payment.findOne({ _id: tb!._id }).lean())?.needsReview === true);
+  await text(ap, `${adminBase}/donations`);
+  await row.locator("button[type=submit]:not([disabled])").waitFor({ timeout: 60_000 }); // hydrated (Split now may stay disabled)
+  await row.locator('[data-testid="review-pool"]').check();
+  await row.locator('[data-testid="review-confirm"]').check();
+  await row.locator("button[type=submit]").click();
+  await row.getByText("Released to the Christmas").waitFor({ timeout: 60_000 });
+  const tbAfter = await Payment.findOne({ _id: tb!._id }).lean();
+  check("released: held for all children, flag cleared, decision + audit recorded; no receipt (no acknowledgment) and not re-flagged",
+    tbAfter?.fulfilment === "held" && tbAfter.designation === "allKids" && tbAfter.needsReview === false && tbAfter.adminReview?.choice === "pool" &&
+      (await AuditLog.countDocuments({ actorUserId: admin.id, action: "donation.review", targetId: tb!._id })) === 1 &&
+      (await DonationReceipt.countDocuments({ stripePaymentIntentId: tooBig.piId })) === 0 && (await row.innerText()).includes("No tax receipt"));
+  await text(ap, `${adminBase}/settings`); // the settings steps below use this tab
 
   // 7. Waiting receipts (as if Stripe gave the donor's email): switching receipts on from TODAY
   //    sends today's gift, never one from before the start day.

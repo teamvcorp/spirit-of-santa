@@ -17,7 +17,6 @@
  * idempotency key (`receipt/<receiptNo>`, 24 h) stops a duplicate request.
  */
 import "server-only";
-import { createHash } from "node:crypto";
 import { connectDb, DonationReceipt, Payment, trusted } from "@repo/db";
 import { sendEmail } from "@repo/email";
 import { formatCents } from "@repo/lib/format";
@@ -25,6 +24,8 @@ import { ackAllowsReceipt } from "@repo/lib/donor-ack";
 import { getStripe } from "./client.ts";
 import { formatLongDate } from "@repo/lib/format";
 import { getSeasonYear } from "@repo/lib/season";
+import { giftMoment } from "@repo/lib/donations";
+import { receiptNumber } from "./donation-rules.ts";
 import { getPlatformSettings } from "./settings.ts";
 
 const MAX_ATTEMPTS = 5;
@@ -34,24 +35,32 @@ const isDuplicateKey = (err: unknown) => (err as { code?: number }).code === 110
  * Create (once) the receipt for a RECORDED community donation. Safe to call repeatedly.
  * `link` = the family app's /donate page (put in the email).
  */
-export async function ensureDonationReceipt(piId: string, link: string): Promise<void> {
+export type ReceiptOutcome = "exists" | "created" | "notEligible" | "noAck";
+
+export async function ensureDonationReceipt(piId: string, link: string): Promise<ReceiptOutcome> {
   await connectDb();
-  if (await DonationReceipt.exists({ stripePaymentIntentId: piId })) return;
+  if (await DonationReceipt.exists({ stripePaymentIntentId: piId })) return "exists";
   // Only a gift that really went into a pool (not one held for review).
   const pay = await Payment.findOne({ stripePaymentIntentId: piId, purpose: "donation", status: "succeeded", fulfilment: trusted({ $in: ["held", "credited", "retained", "general"] }) })
-    .select("amountCents seasonYear createdAt succeededAt donorAck designation zip")
+    .select("amountCents seasonYear createdAt succeededAt paidAt donorAck designation zip adminReview")
     .lean();
-  if (!pay) return;
+  if (!pay) return "notEligible";
+  // The gift's date = when the donor PAID (Payment.paidAt), not when our webhook processed it (review 2026-12-12, M2).
+  const donatedAt = giftMoment(pay);
   // No receipt without the donor's acknowledgment (owner 2026-11-18), except gifts made before that rule.
   // The donate form and its server action both require the box, so this only skips a gift that somehow lacks it.
-  if (!ackAllowsReceipt({ donorAck: pay.donorAck, donatedAt: pay.succeededAt ?? pay.createdAt ?? new Date() })) {
-    // Visible to an admin (the payments review list), never silently dropped (review 2026-11-18). No donor data logged.
-    await Payment.updateOne(
-      { stripePaymentIntentId: piId, needsReview: trusted({ $ne: true }) },
-      { $set: { needsReview: true, reviewReason: "No donor acknowledgment recorded: no tax receipt was sent" } },
-    );
-    console.warn("[receipts] no donor acknowledgment on a donation: no receipt (flagged for admin)");
-    return;
+  if (!ackAllowsReceipt({ donorAck: pay.donorAck, donatedAt })) {
+    // Visible to an admin (admin /donations, "held for a check"), never silently dropped (review 2026-11-18). No donor
+    // data logged. NOT re-flagged once an admin has decided on this gift (adminReview set): they released it knowing
+    // it has no acknowledgment, so it stays without a receipt instead of bouncing back onto the list.
+    if (!pay.adminReview?.decidedAt) {
+      await Payment.updateOne(
+        { stripePaymentIntentId: piId, needsReview: trusted({ $ne: true }) },
+        { $set: { needsReview: true, reviewReason: "No donor acknowledgment recorded: no tax receipt was sent" } },
+      );
+      console.warn("[receipts] no donor acknowledgment on a donation: no receipt (flagged for admin)");
+    }
+    return "noAck";
   }
 
   // Donor email + name = what they typed in Stripe Checkout (we never ask for it ourselves).
@@ -66,12 +75,10 @@ export async function ensureDonationReceipt(piId: string, link: string): Promise
   } catch {
     // e.g. a test event with a made-up id: the row is still created (an admin can see it).
   }
-  const donatedAt = pay.succeededAt ?? pay.createdAt ?? new Date();
-  // From a hash of the FULL (case-sensitive) id: no two payments can share a number. The year in the number is the
-  // TAX year (the calendar year the gift was made, Central Time), NOT the pool year: since 2026-12-12 a December gift
-  // is pooled for next Christmas (seasonYear = next year), and a receipt dated Dec 12 2026 must not read "SOS-2027".
-  // For every gift before that change the two were the same year, so old numbers keep their meaning.
-  const receiptNo = `SOS-${getSeasonYear(donatedAt)}-${createHash("sha256").update(piId).digest("hex").slice(0, 12).toUpperCase()}`;
+  // The year in the number is the TAX year of the payment moment (Central Time), NOT the pool year: since 2026-12-12 a
+  // December gift is pooled for next Christmas (seasonYear = next year), and a receipt dated Dec 12 2026 must not read
+  // "SOS-2027". For every gift before that change the two were the same year, so old numbers keep their meaning.
+  const receiptNo = receiptNumber(piId, donatedAt);
   try {
     await DonationReceipt.create({
       stripePaymentIntentId: piId,
@@ -91,7 +98,9 @@ export async function ensureDonationReceipt(piId: string, link: string): Promise
     if (!isDuplicateKey(err)) throw err;
     // Normally another caller created THIS payment's receipt first. Anything else is a bug: say so.
     if (!(await DonationReceipt.exists({ stripePaymentIntentId: piId }))) console.error("[receipts] receipt number collision", receiptNo);
+    return "exists";
   }
+  return "created";
 }
 
 export type SendSummary = { sent: number; failed: number; waiting: number };

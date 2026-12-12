@@ -26,6 +26,8 @@ import { getStripe } from "./client.ts";
 import { parsePaymentMetadata, type PaymentMetadata } from "./metadata.ts";
 import { donationPoolCheck, type PoolProblem } from "./pool-check.ts";
 import { checkDesignation } from "@repo/lib/donations";
+import { ackFitsDesignation } from "@repo/lib/donor-ack";
+import { appendReviewReason } from "./donation-rules.ts";
 import { allocateForKid } from "@repo/wishlists/engine";
 import { payUpWindow } from "@repo/wishlists/payup";
 import { closePayLaterForDeed } from "./pay-later-links.ts";
@@ -160,6 +162,29 @@ async function donationPoolFor(pi: Stripe.PaymentIntent, meta: Extract<PaymentMe
   return donationPoolCheck({ claimedYear: meta.sos_pool ? Number(meta.sos_pool) : null, expectedYear: expected.poolYear, expectedShareAt: expected.shareAt, openedAt, paidAt });
 }
 
+/**
+ * The stored facts of a community gift, from OUR metadata (server-written), re-checked here:
+ *  - donorAck: which wording, when (proof for the receipt, @repo/lib/donor-ack). acceptedAt = when our server opened
+ *    the checkout right after the tick (sos_ack_at); the PaymentIntent's own time is only a fallback.
+ *  - storeId: which store gave (North Star badge), only from the server-side gift link.
+ *  - designation: re-derived from the gift itself (ZIP? store link?), never the label alone (checkDesignation). Old
+ *    checkouts without one keep the old "all kids"/ZIP promise (no field written).
+ *  - ackProblem: the recorded wording is the OTHER one (e.g. the general sentence on a ZIP gift; review 2026-12-12).
+ */
+function donationFieldsFor(pi: Stripe.PaymentIntent, meta: Extract<PaymentMetadata, { sos_purpose: "donation" }>) {
+  const ackAt = meta.sos_ack_at ? Number(meta.sos_ack_at) : pi.created;
+  const donorAck = meta.sos_ack ? { donorAck: { version: meta.sos_ack, acceptedAt: new Date(ackAt * 1000) } } : {};
+  const des = checkDesignation({ designation: meta.sos_designation, zip: meta.sos_zip ?? null, storeGift: !!meta.sos_store_id, hasPoolLabel: !!meta.sos_pool });
+  const fields = {
+    ...(meta.sos_zip ? { zip: meta.sos_zip } : {}),
+    ...donorAck,
+    ...(meta.sos_store_id ? { storeId: meta.sos_store_id } : {}),
+    ...(meta.sos_designation || meta.sos_pool ? { designation: des.designation } : {}), // legacy rows stay as they were
+  };
+  const ackProblem = ackFitsDesignation(meta.sos_ack, des.designation) ? null : ("ack_wording_mismatch" as const);
+  return { fields, des, ackProblem };
+}
+
 async function creditPaymentIntent(pi: Stripe.PaymentIntent): Promise<Outcome> {
   const meta = parsePaymentMetadata(pi.metadata);
   if (!meta) return ignored("not_ours"); // e.g. `stripe trigger` fixtures, other products
@@ -191,6 +216,9 @@ async function creditPaymentIntent(pi: Stripe.PaymentIntent): Promise<Outcome> {
             purpose: meta.sos_purpose,
             status: "succeeded",
             succeededAt: now,
+            // The moment the payer PAID (Stripe's clock; review 2026-12-12 M2): receipts date the gift by this, not by
+            // succeededAt (our processing time, which can be a day or more later when Stripe retries).
+            paidAt: new Date(pi.created * 1000),
             seasonYear,
             ...ids,
             amountCents: pi.amount_received,
@@ -202,10 +230,15 @@ async function creditPaymentIntent(pi: Stripe.PaymentIntent): Promise<Outcome> {
         { upsert: true, session, runValidators: true, setDefaultsOnInsert: true },
       );
     };
+    // Community gift: what it is for and what the donor agreed to, worked out ONCE here so that a gift held for a
+    // check keeps them too (zip, store, designation, acknowledgment): an admin may later release it to the right pool
+    // (admin /donations, donation-review.ts), which needs exactly these stored facts (review 2026-12-12, M1).
+    const donation = meta.sos_purpose === "donation" ? donationFieldsFor(pi, meta) : null;
     const review = async (reason: string) => {
-      // Keep the store link on a store gift held for review, so it still counts for that store once cleared.
-      const store = meta.sos_purpose === "donation" && meta.sos_store_id ? { storeId: meta.sos_store_id } : {};
-      await record("review", { needsReview: true, reviewReason: `Not credited: ${reason}`, ...store });
+      // Keep the store link (and for a gift: ZIP/designation/ack) on a payment held for review, so it still counts
+      // for that store, and can be released to its pool, once an admin clears it.
+      const keep = donation ? donation.fields : {};
+      await record("review", { needsReview: true, reviewReason: `Not credited: ${reason}`, ...keep });
       return processed(`review:${reason}`);
     };
 
@@ -244,25 +277,12 @@ async function creditPaymentIntent(pi: Stripe.PaymentIntent): Promise<Outcome> {
     // Community donation (Phase 5 slice 2b; owner 2026-12-12): a ZIP / all-kids gift is HELD in its pool until its
     // pool year's Dec 1 split; a "whole program" gift is GENERAL (unrestricted, Spirit of Santa's at once, never split).
     if (meta.sos_purpose === "donation") {
-      // The donor's acknowledgment (which wording, when): proof for the receipt (@repo/lib/donor-ack).
-      // acceptedAt = when our server opened the checkout right after the tick (sos_ack_at); the PaymentIntent's own
-      // time is only a fallback (with Checkout it is created at payment, later than the tick).
-      const ackAt = meta.sos_ack_at ? Number(meta.sos_ack_at) : pi.created;
-      const donorAck = meta.sos_ack ? { donorAck: { version: meta.sos_ack, acceptedAt: new Date(ackAt * 1000) } } : {};
-      // storeId: which store gave (North Star badge). From OUR metadata only (set server-side from the gift link).
-      // Designation re-derived from the gift itself (ZIP? store link?), never taken from the label alone
-      // (@repo/lib/donations checkDesignation). Old checkouts without one keep the old "all kids"/ZIP promise.
-      const des = checkDesignation({ designation: meta.sos_designation, zip: meta.sos_zip ?? null, storeGift: !!meta.sos_store_id, hasPoolLabel: !!meta.sos_pool });
-      const fields = {
-        ...(meta.sos_zip ? { zip: meta.sos_zip } : {}),
-        ...donorAck,
-        ...(meta.sos_store_id ? { storeId: meta.sos_store_id } : {}),
-        ...(meta.sos_designation || meta.sos_pool ? { designation: des.designation } : {}), // legacy rows stay as they were
-      };
-      // Pool label inconsistent (see pool-check.ts): the money is in, but it must not join ANY pool by itself. Held for
-      // an admin (listed on admin /donations), never shared or retained (cleanHeldDonations needs "held" + no flag),
-      // and no tax receipt until an admin clears it (receipts only for pooled gifts). Zip/ack/store kept for that.
-      const problem = pool?.problem ?? des.problem;
+      const { fields, des, ackProblem } = donation ?? donationFieldsFor(pi, meta);
+      // Pool label inconsistent (see pool-check.ts), designation or acknowledgment wording not matching the gift: the
+      // money is in, but it must not join ANY pool by itself. Held for an admin (admin /donations: release, general
+      // fund or keep), never shared or retained (cleanHeldDonations needs "held" + no flag), and no tax receipt until
+      // an admin releases it (receipts only for pooled/general gifts). Zip/ack/store kept for that.
+      const problem = pool?.problem ?? des.problem ?? ackProblem;
       if (problem) {
         await record("review", { ...fields, needsReview: true, reviewReason: `Community gift held for a check: ${problem} (pool ${seasonYear})` });
         return processed(`review:${problem}`);
@@ -439,19 +459,33 @@ async function onMissingPayment(piId: string): Promise<Outcome> {
 export async function onChargeRefunded(charge: Stripe.Charge): Promise<Outcome> {
   const piId = idOf(charge.payment_intent);
   if (!piId) return ignored("no_payment_intent");
-  const updated = await Payment.findOneAndUpdate(
-    { stripePaymentIntentId: piId },
-    {
-      // amount_refunded is cumulative; $max keeps the largest even if events arrive out of order.
-      $max: { refundedCents: charge.amount_refunded },
-      $set: {
-        needsReview: true,
-        reviewReason: "Refund issued in Stripe. Policy is no refunds; points were NOT taken back.",
-      },
-    },
-    { runValidators: true },
-  );
-  return updated ? processed("refund_recorded") : onMissingPayment(piId);
+  const done = await flagWithReason(piId, "Refund issued in Stripe. Policy is no refunds; points were NOT taken back.", {
+    // amount_refunded is cumulative; $max keeps the largest even if events arrive out of order.
+    $max: { refundedCents: charge.amount_refunded },
+  });
+  return done ? processed("refund_recorded") : onMissingPayment(piId);
+}
+
+/**
+ * Flag a payment for an admin and ADD `reason` to any reason already there (review 2026-12-12, M4): a refund or
+ * dispute on a gift already held for, say, a pool-label problem must not hide that first reason.
+ * Read-then-compare-and-set on the old text, so two events at the same moment can't drop each other's reason; a few
+ * tries, then RetryLaterError (Stripe redelivers). Returns false when there is no Payment row.
+ */
+async function flagWithReason(piId: string, reason: string, more: Record<string, unknown> = {}, extraSet: Record<string, unknown> = {}): Promise<boolean> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const existing = await Payment.findOne({ stripePaymentIntentId: piId }).select({ reviewReason: 1 }).lean<{ reviewReason?: string }>();
+    if (!existing) return false;
+    const before = existing.reviewReason ?? null;
+    const res = await Payment.updateOne(
+      // null matches a missing field too; a string is a plain equality (no operator, so sanitizeFilter is fine).
+      { stripePaymentIntentId: piId, reviewReason: before },
+      { ...more, $set: { ...extraSet, needsReview: true, reviewReason: appendReviewReason(before, reason) } },
+      { runValidators: true },
+    );
+    if (res.matchedCount === 1) return true;
+  }
+  throw new RetryLaterError(`review_reason_busy:${piId}`);
 }
 
 // ── charge.dispute.created / .closed ─────────────────────────────────────────────────
@@ -467,17 +501,10 @@ export async function onDispute(dispute: Stripe.Dispute): Promise<Outcome> {
   if (current && TERMINAL_DISPUTE.has(current) && !TERMINAL_DISPUTE.has(dispute.status)) {
     return ignored("stale_dispute_status");
   }
-  await Payment.updateOne(
-    { stripePaymentIntentId: piId },
-    {
-      $set: {
-        dispute: { stripeDisputeId: dispute.id, status: dispute.status, amountCents: dispute.amount },
-        needsReview: true,
-        reviewReason: `Chargeback ${dispute.status}. Points were NOT taken back (no-refunds policy).`,
-      },
-    },
-    { runValidators: true },
-  );
+  // A won dispute stays flagged too: an admin releases the gift (admin /donations) once they've seen it (M5).
+  await flagWithReason(piId, `Chargeback ${dispute.status}. Points were NOT taken back (no-refunds policy).`, {}, {
+    dispute: { stripeDisputeId: dispute.id, status: dispute.status, amountCents: dispute.amount },
+  });
   return processed(`dispute:${dispute.status}`);
 }
 

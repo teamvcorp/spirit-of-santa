@@ -128,6 +128,11 @@ export const AUDIT_ACTIONS = [
   "helper.purge",
   "settings.update",
   "donations.split",
+  /**
+   * An admin decided on a community gift held for a check (admin /donations; @repo/payments/donation-review):
+   * details = { choice, from: { fulfilment, seasonYear, designation }, to: {...}, moved, receipt }. Ids/states only.
+   */
+  "donation.review",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
@@ -136,7 +141,7 @@ const auditLogSchema = new Schema(
     /** Who did it. Absent = the system (e.g. the daily job deleting addresses no gift needs). */
     actorUserId: objectId("User", false),
     action: { type: String, enum: AUDIT_ACTIONS, required: true },
-    targetType: { type: String, enum: ["store", "user", "item", "season", "deed_type", "kid", "family", "deed", "settings", "donation_split", "wish_list_item", "photo_gift_request", "deed_offer", "family_helper"], required: true },
+    targetType: { type: String, enum: ["store", "user", "item", "season", "deed_type", "kid", "family", "deed", "settings", "donation_split", "wish_list_item", "photo_gift_request", "deed_offer", "family_helper", "payment"], required: true },
     targetId: { type: Schema.Types.ObjectId, required: true },
     /** Small JSON of what changed, e.g. { from: "pending", to: "approved", discountBps: 2000 }. */
     details: { type: Schema.Types.Mixed },

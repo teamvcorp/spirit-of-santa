@@ -14,11 +14,11 @@
  *    and again by the webhook.
  */
 import "server-only";
-import { connectDb, Payment } from "@repo/db";
+import { connectDb, KEPT_MONEY_MATCH, Payment } from "@repo/db";
 import { parseDollarsToCents } from "@repo/lib/format";
 import { DONATION_PRESETS_CENTS, MAX_CHECKOUT_MS, MAX_DONATION_CENTS, MAX_STORE_GIFT_CENTS, MIN_CHECKOUT_MS, MIN_DONATION_CENTS, STORE_GIFT_PRESETS_CENTS } from "@repo/lib/limits";
 import { consumeStoreGift, peekStoreGift } from "@repo/stores/store-gifts";
-import { DONOR_ACK_VERSION } from "@repo/lib/donor-ack";
+import { DONOR_ACK_VERSIONS, donorAckKindFor, type DonorAckKind } from "@repo/lib/donor-ack";
 import { designationFor } from "@repo/lib/donations";
 import { donationPool } from "@repo/stores/season";
 import { NOT_OFFERED_PAYMENT_METHODS, paymentMethodConfig } from "./checkout.ts";
@@ -72,6 +72,8 @@ export async function startCommunityDonation(
     locale: "en" | "es";
     news?: boolean;
     ack: boolean;
+    /** WHICH acknowledgment wording the form showed when the box was ticked (general | kids; review 2026-12-12). */
+    ackKind: DonorAckKind;
     /** A store's single-use gift link (?store=): the ONLY way a store id reaches the checkout (server-side). */
     storeToken?: string;
   },
@@ -101,13 +103,16 @@ export async function startCommunityDonation(
   // What the gift is for, decided HERE (owner 2026-12-12): no ZIP = "whole program" (general, unrestricted) for the
   // public, but a store's gift link keeps today's "all children" split (owner: store gifts go to kids).
   const designation = designationFor(zip, !!store);
+  // The tick only counts for the sentence that was on screen: if the form showed the other wording (a stale tab, a
+  // hand-made POST), refuse with the "ack" error so the donor ticks again under the right text. Nothing is charged.
+  if (input.ackKind !== donorAckKindFor(designation)) return { ok: false, error: "ack" };
   const metadata = buildPaymentMetadata({
     sos_purpose: "donation",
     sos_designation: designation,
     ...(zip ? { sos_zip: zip } : {}),
     sos_locale: input.locale,
     ...(input.news ? { sos_news: "1" as const } : {}),
-    sos_ack: DONOR_ACK_VERSION,
+    sos_ack: DONOR_ACK_VERSIONS[input.ackKind], // one version per wording: the Payment proves which sentence was agreed to
     sos_ack_at: String(Math.floor(now.getTime() / 1000)),
     ...(store ? { sos_store_id: store.storeId } : {}),
     sos_pool: String(win.poolYear),
@@ -174,9 +179,10 @@ export async function communityDonationStatus(sessionId: string): Promise<"recei
 export async function poolDonationTotal(poolYear: number): Promise<{ cents: number; gifts: number }> {
   await connectDb();
   const [row] = await Payment.aggregate<{ cents: number; gifts: number }>([
-    // Every kind counts (owner 2026-12-12: whole-program gifts too), but only money that went where it was meant to:
-    // a gift held for review is not "given" yet. Aggregate stage: raw operators (sanitizeFilter doesn't apply).
-    { $match: { purpose: "donation", status: "succeeded", seasonYear: poolYear, fulfilment: { $in: ["held", "credited", "retained", "general"] } } },
+    // Every kind counts (owner 2026-12-12: whole-program gifts too), but only money that went where it was meant to
+    // AND stayed (review 2026-12-12, M3): not held for review, not refunded, not disputed (unless won), not flagged.
+    // Same rule as the split and the admin totals (KEPT_MONEY_MATCH). Aggregate stage: raw operators.
+    { $match: { purpose: "donation", status: "succeeded", seasonYear: poolYear, fulfilment: { $in: ["held", "credited", "retained", "general"] }, ...KEPT_MONEY_MATCH } },
     { $group: { _id: null, cents: { $sum: "$amountCents" }, gifts: { $sum: 1 } } },
   ]);
   return { cents: row?.cents ?? 0, gifts: row?.gifts ?? 0 };

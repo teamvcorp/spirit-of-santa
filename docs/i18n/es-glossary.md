@@ -103,7 +103,12 @@ for each) and should be changed to the "Use" form.
 | donor | **donante** | — | Not *donador*. |
 | donation link / gift link | **enlace de donación** (store) / **enlace para donar** (child page) | — | — |
 | pool / shared equally | **fondo** / **repartir en partes iguales** | — | — |
-| share-out (Dec 1) | **reparto** | Admin only. Family copy says "se reparten". | — |
+| whole program (gift choice, 2026-12-12) | **todo el programa** | "Da Magia Navideña a todo el programa"; admin "las de \"todo el programa\"". | Not *programa entero*, *programa completo*. |
+| kids near me / near you (gift choice) | **niños cerca de ti** | tú register in every sentence that speaks to the donor ("las donaciones para los niños cerca de ti"). Only the radio label, which the donor says in the first person like the English "kids near me", is "Da Magia Navideña a los niños cerca de mí"; admin copy quoting that label says "niños cerca de mí". It means ONE exact ZIP code, not a radius. | Not *niños cercanos*, *niños de tu zona*. |
+| unrestricted (gift) | **sin restricciones** | "una donación sin restricciones". | Not *libre*, *no restringida*. |
+| general fund | **fondo general** | Admin copy. | — |
+| donor acknowledgment (the box ticked before paying) | **confirmación del donante** | Admin copy (a:Donations review texts). The box itself is a full "Entiendo que…" sentence. | Not *reconocimiento* (a calque). |
+| after the platform fee | **después de descontar la comisión (de la plataforma)** | The fee is taken off the gift. | Calque *después de una comisión* (it reads "after some fee happened"). || share-out (Dec 1) | **reparto** | Admin only. Family copy says "se reparten". | — |
 | receipt | **recibo** | 19 of 19. | Not *comprobante*. |
 | fee: platform % | **comisión** | Admin and Terms. | — |
 | fee: $5 per child, partner fee | **cuota** ("cuota de registro", "cuota de socio fundador"); "un pago de $5" is fine in sentences | — | — |

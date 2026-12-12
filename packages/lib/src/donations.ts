@@ -42,3 +42,12 @@ export function checkDesignation(m: { designation?: DonationDesignation; zip?: s
   }
   return { designation: m.designation, problem: m.designation === expected ? null : "designation_mismatch" };
 }
+
+/**
+ * THE moment a gift was made, for its receipt date, receipt-number year and acknowledgment check (review 2026-12-12,
+ * M2): Payment.paidAt (Stripe's PaymentIntent.created = when the donor paid). Older rows have no paidAt: then the
+ * webhook processing time (succeededAt), then the row's creation. Never "now" unless the row has no date at all.
+ */
+export function giftMoment(p: { paidAt?: Date | null; succeededAt?: Date | null; createdAt?: Date | null }, fallback: Date = new Date()): Date {
+  return p.paidAt ?? p.succeededAt ?? p.createdAt ?? fallback;
+}

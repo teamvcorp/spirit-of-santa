@@ -23,7 +23,7 @@
  *  - Only the server decides amounts: nothing here comes from a browser.
  */
 import "server-only";
-import { AuditLog, cleanHeldDonations, connectDb, DonationSplit, ensureLock, Family, Kid, Payment, takeLock, Transaction, trusted, withTransaction, type DbSession } from "@repo/db";
+import { AuditLog, cleanHeldDonations, connectDb, DonationSplit, KEPT_MONEY_MATCH, ensureLock, Family, Kid, Payment, takeLock, Transaction, trusted, withTransaction, type DbSession } from "@repo/db";
 import { centsToCentipoints } from "@repo/lib/points";
 import { getSeasonYear, startOfDayInZone, type SeasonState } from "@repo/lib/season";
 import { getSeasonState } from "@repo/stores/season";
@@ -363,22 +363,7 @@ export async function nextPoolTotals(now = new Date()): Promise<{ seasonYear: nu
   return { seasonYear, pools: pools.map((p) => ({ zip: p.zip, paymentCount: p.paymentIds.length, totalCents: p.cents })) };
 }
 
-export type HeldForReview = { id: string; at: Date | null; amountCents: number; seasonYear: number; reason: string };
-
-/**
- * Admin /donations: community gifts that are paid but flagged (needsReview): an amount over the limit, a refund or
- * dispute, a missing acknowledgment, or a pool label the webhook could not confirm (pool-check.ts). They are never
- * shared or retained automatically, so an admin must SEE them. Newest first; reasons are our own fixed texts.
- */
-export async function listDonationsForReview(limit = 50): Promise<HeldForReview[]> {
-  await connectDb();
-  const rows = await Payment.find({ purpose: "donation", status: "succeeded", needsReview: true })
-    .select("succeededAt createdAt amountCents seasonYear reviewReason")
-    .sort({ createdAt: -1 })
-    .limit(limit)
-    .lean<{ _id: unknown; succeededAt?: Date; createdAt?: Date; amountCents: number; seasonYear: number; reviewReason?: string }[]>();
-  return rows.map((r) => ({ id: String(r._id), at: r.succeededAt ?? r.createdAt ?? null, amountCents: r.amountCents, seasonYear: r.seasonYear, reason: r.reviewReason ?? "" }));
-}
+// Gifts held for a check (list + admin decisions): @repo/payments/donation-review (review 2026-12-12, M1).
 
 /**
  * Admin /donations: whole-program (general, unrestricted) gifts per season (owner 2026-12-12). They are never split
@@ -389,7 +374,8 @@ export async function generalFundTotals(limit = 5): Promise<{ seasonYear: number
   await connectDb();
   // Aggregate stage: raw operators (sanitizeFilter doesn't apply to aggregation).
   const rows = await Payment.aggregate<{ _id: number; cents: number; gifts: number }>([
-    { $match: { purpose: "donation", status: "succeeded", fulfilment: "general", needsReview: { $ne: true } } },
+    // Money that stayed (KEPT_MONEY_MATCH: not refunded, not disputed unless won, not flagged): same rule as /donate.
+    { $match: { purpose: "donation", status: "succeeded", fulfilment: "general", ...KEPT_MONEY_MATCH } },
     { $group: { _id: "$seasonYear", cents: { $sum: "$amountCents" }, gifts: { $sum: 1 } } },
     { $sort: { _id: -1 } },
     { $limit: limit },

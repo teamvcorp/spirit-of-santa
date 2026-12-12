@@ -132,3 +132,20 @@ Before switching it on, follow `docs/plans/snap-launch-checklist.md`: `ANTHROPIC
 `BLOB_READ_WRITE_TOKEN` / the same Blob store on family + admin, `FAMILY_APP_URL` (admin + store), Anthropic Console
 spend limit + web search, `npm run db:sync-indexes` then `npm run db:seed-house-store`, lawyer + Spanish review, the
 offline eval, and the admin kill switch LAST.
+
+## 9. Rolling back a deployment (Vercel "Instant Rollback")
+
+- **Family app, December 1 to December 31: do NOT roll back past the "Donations open all year" change** (commit
+  702b097 and its review fixes, plan docs/plans/donate-year-round.md) unless /donate is paused first:
+  1. Admin → **Season** → **emergency freeze** (force-freeze) ON. /donate stops opening new checkouts.
+  2. Wait 24 hours: every checkout already open expires (they live at most 23.5 hours), and check in the Stripe
+     dashboard (Developers → Webhooks) that no delivery to the family app is failing or waiting for a retry.
+  3. Then roll back. Switch the freeze off only after rolling forward again.
+
+  Why: the older code files every community gift it records under the CALENDAR year and does not know
+  "whole program" gifts. In December that is the pool already shared out on Dec 1, so a gift paid in an open
+  checkout, or a webhook Stripe redelivers, would be stranded there (never shared, then kept by the Jan 1 season end),
+  and a whole-program gift would be pooled for kids.
+- Any other month, or the store/admin apps: rolling back is safe for the pool year (old and new code agree from
+  January 1 until the freeze date), but the older code would still pool a whole-program gift for all kids: prefer
+  rolling forward with a fix.

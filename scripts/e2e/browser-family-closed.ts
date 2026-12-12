@@ -78,6 +78,8 @@ try {
   for (const path of [`/kids/${kid._id}`, `/kids/${kid._id}/gifts`, `/kids/${kid._id}/deed`, "/k/not-a-real-token", "/d/not-a-real-token", "/parent/bonus", "/parent/payup", "/parent/register"]) {
     check(`closed: ${path} shows "Closed for Christmas"`, (await gateOn(page, path)) === "closed");
   }
+  // Review 2026-12-12 (C1): the closed card says Secret Santa gifts on /donate stay open (it's the one open door).
+  check("closed card: says Secret Santa gifts on the donation page stay open", (await closedCard(page).first().innerText()).includes("Secret Santa gifts on our donation page stay open."));
   check("closed card names January 1 and keeps parents' rights visible", (await closedCard(page).innerText()).includes("January 1") && (await closedCard(page).innerText()).includes("delete"));
   check("closed: /donate stays open (community gifts all year, no closed card)", (await gateOn(page, "/donate")) === null && (await page.locator("main:visible h1").first().innerText()).length > 0);
   await page.goto(`${base}/`);

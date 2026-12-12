@@ -607,7 +607,7 @@
     "all": "A todos los niños",
     "zipChoice": "A los niños de un código postal",
     "generalChoice": "Da Magia Navideña a todo el programa",
-    "generalHint": "Apoya todo lo que hace Spirit of Santa: los regalos de los niños y el funcionamiento del programa.",
+    "generalHint": "Una donación sin restricciones: Spirit of Santa decide cómo usarla, para los regalos de los niños o para mantener el programa. No se reparte en una fecha fija y no se le descuenta ninguna comisión.",
     "nearMeChoice": "Da Magia Navideña a los niños cerca de mí",
     "zipLabel": "Código postal",
     "zipNote": "Si ningún niño registrado vive en ese código postal cuando se repartan las donaciones, tu donación será para todos los niños.",
@@ -622,7 +622,7 @@
     "received": "¡Gracias! Tu donación está en el fondo y se repartirá entre los niños.",
     "receivedGeneral": "¡Gracias! Recibimos tu donación para todo el programa. Spirit of Santa la usará donde más ayude: en los regalos de los niños y en el funcionamiento del programa.",
     "processing": "¡Gracias! Estamos confirmando tu pago.",
-    "review": "Recibimos tu pago. Nuestro equipo lo revisará antes de repartirlo.",
+    "review": "Recibimos tu pago. Nuestro equipo lo revisará antes de usarlo.",
     "notPaid": "El pago no se completó. No se te cobró nada.",
     "unknown": "No encontramos ese pago.",
     "tryAgain": "Intentar de nuevo",
@@ -633,7 +633,7 @@
       "zip": "Escribe un código postal de 5 dígitos.",
       "closed": "Las donaciones de la comunidad no están abiertas ahora. Vuelve a consultar pronto.",
       "paused": "Las donaciones de la comunidad están en pausa por un momento. Vuelve a consultar pronto.",
-      "shareSoon": "Las donaciones de esta Navidad se reparten a la medianoche, hora del centro. Vuelve después de la medianoche para donar para la próxima Navidad.",
+      "shareSoon": "Las donaciones de esta Navidad se reparten a medianoche, hora del Centro. Vuelve después de la medianoche para donar para la próxima Navidad.",
       "invalid": "Algo salió mal con el formulario. Inténtalo de nuevo.",
       "rateLimited": "Demasiados intentos. Espera unos minutos e inténtalo de nuevo.",
       "stripe": "Los pagos no están disponibles ahora. Inténtalo más tarde.",
@@ -723,7 +723,7 @@
       },
       "donations": {
         "title": "Donaciones de la comunidad",
-        "body": "Las donaciones hechas en nuestra página se aceptan todo el año y son de dos tipos. Una donación para todo el programa es sin restricciones: Spirit of Santa decide cómo usarla, para regalos de los niños o para mantener el programa, y no se le descuenta ninguna comisión de la plataforma. Una donación para los niños cerca de ti es para los niños registrados en el código postal que elijas: estas donaciones se juntan y se reparten en partes iguales entre esos niños en la fecha de congelación (el 1 de diciembre, salvo que el sitio muestre otra fecha), después de una comisión de la plataforma que se muestra en la página antes de donar; si en ese momento no hay niños registrados en ese código postal, la donación es para todos los niños registrados. Desde la fecha de congelación, las donaciones nuevas para los niños cerca de ti se guardan para la próxima Navidad y se reparten en su fecha de congelación; la página de donaciones dice para qué Navidad es antes de que dones. Las donaciones que una tienda socia hace con su enlace de donación se reparten entre los niños de la misma manera."
+        "body": "Las donaciones hechas en nuestra página se aceptan todo el año y son de dos tipos. Una donación para todo el programa es sin restricciones: Spirit of Santa decide cómo usarla, para regalos de los niños o para mantener el programa, y no se le descuenta ninguna comisión de la plataforma. Una donación para los niños cerca de ti es para los niños registrados en el código postal que elijas: estas donaciones se juntan y se reparten en partes iguales entre esos niños en la fecha de congelación (el 1 de diciembre, salvo que el sitio muestre otra fecha), después de descontar la comisión de la plataforma, que se muestra en la página antes de donar; si en ese momento no hay niños registrados en ese código postal, la donación es para todos los niños registrados. Desde la fecha de congelación, las donaciones nuevas para los niños cerca de ti se guardan para la próxima Navidad y se reparten en su fecha de congelación; la página de donaciones dice para qué Navidad es antes de que dones. Las donaciones que una tienda socia hace con su enlace de donación son para todos los niños registrados, o para un código postal si la tienda lo elige, y se reparten de la misma manera, después de descontar la comisión de la plataforma."
       },
       "season": {
         "title": "La temporada y los regalos",
@@ -974,7 +974,7 @@
   "SeasonClosed": {
     "closed": {
       "title": "Cerrado por Navidad",
-      "body": "Los ayudantes de Santa descansan después de Navidad. Spirit of Santa vuelve a abrir el 1 de enero con una nueva temporada de Magia Navideña."
+      "body": "Los ayudantes de Santa descansan después de Navidad. Spirit of Santa vuelve a abrir el 1 de enero con una nueva temporada de Magia Navideña. Las donaciones de Santa Secreto en nuestra página de donaciones siguen abiertas."
     },
     "resetting": {
       "title": "Preparando la nueva temporada",
@@ -987,7 +987,7 @@
   "SeasonFrozen": {
     "christmas": {
       "title": "Todo funciona bien: es época de Navidad.",
-      "body": "Las listas de deseos están fijas y las donaciones se pausan desde el 1 de diciembre para que cada regalo llegue a tiempo. El 1 de enero, justo después de Navidad, podrás volver a elegir regalos, ganar Magia Navideña y usar todo Spirit of Santa."
+      "body": "Las listas de deseos están fijas desde el 1 de diciembre para que cada regalo llegue a tiempo, y las propinas, los enlaces para donar y la magia extra están en pausa. Las donaciones de Santa Secreto en nuestra página de donaciones siguen abiertas todo el año. El 1 de enero, justo después de Navidad, podrás volver a elegir regalos, ganar Magia Navideña y usar todo Spirit of Santa."
     },
     "paused": {
       "title": "Todo funciona bien: es solo una pausa breve.",

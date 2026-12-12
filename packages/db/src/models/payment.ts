@@ -57,8 +57,21 @@ const paymentSchema = new Schema(
     wishListItemId: objectId("WishListItem", false),
     /** Community donation: the split run that shared it (fulfilment then "credited"). */
     splitId: objectId("DonationSplit", false),
-    /** When the money arrived (first payment_intent.succeeded we processed). Receipt date. */
+    /**
+     * When the money arrived in OUR records (first payment_intent.succeeded we processed). This is webhook
+     * PROCESSING time: Stripe may deliver late or retry for days, so it is NOT the receipt date (see paidAt).
+     */
     succeededAt: Date,
+    /**
+     * The moment the donor PAID (review 2026-12-12, M2): Stripe's PaymentIntent.created, which with Checkout is set
+     * when the donor confirms payment (the PaymentIntent is made at that moment). It is in every webhook payload, so
+     * no extra Stripe call is needed (the Charge's own `created` would need one: latest_charge is only an id there).
+     * Used for the receipt date, the receipt number's tax year and the acknowledgment check, so a gift paid on
+     * Dec 31 whose webhook is processed on Jan 1 still counts for Dec 31. For bank debits (ACH) this is the
+     * AUTHORIZATION moment, not the later settlement: which one counts is a lawyer question (lawyer-packet 4b).
+     * Absent on payments recorded before 2026-12-12: readers fall back to succeededAt (giftMoment, @repo/lib/donations).
+     */
+    paidAt: Date,
     /**
      * The payer ticked "send me news" and the confirm email was claimed for sending (2026-11-12). Set by a
      * compare-and-set, so the webhook, its retries and the return page send it exactly ONCE between them.
@@ -106,7 +119,19 @@ const paymentSchema = new Schema(
 
     /** Admin attention needed (refund, dispute, failed checks). Cleared by an admin. */
     needsReview: { type: Boolean, default: false },
+    /** Why, in our own fixed words. A later event APPENDS ("earlier | later", appendReviewReason), never overwrites. */
     reviewReason: { type: String, maxlength: 300 },
+    /**
+     * The LATEST admin decision on a community gift held for a check (review 2026-12-12, M1; admin /donations,
+     * @repo/payments/donation-review). The full history is in AuditLog ("donation.review"). Its presence also tells
+     * the receipt code an admin already looked (a gift released without an acknowledgment is not re-flagged).
+     */
+    adminReview: {
+      choice: { type: String, enum: ["pool", "general", "keep"] },
+      decidedAt: Date,
+      byUserId: objectId("User", false),
+      fromFulfilment: { type: String, enum: PAYMENT_FULFILMENTS },
+    },
 
     checkoutSessionId: { type: String, match: /^cs_[A-Za-z0-9_]+$/ },
     paymentLinkId: { type: String, match: /^plink_[A-Za-z0-9]+$/ },

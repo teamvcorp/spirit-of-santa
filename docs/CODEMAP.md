@@ -490,7 +490,32 @@ Order: 1 admin MFA (DONE, 531ebe3 + review fixes) → 2 season controls (DONE, c
   designation + "Christmas {year}". Admin: next-Christmas pools, general-fund totals by year (generalFundTotals),
   nextPoolTotals, payouts year picker +1, store page next-Christmas total. ZIP pre-fill: apps/family/lib/donate-zip.ts
   (parent Family.zip, else Vercel US IP header; never stored/logged). Versions: TERMS/PRIVACY 2026-12-12,
-  DONOR_ACK donor-ack-2026-12-12. E2E browser-donate-year-round.ts (42) + browser-family-closed.ts (27, /donate never gated).
+  DONOR_ACK one version PER wording (donor-ack-2026-12-12g general / -12k kids). E2E browser-donate-year-round.ts (64) +
+  browser-family-closed.ts (28, /donate never gated) + browser-community-donate.ts (41, admin review form).
+  **Review fixes (2026-12-12):**
+  - **Gifts held for a check (M1)** = Payment purpose donation + needsReview. Admin /donations lists them a PAGE at a time
+    (?reviewPage, 25 each) with the Stripe id + a decision form: release to pool / count as general fund / keep held
+    (refund in Stripe). Service ONLY `decideDonationReview` + `listDonationsForReview` (@repo/payments/donation-review;
+    moved out of split.ts); rules PURE in @repo/payments/donation-rules (`reviewChoices`, `reviewTarget`,
+    `releaseDesignation` from STORED zip/store, `releasePoolYear`, `moneyGone`, `reviewCasFilter`; tests
+    packages/payments/test/donation-rules.test.ts). Refunded / not-won-disputed = keep only; credited/retained = "mark
+    checked" (fulfilment unchanged). Release year = donationPool(checkout open time) unless that pool is over (Dec 26+
+    or older) → the pool being collected now, admin told (`moved`). CAS on updatedAt + fulfilment + refund + dispute +
+    reason; ONE transaction with the audit row `donation.review` (targetType "payment"); then ensureDonationReceipt
+    (now returns an outcome; it never re-flags a gift an admin decided: Payment.adminReview). Action decideReviewAction
+    (Zod + requireRole admin; no refresh() so the row keeps its result).
+  - **Receipt moment (M2):** Payment.paidAt = PaymentIntent.created (in every webhook payload; Charge.created would need
+    an API call). `giftMoment` (@repo/lib/donations) = paidAt ?? succeededAt ?? createdAt for receipt date, number
+    (`receiptNumber`, donation-rules) and the ack check. ACH = authorization moment (lawyer §4b question).
+  - **Money that stayed (M3/M5):** `KEPT_MONEY_MATCH` (aggregate) / `keptMoneyFilter()` (find) in @repo/db held-donations
+    = refundedCents 0 + dispute.status in [null, "won"] + needsReview ≠ true; used by cleanHeldDonations,
+    poolDonationTotal and generalFundTotals (they now agree). A WON dispute stays flagged until an admin releases it.
+  - **Reasons append (M4):** refund/dispute webhooks go through `flagWithReason` (handlers.ts: read + CAS on the old
+    reason, 3 tries then RetryLaterError) + pure `appendReviewReason` ("earlier | later", 300 max, earlier text cut).
+  - **Ack (C2):** the form sends `ackKind` (general|kids) and unticks on a scope change; the service refuses a kind that
+    doesn't fit the designation (`donorAckKindFor`); the webhook holds a mismatch (`ackFitsDesignation` →
+    ack_wording_mismatch). review() now keeps zip/designation/ack/store on ANY donation held for review.
+  - Rollback warning: docs/PRODUCTION-SETUP.md §9 (December: force-freeze + 24 h wait first).
 
 ## Phase 6 (wish lists + fulfilment) decisions (user, 2026-11-06)
 

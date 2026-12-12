@@ -43,10 +43,13 @@ export const PARENT_CONSENT_VERSION = "2026-12-09";
 // in the child's gift history. PENDING LAWYER REVIEW.
 // i (2026-12-09, deed helpers H5): "Good-deed helpers and requests" section + the news section names helpers and people
 // who ask. PENDING LAWYER REVIEW (lawyer-packet §5d).
-export const PRIVACY_VERSION = "2026-12-09";
+// j (2026-12-12, year-round /donate): the visitors section says the donation page may SUGGEST a ZIP code (family
+// account, or approximate location from our hosting provider's IP lookup) and only uses it if the donor keeps it for a
+// "kids near me" gift. Not about children, so PARENT_CONSENT_VERSION is unchanged. PENDING LAWYER REVIEW (§4b).
+export const PRIVACY_VERSION = "2026-12-12";
 
 /** Terms of Service version shown on /terms (bump with any change). */
-export const TERMS_VERSION = "2026-12-09"; // 2026-12-09: "Good-deed helpers and requests" section (18+, safe public places, never contact a child, no background checks; PENDING LAWYER REVIEW §5d) · 2026-11-06b: "Christmas Magic" · 2026-11-07: season section · 2026-11-07b: DRAFT label removed, Spanish fixes · 2026-11-08: what the rate covers + surprise gift payments · 2026-12-05: "Snap a Gift" section (banned categories, SoS buys + holds, substitutes, no cash refunds; PENDING LAWYER REVIEW)
+export const TERMS_VERSION = "2026-12-12"; // 2026-12-12: "Community donations" now taken all year in two kinds (whole program = unrestricted, no fee; kids near me = that ZIP, as before); ZIP gifts from the freeze date on are kept for NEXT Christmas's share-out (owner; PENDING LAWYER REVIEW §4b; display-only version, no re-accept) · 2026-12-09: "Good-deed helpers and requests" section (18+, safe public places, never contact a child, no background checks; PENDING LAWYER REVIEW §5d) · 2026-11-06b: "Christmas Magic" · 2026-11-07: season section · 2026-11-07b: DRAFT label removed, Spanish fixes · 2026-11-08: what the rate covers + surprise gift payments · 2026-12-05: "Snap a Gift" section (banned categories, SoS buys + holds, substitutes, no cash refunds; PENDING LAWYER REVIEW)
 
 /**
  * Pay-later text consent (registered with the carriers, docs/vendor/twilio.md). Stored with each

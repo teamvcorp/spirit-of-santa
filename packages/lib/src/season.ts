@@ -236,6 +236,29 @@ export function payUpPeriod(dates: { freeze: string }): { opensAt: Date; closesA
   return { opensAt, closesAt, lastPayDay: new Date(closesAt.getTime() - 1) };
 }
 
+/**
+ * THE pool-year rule for a community gift (/donate, store gift links): which Christmas's pool does a gift made at
+ * `at` belong to? Pure, unit-tested (packages/lib/test/season.test.ts); owner 2026-12-12 "it needs to be open year round".
+ *
+ *  - Before this season's freeze DATE (Dec 1 by default, or the admin's date): this Christmas (s.year). Those
+ *    pools are shared out on the freeze date.
+ *  - From the start of the freeze date on (frozen Dec 1-25, closed Dec 26-31): NEXT Christmas (s.year + 1).
+ *    This season's pools are being (or were) shared out, so a later gift must never land in them: it would be
+ *    stranded there and kept by the season end instead of reaching children.
+ *  - Jan 1, while last season's reset is still running ("resetting"): the calendar year is already the new one,
+ *    so it is the new season's pool. The reset only retains LAST season's held gifts, so this is safe.
+ *  - The admin's emergency force-freeze does NOT move the pool: nothing is shared before the freeze DATE.
+ *
+ * Teaching note: this compares calendar DAYS in the season time zone ("YYYY-MM-DD" strings sort correctly), the same
+ * way resolveSeason decides the phase, so "Dec 1" flips at Central-Time midnight for every server and visitor.
+ * `s` must be the season of `at`'s calendar year (getSeasonState(at)); anything else is a programming error.
+ */
+export function donationPoolYear(at: Date, s: Pick<SeasonState, "year" | "dates">): number {
+  const today = isoDay(calendarDateIn(at));
+  if (Number(today.slice(0, 4)) !== s.year) throw new RangeError("donationPoolYear: season state is for another year");
+  return today < s.dates.freeze ? s.year : s.year + 1;
+}
+
 /** The newest season whose gifts may ship now (for database filters: `seasonYear <= newestShippableYear`). */
 export const newestShippableYear = (s: Pick<SeasonState, "year" | "shipping">) => (s.shipping.open ? s.year : s.year - 1);
 

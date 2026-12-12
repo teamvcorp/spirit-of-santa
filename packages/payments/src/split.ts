@@ -7,7 +7,12 @@
  *    server constant ($1.50 = 1 point). Rounding leftovers stay with the platform.
  *  - A ZIP pool with no registered kids rolls into "all kids" (the /donate page says so).
  *  - Gifts recorded after a run stay "held" and are shared by the NEXT run: the cron runs daily
- *    from the freeze to the end of the season, so late gifts are never stranded.
+ *    from the freeze to the end of the season, so late gifts are never stranded. ("Late" = paid BEFORE the
+ *    freeze but recorded after it, e.g. a webhook Stripe redelivered: its pool is still this season's.)
+ *  - Which gifts are in a season's pools is decided by Payment.seasonYear = the POOL year (owner 2026-12-12:
+ *    /donate is open all year; a gift made from the freeze on is stamped NEXT year by the webhook, rule
+ *    donationPoolYear). So this season's runs (heldPools(season.year)) never see next Christmas's gifts, and next
+ *    December's runs pick them up with no extra code. Same for the season end and the pay-up wait.
  *
  * Safety:
  *  - Runs only while the season is FROZEN (Dec 1-25), and only after an admin chose the fee.
@@ -20,7 +25,7 @@
 import "server-only";
 import { AuditLog, cleanHeldDonations, connectDb, DonationSplit, ensureLock, Family, Kid, Payment, takeLock, Transaction, trusted, withTransaction, type DbSession } from "@repo/db";
 import { centsToCentipoints } from "@repo/lib/points";
-import { startOfDayInZone, type SeasonState } from "@repo/lib/season";
+import { getSeasonYear, startOfDayInZone, type SeasonState } from "@repo/lib/season";
 import { getSeasonState } from "@repo/stores/season";
 import { sweepAllocations } from "@repo/wishlists/engine";
 import { getPlatformSettings } from "./settings.ts";
@@ -333,6 +338,7 @@ export async function listDonationSplits(limit = 20) {
   return rows.map((r) => ({
     id: String(r._id),
     at: r.createdAt,
+    seasonYear: r.seasonYear,
     trigger: r.trigger,
     feeBps: r.feeBps,
     totalCents: r.totalCents,
@@ -340,4 +346,53 @@ export async function listDonationSplits(limit = 20) {
     kidsCredited: r.kidsCredited,
     creditedCentipoints: r.creditedCentipoints,
   }));
+}
+
+export type HeldPoolTotal = { zip: string | null; paymentCount: number; totalCents: number };
+
+/**
+ * Admin /donations: NEXT Christmas's pools (owner 2026-12-12: /donate is open all year, so from the Dec 1 share-out on
+ * gifts wait for next Christmas). Totals only, grouped like the split (ZIP or "all kids"); no fee/kids planning: that
+ * is decided on next year's share-out day with the fee and children of that day. Same rule as the split
+ * (cleanHeldDonations), so what is shown here is exactly what next December's split will see.
+ */
+export async function nextPoolTotals(now = new Date()): Promise<{ seasonYear: number; pools: HeldPoolTotal[] }> {
+  await connectDb();
+  const seasonYear = getSeasonYear(now) + 1;
+  const pools = await heldPools(seasonYear);
+  return { seasonYear, pools: pools.map((p) => ({ zip: p.zip, paymentCount: p.paymentIds.length, totalCents: p.cents })) };
+}
+
+export type HeldForReview = { id: string; at: Date | null; amountCents: number; seasonYear: number; reason: string };
+
+/**
+ * Admin /donations: community gifts that are paid but flagged (needsReview): an amount over the limit, a refund or
+ * dispute, a missing acknowledgment, or a pool label the webhook could not confirm (pool-check.ts). They are never
+ * shared or retained automatically, so an admin must SEE them. Newest first; reasons are our own fixed texts.
+ */
+export async function listDonationsForReview(limit = 50): Promise<HeldForReview[]> {
+  await connectDb();
+  const rows = await Payment.find({ purpose: "donation", status: "succeeded", needsReview: true })
+    .select("succeededAt createdAt amountCents seasonYear reviewReason")
+    .sort({ createdAt: -1 })
+    .limit(limit)
+    .lean<{ _id: unknown; succeededAt?: Date; createdAt?: Date; amountCents: number; seasonYear: number; reviewReason?: string }[]>();
+  return rows.map((r) => ({ id: String(r._id), at: r.succeededAt ?? r.createdAt ?? null, amountCents: r.amountCents, seasonYear: r.seasonYear, reason: r.reviewReason ?? "" }));
+}
+
+/**
+ * Admin /donations: whole-program (general, unrestricted) gifts per season (owner 2026-12-12). They are never split
+ * and pay no platform fee, so they are shown apart from the pools. Newest season first; only money that stayed
+ * (refunded/disputed ones are flagged and listed under "held for a check" instead).
+ */
+export async function generalFundTotals(limit = 5): Promise<{ seasonYear: number; cents: number; gifts: number }[]> {
+  await connectDb();
+  // Aggregate stage: raw operators (sanitizeFilter doesn't apply to aggregation).
+  const rows = await Payment.aggregate<{ _id: number; cents: number; gifts: number }>([
+    { $match: { purpose: "donation", status: "succeeded", fulfilment: "general", needsReview: { $ne: true } } },
+    { $group: { _id: "$seasonYear", cents: { $sum: "$amountCents" }, gifts: { $sum: 1 } } },
+    { $sort: { _id: -1 } },
+    { $limit: limit },
+  ]);
+  return rows.map((r) => ({ seasonYear: r._id, cents: r.cents, gifts: r.gifts }));
 }

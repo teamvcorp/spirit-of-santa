@@ -17,6 +17,7 @@
 // Default import: mongoose is CommonJS, so named runtime imports fail under plain Node ESM.
 import mongoose, { type InferSchemaType, type Model } from "mongoose";
 const { Schema, model, models } = mongoose;
+import { DONATION_DESIGNATIONS } from "@repo/lib/donations";
 import { centipointsField, centsField, objectId, seasonYearField } from "./_shared.ts";
 
 /** What the money was for. Set by OUR server in PaymentIntent metadata, never by the payer. */
@@ -31,7 +32,13 @@ export const PAYMENT_STATUSES = ["succeeded", "failed", "canceled"] as const;
  * fulfilled = done, no points involved (child registrations: the kids were marked registered).
  */
 /** retained = community-donation money never shared, kept by the platform at season end (Jan 1 job). */
-export const PAYMENT_FULFILMENTS = ["credited", "held", "review", "none", "fulfilled", "retained"] as const;
+/**
+ * general = an UNRESTRICTED community gift ("Give Christmas Magic to the whole program", owner 2026-12-12): Spirit of
+ *           Santa's to use at once (children's gifts or running the program). Final state: never "held", so the
+ *           Dec 1 split, the season-end retain and the pay-up wait (cleanHeldDonations) never touch it, and no
+ *           platform fee is taken. Still gets its tax receipt (unrestricted-gift wording).
+ */
+export const PAYMENT_FULFILMENTS = ["credited", "held", "review", "none", "fulfilled", "retained", "general"] as const;
 
 const paymentSchema = new Schema(
   {
@@ -71,8 +78,14 @@ const paymentSchema = new Schema(
      * store's single-use gift link (metadata sos_store_id), never from a form. Drives the North Star badge.
      */
     storeId: objectId("Store", false),
-    /** Community donation (/donate) aimed at one US ZIP; absent = the "all kids" pool. */
+    /** Community donation (/donate) aimed at one US ZIP; absent = the "all kids" pool (or a general gift). */
     zip: { type: String, match: /^\d{5}$/ },
+    /**
+     * Community donation: what it is for (@repo/lib/donations, owner 2026-12-12). general = unrestricted (whole
+     * program), zip = children in that ZIP, allKids = all children (store gifts). ABSENT on gifts before 2026-12-12:
+     * they keep their old promise (no zip = all kids, split as before). Set by the webhook from re-checked metadata.
+     */
+    designation: { type: String, enum: DONATION_DESIGNATIONS },
 
     /** Money actually received (PaymentIntent.amount_received), USD cents. */
     amountCents: centsField(),

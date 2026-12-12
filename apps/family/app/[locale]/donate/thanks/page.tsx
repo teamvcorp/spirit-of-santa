@@ -26,10 +26,10 @@ async function Status({ searchParams }: { searchParams: PageProps<"/[locale]/don
   if (!(await publicLimit(await headers(), "view", 120))) return <Alert tone="error">{t("errors.rateLimited")}</Alert>;
   const sid = (await searchParams).session_id;
   const s = typeof sid === "string" ? await communityDonationStatus(sid) : null;
-  const msg = s === "received" ? t("received") : s === "processing" ? t("processing") : s === "review" ? t("review") : s === "open" ? t("notPaid") : t("unknown");
+  const msg = s === "received" ? t("received") : s === "receivedGeneral" ? t("receivedGeneral") : s === "processing" ? t("processing") : s === "review" ? t("review") : s === "open" ? t("notPaid") : t("unknown");
   return (
     <div className="flex flex-col gap-4">
-      <Alert tone={s === "received" || s === "processing" ? "info" : "error"}>{msg}</Alert>
+      <Alert tone={s === "received" || s === "receivedGeneral" || s === "processing" ? "info" : "error"}>{msg}</Alert>
       <Link href="/donate" className="underline underline-offset-4">
         {s === "open" ? t("tryAgain") : t("back")}
       </Link>

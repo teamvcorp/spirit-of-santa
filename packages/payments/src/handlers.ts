@@ -21,9 +21,11 @@ import { Deed, Kid, PayLaterRequest, Payment, Transaction, trusted, withTransact
 import { MAX_DONATION_CENTS, MAX_STORE_GIFT_CENTS, MAX_TIP_CENTS, MIN_DONATION_CENTS, MIN_TIP_CENTS, REGISTRATION_FEE_CENTS, MIN_STRIPE_CHARGE_CENTS } from "@repo/lib/limits";
 import { centsToCentipoints, centipointsToCents } from "@repo/lib/points";
 import { getSeasonYear } from "@repo/lib/season";
-import { getSeasonState, giftWindow } from "@repo/stores/season";
+import { donationPool, getSeasonState, giftWindow } from "@repo/stores/season";
 import { getStripe } from "./client.ts";
 import { parsePaymentMetadata, type PaymentMetadata } from "./metadata.ts";
+import { donationPoolCheck, type PoolProblem } from "./pool-check.ts";
+import { checkDesignation } from "@repo/lib/donations";
 import { allocateForKid } from "@repo/wishlists/engine";
 import { payUpWindow } from "@repo/wishlists/payup";
 import { closePayLaterForDeed } from "./pay-later-links.ts";
@@ -144,6 +146,20 @@ async function afterNewsOptIn(piId: string, source: "donor" | "tip", locale: "en
   }
 }
 
+/**
+ * Which pool a community gift joins (owner 2026-12-12: /donate open all year). Recomputed from the time OUR server
+ * opened the checkout (never the webhook's arrival time, never the year label alone): see pool-check.ts. Read
+ * BEFORE the money transaction (season reads are not part of it).
+ */
+async function donationPoolFor(pi: Stripe.PaymentIntent, meta: Extract<PaymentMetadata, { sos_purpose: "donation" }>): Promise<{ year: number; problem: PoolProblem | null }> {
+  const paidAt = new Date(pi.created * 1000);
+  // sos_pool_at = when the checkout was opened; checkouts from before 2026-12-12 only carry sos_ack_at (same moment).
+  const openedSec = meta.sos_pool_at ?? meta.sos_ack_at;
+  const openedAt = openedSec ? new Date(Number(openedSec) * 1000) : paidAt;
+  const expected = await donationPool(openedAt);
+  return donationPoolCheck({ claimedYear: meta.sos_pool ? Number(meta.sos_pool) : null, expectedYear: expected.poolYear, expectedShareAt: expected.shareAt, openedAt, paidAt });
+}
+
 async function creditPaymentIntent(pi: Stripe.PaymentIntent): Promise<Outcome> {
   const meta = parsePaymentMetadata(pi.metadata);
   if (!meta) return ignored("not_ours"); // e.g. `stripe trigger` fixtures, other products
@@ -151,7 +167,10 @@ async function creditPaymentIntent(pi: Stripe.PaymentIntent): Promise<Outcome> {
   const now = new Date();
   // Points join the kid's CURRENT balance, so the ledger row uses the season we're in now
   // (a pay-later link paid on Jan 2 counts toward the new season, after the Jan 1 reset).
-  const seasonYear = getSeasonYear(now);
+  // EXCEPT a community gift: its seasonYear is its POOL year (the Christmas it is shared for), which from the Dec 1
+  // share-out on is NEXT year. The split, season end, pay-up wait, receipts and admin totals all file it by that.
+  const pool = meta.sos_purpose === "donation" ? await donationPoolFor(pi, meta) : null;
+  const seasonYear = pool ? pool.year : getSeasonYear(now);
   const ids = {
     kidId: "sos_kid_id" in meta ? meta.sos_kid_id : undefined,
     familyId: "sos_family_id" in meta ? meta.sos_family_id : undefined,
@@ -163,7 +182,7 @@ async function creditPaymentIntent(pi: Stripe.PaymentIntent): Promise<Outcome> {
     const existing = await Payment.findOne({ stripePaymentIntentId: pi.id }).session(session).lean();
     if (existing?.status === "succeeded") return processed("already_recorded");
 
-    const record = async (fulfilment: "credited" | "held" | "review" | "fulfilled", extra: object = {}) => {
+    const record = async (fulfilment: "credited" | "held" | "review" | "fulfilled" | "general", extra: object = {}) => {
       await Payment.findOneAndUpdate(
         { stripePaymentIntentId: pi.id },
         {
@@ -222,7 +241,8 @@ async function creditPaymentIntent(pi: Stripe.PaymentIntent): Promise<Outcome> {
       return processed(`registered:${ids.length}`);
     }
 
-    // Community donation: HELD in its pool (zip or "all kids") until the Dec 1 split (Phase 5 slice 2b).
+    // Community donation (Phase 5 slice 2b; owner 2026-12-12): a ZIP / all-kids gift is HELD in its pool until its
+    // pool year's Dec 1 split; a "whole program" gift is GENERAL (unrestricted, Spirit of Santa's at once, never split).
     if (meta.sos_purpose === "donation") {
       // The donor's acknowledgment (which wording, when): proof for the receipt (@repo/lib/donor-ack).
       // acceptedAt = when our server opened the checkout right after the tick (sos_ack_at); the PaymentIntent's own
@@ -230,8 +250,31 @@ async function creditPaymentIntent(pi: Stripe.PaymentIntent): Promise<Outcome> {
       const ackAt = meta.sos_ack_at ? Number(meta.sos_ack_at) : pi.created;
       const donorAck = meta.sos_ack ? { donorAck: { version: meta.sos_ack, acceptedAt: new Date(ackAt * 1000) } } : {};
       // storeId: which store gave (North Star badge). From OUR metadata only (set server-side from the gift link).
-      await record("held", { ...(meta.sos_zip ? { zip: meta.sos_zip } : {}), ...donorAck, ...(meta.sos_store_id ? { storeId: meta.sos_store_id } : {}) });
-      return processed("held:donation");
+      // Designation re-derived from the gift itself (ZIP? store link?), never taken from the label alone
+      // (@repo/lib/donations checkDesignation). Old checkouts without one keep the old "all kids"/ZIP promise.
+      const des = checkDesignation({ designation: meta.sos_designation, zip: meta.sos_zip ?? null, storeGift: !!meta.sos_store_id, hasPoolLabel: !!meta.sos_pool });
+      const fields = {
+        ...(meta.sos_zip ? { zip: meta.sos_zip } : {}),
+        ...donorAck,
+        ...(meta.sos_store_id ? { storeId: meta.sos_store_id } : {}),
+        ...(meta.sos_designation || meta.sos_pool ? { designation: des.designation } : {}), // legacy rows stay as they were
+      };
+      // Pool label inconsistent (see pool-check.ts): the money is in, but it must not join ANY pool by itself. Held for
+      // an admin (listed on admin /donations), never shared or retained (cleanHeldDonations needs "held" + no flag),
+      // and no tax receipt until an admin clears it (receipts only for pooled gifts). Zip/ack/store kept for that.
+      const problem = pool?.problem ?? des.problem;
+      if (problem) {
+        await record("review", { ...fields, needsReview: true, reviewReason: `Community gift held for a check: ${problem} (pool ${seasonYear})` });
+        return processed(`review:${problem}`);
+      }
+      // Whole program: unrestricted, so it is final now. No pool, no fee, no split; still filed under its pool year
+      // (seasonYear) so admin totals and /donate's "given so far" count it for the season it was given toward.
+      if (des.designation === "general") {
+        await record("general", fields);
+        return processed(`general:donation:${seasonYear}`);
+      }
+      await record("held", fields);
+      return processed(`held:donation:${seasonYear}`);
     }
     // tip | bonus → credit points to the kid. Only a REGISTERED kid of that family (consent
     // verified): every checkout already requires it; this is the second layer (review 2026-11-06).

@@ -18,6 +18,7 @@ import "server-only";
 import { AuditLog, connectDb, Kid, Season, SeasonReset, withTransaction, type AuditAction } from "@repo/db";
 import {
   defaultSeasonDates,
+  donationPoolYear,
   getSeasonYear,
   resolveSeason,
   startOfDayInZone,
@@ -204,4 +205,36 @@ export async function giftWindow(now = new Date()): Promise<{ open: boolean; clo
   // at it. lastDay = the instant before, for "Giving closes after November 30".
   const closeAt = startOfDayInZone(s.dates.freeze);
   return { open: s.phase === "open", closeAt, lastDay: new Date(closeAt.getTime() - 1), paused: s.phaseSource === "forced" };
+}
+
+/** The freeze day ("YYYY-MM-DD") of season `year`, with the admin's date if one is set (next season's may be set early). */
+export async function seasonFreezeDay(year: number): Promise<string> {
+  await connectDb();
+  const doc = await loadSeason(year);
+  return doc?.freezeDate || defaultSeasonDates(year).freeze;
+}
+
+export type DonationPool = {
+  /** The Christmas a community gift made now is for (pure rule `donationPoolYear`, @repo/lib/season). */
+  poolYear: number;
+  /** True from this season's freeze date on (Dec 1 - Dec 31): the gift waits for NEXT Christmas. */
+  nextChristmas: boolean;
+  /** When that pool is shared out: start of its freeze date (Central-Time midnight). Checkouts must end by then. */
+  shareAt: Date;
+  /** The admin's emergency force-freeze is on (before the freeze date): /donate pauses like all giving. */
+  paused: boolean;
+};
+
+/**
+ * Community gifts (/donate + store gift links) are taken ALL YEAR (owner 2026-12-12); this says which pool a gift made
+ * at `now` joins and when that pool is shared. Single source for the /donate page, the checkout and the webhook.
+ * Unlike giftWindow (tips, bonus, donation links: they become a child's magic at once, so they stop at the freeze),
+ * a pooled gift just waits in its pool, so it never needs to close.
+ */
+export async function donationPool(now = new Date()): Promise<DonationPool> {
+  const s = await getSeasonState(now);
+  const poolYear = donationPoolYear(now, s);
+  // This season's freeze date is already in `s`; next season's may have its own admin date.
+  const shareDay = poolYear === s.year ? s.dates.freeze : await seasonFreezeDay(poolYear);
+  return { poolYear, nextChristmas: poolYear !== s.year, shareAt: startOfDayInZone(shareDay), paused: s.phaseSource === "forced" };
 }

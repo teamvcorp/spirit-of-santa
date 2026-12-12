@@ -59,8 +59,11 @@ export type EmailTemplates = {
   /**
    * Tax receipt for a community donation (Phase 5 slice 2). donorName = what the donor typed in
    * Stripe Checkout; org details typed by an admin. Body is multi-line (rendered with line breaks).
+   * christmas = "none", or the year of the Christmas the gift is shared for when that is a LATER year than the gift
+   * date (a December gift waits for next Christmas, owner 2026-12-12). Always set by our server, never by the donor.
+   * designation = general (unrestricted gift) | zip (for children in {zip}) | allKids | none (older rows: no line).
    */
-  donationReceipt: { link: string; receiptNo: string; amount: string; date: string; donorName: string; orgName: string; ein: string; orgAddress: string };
+  donationReceipt: { link: string; receiptNo: string; amount: string; date: string; donorName: string; orgName: string; ein: string; orgAddress: string; christmas: string; designation: string; zip: string };
   /**
    * Daily store digest (Phase 6 slice 3): gifts to SET ASIDE and gifts READY TO SHIP. Lists are
    * pre-built lines "2 × Bike (refs AB12CD, EF34GH)"; item names were typed by the store itself,

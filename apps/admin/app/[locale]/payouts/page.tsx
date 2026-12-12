@@ -31,7 +31,9 @@ async function Content({ searchParams }: Pick<Props, "searchParams">) {
   const current = getSeasonYear();
   const sp = await searchParams;
   const raw = sp.year;
-  const year = typeof raw === "string" && /^\d{4}$/.test(raw) && Number(raw) >= 2026 && Number(raw) <= current ? Number(raw) : current;
+  // Next season too (owner 2026-12-12): community gifts made from the Dec 1 share-out on are filed under NEXT
+  // Christmas (Payment.seasonYear = pool year), so that money is visible here in December.
+  const year = typeof raw === "string" && /^\d{4}$/.test(raw) && Number(raw) >= 2026 && Number(raw) <= current + 1 ? Number(raw) : current;
   const [owed, history, money, t, fees] = await Promise.all([owedByStore(), listPayouts(), seasonMoney(year), getTranslations("Payouts"), partnerFeesReceived(year)]);
   const today = isoDay(calendarDateIn(new Date()));
   // Just recorded (?paid=<id>): confirm it here (the store's owed row is gone by now).
@@ -73,7 +75,7 @@ async function Content({ searchParams }: Pick<Props, "searchParams">) {
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-lg font-semibold">{t("moneyTitle", { year })}</h2>
           <nav className="flex gap-3 text-sm" aria-label={t("seasons")}>
-            {[current - 1, current].filter((y) => y >= 2026).map((y) => (
+            {[current - 1, current, current + 1].filter((y) => y >= 2026).map((y) => (
               <Link key={y} href={`/payouts?year=${y}`} aria-current={y === year ? "page" : undefined} className={y === year ? "font-semibold" : "underline underline-offset-4"}>
                 {y}
               </Link>

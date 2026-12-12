@@ -11,7 +11,7 @@
  * Logos come only from the store's own upload (Store.logo, store app) = their permission.
  *
  * Christmas Magic donor (North Star): `christmasMagicDonorStoreIds` is the ONE place that decides it, from store-linked
- * gifts (≥ the admin threshold, this season). The star NEVER changes the order (hard rule): sorting ignores it.
+ * gifts (≥ the admin threshold for ONE Christmas: this season, or next Christmas once a December gift is pooled for it). The star NEVER changes the order (hard rule): sorting ignores it.
  */
 import "server-only";
 import { connectDb, Payment, PlatformSettings, Store, toObjectId, trusted, User } from "@repo/db";
@@ -30,12 +30,15 @@ export type Partner = { slug: string; name: string; status: PartnerStatus; logoU
  * Counts only money that really arrived and stayed: succeeded, in the pool / shared / kept, never refunded, never
  * disputed. Recognition only: it never changes order, ranking or anything else (hard rule).
  */
-/** Which store gifts COUNT (badge and admin totals): arrived and stayed, this season. Aggregate stage (not sanitized). */
-function countedStoreGifts(now: Date, storeId?: string) {
+/**
+ * Which store gifts COUNT (badge and admin totals): arrived and stayed, for the given pool years (Payment.seasonYear =
+ * the Christmas a gift is shared for). Aggregate stage (not sanitized).
+ */
+function countedStoreGifts(years: number[], storeId?: string) {
   return {
     purpose: "donation",
     status: "succeeded",
-    seasonYear: getSeasonYear(now),
+    seasonYear: { $in: years },
     storeId: storeId ? toObjectId(storeId) : { $exists: true, $ne: null },
     fulfilment: { $in: ["held", "credited", "retained"] },
     refundedCents: 0,
@@ -43,10 +46,17 @@ function countedStoreGifts(now: Date, storeId?: string) {
   };
 }
 
-/** One store's counted Christmas Magic gifts this season (admin store page). */
-export async function storeSeasonGiftCents(storeId: string, now = new Date()): Promise<number> {
+/**
+ * Badge years at `now`: this season, plus NEXT Christmas (owner 2026-12-12: /donate and store gift links are open all
+ * year, and from the Dec 1 share-out on a gift is pooled for next Christmas). Next year's pool can only hold gifts made
+ * after this season's freeze, so looking at it all year needs no season read: it is simply empty until December.
+ */
+const badgeYears = (now: Date) => [getSeasonYear(now), getSeasonYear(now) + 1];
+
+/** One store's counted Christmas Magic gifts for one Christmas (admin store page; default = this season). */
+export async function storeSeasonGiftCents(storeId: string, now = new Date(), seasonYear = getSeasonYear(now)): Promise<number> {
   await connectDb();
-  const [row] = await Payment.aggregate<{ cents: number }>([{ $match: countedStoreGifts(now, storeId) }, { $group: { _id: null, cents: { $sum: "$amountCents" } } }]);
+  const [row] = await Payment.aggregate<{ cents: number }>([{ $match: countedStoreGifts([seasonYear], storeId) }, { $group: { _id: null, cents: { $sum: "$amountCents" } } }]);
   return row?.cents ?? 0;
 }
 
@@ -55,12 +65,15 @@ export async function christmasMagicDonorStoreIds(now = new Date()): Promise<Set
   const settings = await PlatformSettings.findOne({ key: "platform" }).select("donorBadgeCents").lean();
   const threshold = settings?.donorBadgeCents;
   if (typeof threshold !== "number" || threshold < 1) return new Set();
-  const rows = await Payment.aggregate<{ _id: unknown }>([
-    { $match: countedStoreGifts(now) },
-    { $group: { _id: "$storeId", cents: { $sum: "$amountCents" } } },
+  // Summed PER CHRISTMAS (store, pool year), never across the two: the threshold is "gifts for one Christmas", so a
+  // store that gave half this season and half for next Christmas doesn't reach it by adding them up. The badge for
+  // this season still ends Jan 1 (owner); a December gift for next Christmas shows the star right away and keeps it.
+  const rows = await Payment.aggregate<{ _id: { s: unknown } }>([
+    { $match: countedStoreGifts(badgeYears(now)) },
+    { $group: { _id: { s: "$storeId", y: "$seasonYear" }, cents: { $sum: "$amountCents" } } },
     { $match: { cents: { $gte: threshold } } },
   ]);
-  return new Set(rows.map((r) => String(r._id)));
+  return new Set(rows.map((r) => String(r._id.s)));
 }
 
 type Raw = { _id: unknown; slug: string; name: string; status: string; ownerUserId?: unknown; logo?: { url?: string } | null };

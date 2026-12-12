@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { canShipGift, defaultSeasonDates, getSeasonPhase, getSeasonYear, isStoreItemWindowOpen, newestShippableYear, parseIsoDay, payUpPeriod, shipLate, resolveSeason, santaListStart, santaListYear, startOfDayInZone, validateSeasonDates } from "../src/season.ts";
+import { canShipGift, defaultSeasonDates, donationPoolYear, getSeasonPhase, getSeasonYear, isStoreItemWindowOpen, newestShippableYear, parseIsoDay, payUpPeriod, shipLate, resolveSeason, santaListStart, santaListYear, startOfDayInZone, validateSeasonDates } from "../src/season.ts";
 
 // Instants are given in UTC. Chicago is UTC-6 in Dec (CST) and UTC-5 in Oct (CDT).
 const at = (iso: string) => new Date(iso);
@@ -167,4 +167,36 @@ test("pay-up runs Dec 1-3 (Chicago days) after giving closes, from an admin-move
   assert.equal(p.closesAt.toISOString(), "2027-12-04T06:00:00.000Z"); // unfinished gifts drop off here
   assert.equal(p.lastPayDay.toISOString(), "2027-12-04T05:59:59.999Z"); // shown as 'until December 3'
   assert.equal(payUpPeriod({ freeze: "2027-11-29" }).closesAt.toISOString(), "2027-12-02T06:00:00.000Z"); // across months
+});
+
+// Owner 2026-12-12: /donate is open all year. donationPoolYear is THE rule for which Christmas a gift is for.
+test("donationPoolYear: before the freeze date = this Christmas, from Dec 1 00:00 Chicago = next Christmas", () => {
+  const s27 = (when: string, o = {}) => resolveSeason(at(when), o);
+  const pool = (when: string, o = {}) => donationPoolYear(at(when), s27(when, o));
+  assert.equal(pool("2027-06-15T12:00:00Z"), 2027); // mid-year
+  assert.equal(pool("2027-12-01T05:59:59Z"), 2027); // Nov 30 11:59:59 pm CST: last instant of this pool
+  assert.equal(pool("2027-12-01T06:00:00Z"), 2028); // Dec 1 12:00 am CST: share-out day → next Christmas
+  assert.equal(pool("2027-12-12T18:00:00Z"), 2028); // frozen, mid-December
+  assert.equal(pool("2027-12-26T06:00:00Z"), 2028); // Dec 26: site closed, still next Christmas
+  assert.equal(pool("2028-01-01T05:59:59Z"), 2028); // Dec 31 11:59:59 pm CST
+});
+
+test("donationPoolYear: Jan 1 while last season's reset runs belongs to the NEW season", () => {
+  const when = at("2028-01-01T08:00:00Z"); // Jan 1 2 am CST
+  const s = resolveSeason(when, { prevResetDone: false });
+  assert.equal(s.phase, "resetting");
+  assert.equal(donationPoolYear(when, s), 2028);
+});
+
+test("donationPoolYear: an admin-moved freeze date moves the switch; the emergency force-freeze does not", () => {
+  const o = { freezeDate: "2027-11-20" };
+  assert.equal(donationPoolYear(at("2027-11-20T05:59:00Z"), resolveSeason(at("2027-11-20T05:59:00Z"), o)), 2027); // Nov 19 11:59 pm CST
+  assert.equal(donationPoolYear(at("2027-11-20T06:00:00Z"), resolveSeason(at("2027-11-20T06:00:00Z"), o)), 2028); // Nov 20 00:00 CST
+  const forced = resolveSeason(at("2027-06-15T12:00:00Z"), { forceFrozen: true });
+  assert.equal(forced.phase, "frozen");
+  assert.equal(donationPoolYear(at("2027-06-15T12:00:00Z"), forced), 2027); // nothing is shared before the freeze DATE
+});
+
+test("donationPoolYear refuses a season state from another year (programming error)", () => {
+  assert.throws(() => donationPoolYear(at("2028-01-01T08:00:00Z"), resolveSeason(at("2027-12-31T12:00:00Z"))), RangeError);
 });

@@ -71,7 +71,7 @@
     "donationReceipt": {
       "subject": "Tu recibo de donación de {orgName}",
       "heading": "Gracias por tu donación",
-      "body": "Gracias por apoyar a los niños a través de Spirit of Santa, un programa de {orgName}.\n\nNúmero de recibo: {receiptNo}\nFecha: {date}\nMonto: {amount}\nDonante: {donorName}\n\n{orgName}, EIN {ein}\n{orgAddress}\n\nNo se proporcionaron bienes ni servicios a cambio de esta contribución. {orgName} es una organización exenta de impuestos según la sección 501(c)(3) del Código de Rentas Internas. Guarda este recibo para tus registros de impuestos.",
+      "body": "Gracias por apoyar a los niños a través de Spirit of Santa, un programa de {orgName}.{designation, select, general {\n\nEs una donación sin restricciones: Spirit of Santa decide cómo usarla, para regalos de los niños o para mantener el programa.} zip {\n\nEsta donación es para regalos de Navidad de los niños registrados en el código postal {zip}.} allKids {\n\nEsta donación es para regalos de Navidad de todos los niños registrados.} other {}}{christmas, select, none {} other {\n\nEsta donación se repartirá entre los niños para la Navidad de {christmas}.}}\n\nNúmero de recibo: {receiptNo}\nFecha: {date}\nMonto: {amount}\nDonante: {donorName}\n\n{orgName}, EIN {ein}\n{orgAddress}\n\nNo se proporcionaron bienes ni servicios a cambio de esta contribución. {orgName} es una organización exenta de impuestos según la sección 501(c)(3) del Código de Rentas Internas. Guarda este recibo para tus registros de impuestos.",
       "button": "Visitar Spirit of Santa"
     },
     "partnerFeeInvoice": {

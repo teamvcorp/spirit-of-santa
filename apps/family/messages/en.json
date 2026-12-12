@@ -27,8 +27,8 @@
     "familiesParentCta": "Go to the parent area",
     "santaEyebrow": "For Secret Santas",
     "santaTitle": "Turn kindness into a wish come true",
-    "santaBody": "Give to every child, or to children in one ZIP code. Gifts are pooled and shared equally on {day}.",
-    "santaBodyLater": "Secret Santa giving for this season has closed. It opens again on January 1.",
+    "santaBody": "Give Christmas Magic to the whole program, or to kids near you. Gifts to kids near you are pooled and shared equally on {day}.",
+    "santaBodyNext": "Give Christmas Magic to the whole program, or to kids near you. This Christmas's gifts are already shared; gifts to kids near you made now are pooled for next Christmas and shared equally on {day}.",
     "signUp": "Create a family account",
     "whoIsHere": "Who's doing good deeds today?",
     "noKidsYet": "No children added yet. A parent can add them in the parent area.",
@@ -106,7 +106,7 @@
       },
       "visitors": {
         "title": "Tips and donations from visitors",
-        "body": "If you scan a QR code to thank a child or give a tip or donation, card payments are handled by Stripe; we never see your card number. For donations we keep the name and email you type in Stripe's form so we can send your receipt."
+        "body": "If you scan a QR code to thank a child or give a tip or donation, card payments are handled by Stripe; we never see your card number. For donations we keep the name and email you type in Stripe's form so we can send your receipt. The donation page may suggest a ZIP code, taken from your family account or from your approximate internet location (as our hosting provider reports it). It is only used if you choose to give to kids near you and keep that ZIP code; otherwise we don't store it."
       },
       "texts": {
         "title": "Text messages",
@@ -597,23 +597,30 @@
   "Community": {
     "navLink": "Donate",
     "title": "Give to Spirit of Santa kids",
-    "intro": "Your gift becomes Christmas Magic for children who earn Christmas gifts with good deeds. Give to every child, or to children in one ZIP code.",
+    "intro": "Your gift helps children who earn Christmas gifts with good deeds. Give Christmas Magic to the whole program, or to kids near you.",
+    "nextChristmas": "This Christmas's gifts are already on their way. Christmas Magic given to kids now is shared out next Christmas, on {day}.",
     "how": "Gifts are pooled and shared equally among registered children on {day}. {fee} of each gift supports running Spirit of Santa; the rest becomes Christmas Magic ({rate} = 1 Christmas Magic).",
+    "howNearMe": "Gifts to kids near you are pooled by ZIP code and shared equally among the kids registered there on {day}. {fee} of each of those gifts supports running Spirit of Santa; the rest becomes Christmas Magic ({rate} = 1 Christmas Magic).",
     "charity": "Spirit of Santa is a program of {orgName} (EIN {ein}), a 501(c)(3) nonprofit. You'll get a tax receipt by email.",
-    "raised": "Given this season so far: {amount}",
+    "raised": "Given toward the {year} season so far: {amount}",
     "who": "Who should your gift help?",
     "all": "All children",
     "zipChoice": "Children in one ZIP code",
+    "generalChoice": "Give Christmas Magic to the whole program",
+    "generalHint": "Supports everything Spirit of Santa does: kids' gifts and keeping the program running.",
+    "nearMeChoice": "Give Christmas Magic to kids near me",
     "zipLabel": "ZIP code",
     "zipNote": "If no registered children live in that ZIP code when gifts are shared, your gift goes to all children.",
+    "nearMeZipNote": "Shared among kids registered in this exact ZIP code (not nearby ones). If none are registered there when gifts are shared, your gift goes to all registered kids.",
     "amount": "Amount",
     "other": "Other",
     "otherAmount": "Amount in dollars",
     "button": "Continue to payment",
-    "ack": "I understand this donation goes to Spirit of Santa, a program of {orgName}, to be used as Christmas Magic that provides presents to children. I will not receive any goods or services in return for this donation.",
+    "ack": "{kind, select, general {I understand this donation goes to Spirit of Santa, a program of {orgName}, as an unrestricted gift: Spirit of Santa decides how to use it, for children's presents or to keep the program running.} other {I understand this donation goes to Spirit of Santa, a program of {orgName}, to be used as Christmas Magic that provides presents to children.}} I will not receive any goods or services in return for this donation.",
     "final": "All gifts are final. Payments are handled by Stripe; we never see your card number.",
     "total": "Gift: {amount}",
     "received": "Thank you! Your gift is in the pool and will be shared among the children.",
+    "receivedGeneral": "Thank you! Your gift to the whole program is in. Spirit of Santa will use it where it helps most: kids' gifts and keeping the program running.",
     "processing": "Thank you! Your payment is being confirmed.",
     "review": "We got your payment. Our team will check it before it is shared.",
     "notPaid": "The payment wasn't completed. You haven't been charged.",
@@ -624,7 +631,9 @@
       "amount": "Choose an amount between {min} and {max}.",
       "ack": "Please tick the box to confirm you understand where your donation goes.",
       "zip": "Enter a 5-digit ZIP code.",
-      "closed": "Community gifts aren't open right now. They open with the Christmas season and close when the gifts are shared.",
+      "closed": "Community gifts aren't open right now. Please check back soon.",
+      "paused": "Community gifts are paused for a moment. Please check back soon.",
+      "shareSoon": "This Christmas's gifts are shared out at midnight Central Time. Please come back after midnight to give for next Christmas.",
       "invalid": "Something was wrong with the form. Please try again.",
       "rateLimited": "Too many tries. Please wait a few minutes and try again.",
       "stripe": "Payments aren't available right now. Please try again later.",
@@ -714,7 +723,7 @@
       },
       "donations": {
         "title": "Community donations",
-        "body": "Gifts on our donation page are pooled and shared equally among registered children when the season freezes (December 1). A platform fee, shown on the donation page before you give, supports running Spirit of Santa."
+        "body": "Gifts on our donation page are taken all year, in two kinds. A gift to the whole program is unrestricted: Spirit of Santa decides how to use it, for children's gifts or to keep the program running, and no platform fee is taken from it. A gift to kids near you is for children registered in the ZIP code you choose: these gifts are pooled and shared equally among those children on the freeze date (December 1 unless the site shows another date), after a platform fee shown on the donation page before you give; if no children are registered in that ZIP code then, the gift goes to all registered children. From the freeze date on, new gifts to kids near you are kept for the next Christmas and shared on its freeze date; the donation page says which Christmas before you give. Gifts a partner store makes through its gift link are shared among children the same way."
       },
       "season": {
         "title": "The season and gifts",

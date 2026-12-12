@@ -13,8 +13,13 @@
  */
 import { startOfDayInZone } from "./season.ts";
 
-/** History: "donor-ack-2026-11-18" = first wording (approved by the owner 2026-11-18). */
-export const DONOR_ACK_VERSION = "donor-ack-2026-11-18";
+/**
+ * History: "donor-ack-2026-11-18" = first wording (approved by the owner 2026-11-18).
+ * "donor-ack-2026-12-12" = the box now depends on the donor's choice (owner 2026-12-12): "whole program" says the gift
+ * is UNRESTRICTED (Spirit of Santa decides: children's presents or running the program); "kids near me" and store
+ * gifts keep the 2026-11-18 sentence. One version covers both variants (Community.ack is one ICU select).
+ */
+export const DONOR_ACK_VERSION = "donor-ack-2026-12-12";
 
 /** Stripe metadata / form value shape for any version (old versions must still parse in the webhook). */
 export const DONOR_ACK_VERSION_PATTERN = /^donor-ack-\d{4}-\d{2}-\d{2}[a-z]?$/;

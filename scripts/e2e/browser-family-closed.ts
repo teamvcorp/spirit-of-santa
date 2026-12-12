@@ -2,6 +2,8 @@
  * Real-browser E2E (Edge) for year-round slice 2: the family site is CLOSED Dec 26–31 and waits ("resetting") on
  * Jan 1 until last season's reset has run. Season pages show a friendly "back January 1" card; the parent area,
  * data rights (our-data, delete), sign-in and legal pages keep working; kid registration refuses server-side.
+ * /donate is NOT closed (owner 2026-12-12: community gifts are taken all year; browser-donate-year-round.ts checks
+ * its copy and checkout): here we only prove the closed card never covers it, closed or resetting.
  *
  *   node --conditions=react-server --env-file=apps/family/.env.local scripts/e2e/browser-family-closed.ts http://localhost:3000
  *
@@ -26,7 +28,8 @@ const PIN = "8159";
 const mongoose = await connectDb();
 if (!mongoose.connection.name.endsWith("_dev")) throw new Error("refusing: not a *_dev database");
 const Y = getSeasonYear();
-if ((await getSeasonState()).phase !== "open") throw new Error("refusing: run this while the season is open (it simulates the closure)");
+// Open or frozen (Jan 1 - Dec 25): the closure and the reset wait are both simulated from there.
+if (!["open", "frozen"].includes((await getSeasonState()).phase)) throw new Error("refusing: run this while the season is open or frozen (it simulates the closure)");
 if (await SeasonReset.exists({ seasonYear: Y - 1 })) throw new Error(`refusing: a real reset record for ${Y - 1} exists`);
 const savedSeason = await Season.collection.findOne({ year: Y });
 
@@ -72,10 +75,11 @@ try {
   // 1. CLOSED (simulated: today is this season's first closed day).
   await Season.collection.updateOne({ year: Y }, { $set: { closeDate: isoDay(calendarDateIn(new Date())) } }, { upsert: true });
   check("simulated closure is in effect", (await getSeasonState()).phase === "closed");
-  for (const path of [`/kids/${kid._id}`, `/kids/${kid._id}/gifts`, `/kids/${kid._id}/deed`, "/donate", "/k/not-a-real-token", "/d/not-a-real-token", "/parent/bonus", "/parent/payup", "/parent/register"]) {
+  for (const path of [`/kids/${kid._id}`, `/kids/${kid._id}/gifts`, `/kids/${kid._id}/deed`, "/k/not-a-real-token", "/d/not-a-real-token", "/parent/bonus", "/parent/payup", "/parent/register"]) {
     check(`closed: ${path} shows "Closed for Christmas"`, (await gateOn(page, path)) === "closed");
   }
   check("closed card names January 1 and keeps parents' rights visible", (await closedCard(page).innerText()).includes("January 1") && (await closedCard(page).innerText()).includes("delete"));
+  check("closed: /donate stays open (community gifts all year, no closed card)", (await gateOn(page, "/donate")) === null && (await page.locator("main:visible h1").first().innerText()).length > 0);
   await page.goto(`${base}/`);
   await page.locator('[data-testid="season-notice"]').waitFor({ timeout: 60_000 });
   check("home shows the closed banner", (await page.locator('[data-testid="season-notice"]').getAttribute("data-reason")) === "closed");
@@ -102,7 +106,7 @@ try {
   const anon = await (await browser.newContext()).newPage();
   for (const path of ["/privacy", "/terms", "/signin"]) check(`closed: ${path} still opens (no closed card)`, (await gateOn(anon, path)) === null);
   // Spanish (in this separate browser: visiting /es sets the language cookie for the rest of a session).
-  check("Spanish closed card", (await gateOn(anon, "/es/donate")) === "closed" && (await closedCard(anon).innerText()).includes("Cerrado por Navidad"));
+  check("Spanish closed card", (await gateOn(anon, "/es/k/not-a-real-token")) === "closed" && (await closedCard(anon).innerText()).includes("Cerrado por Navidad"));
 
   // 2. RESETTING (Jan 1 before last season's reset is done): same card, "getting ready" words.
   if (savedSeason) await Season.collection.replaceOne({ _id: savedSeason._id }, savedSeason);
@@ -112,6 +116,7 @@ try {
   const resetReason = await gateOn(page, `/kids/${kid._id}`);
   const resetText = resetReason ? await closedCard(page).innerText() : (await page.locator("main").first().innerText()).slice(0, 120);
   check("resetting: kid page shows 'Getting the new season ready'", resetReason === "resetting" && resetText.includes("Getting the new season ready"), `${resetReason}: ${resetText}`);
+  check("resetting: /donate stays open (a Jan 1 gift is the new season's, the reset never touches it)", (await gateOn(page, "/donate")) === null);
   await SeasonReset.collection.deleteOne({ seasonYear: Y - 1 });
   check("reset done: the kid page is back", (await gateOn(page, `/kids/${kid._id}`)) === null);
 

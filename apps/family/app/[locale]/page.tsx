@@ -20,6 +20,7 @@ import { CENTS_PER_POINT } from "@repo/lib/constants";
 import { formatCents, formatLongDate, formatPoints } from "@repo/lib/format";
 import { REGISTRATION_FEE_CENTS } from "@repo/lib/limits";
 import { intlLocale } from "@repo/lib/locales";
+import { donationWindow } from "@repo/payments/community";
 import { getPlatformSettings } from "@repo/payments/settings";
 import { NIGHT_SCOPE } from "@repo/ui/site-header";
 import { authOptions } from "@/auth";
@@ -184,11 +185,15 @@ async function FamiliesButton() {
   );
 }
 
-/** Secret Santa card text: the share-out day while giving is open; the charity line once admin Settings has it. */
+/**
+ * Secret Santa card text: the share-out day of the pool a gift made NOW joins (owner 2026-12-12: /donate is open all
+ * year, so in December it names NEXT Christmas's day; same rule as /donate via donationWindow), "paused" during the
+ * admin's emergency freeze; the charity line once admin Settings has it.
+ */
 async function SantaDetails() {
   await connection();
-  const [c, settings, t, community, locale] = await Promise.all([
-    homeCountdown(),
+  const [win, settings, t, community, locale] = await Promise.all([
+    donationWindow(),
     getPlatformSettings(),
     getTranslations("HomePage"),
     getTranslations("Community"),
@@ -197,11 +202,11 @@ async function SantaDetails() {
   return (
     <>
       <p className="m-0 leading-relaxed" style={{ color: "var(--t-santa-sub)" }}>
-        {c.phase === "open"
-          ? t("santaBody", { day: formatLongDate(c.freeze, locale) })
-          : c.phase === "paused"
-            ? t("santaBodyPaused")
-            : t("santaBodyLater")}
+        {win.paused
+          ? t("santaBodyPaused")
+          : win.nextChristmas
+            ? t("santaBodyNext", { day: formatLongDate(win.shareAt, locale, "long") })
+            : t("santaBody", { day: formatLongDate(win.shareAt, locale) })}
       </p>
       <Link href="/donate" className="sos-lift mt-2 inline-flex min-h-[50px] items-center self-start rounded-full px-6 font-extrabold no-underline" style={{ background: "var(--t-gold)", color: "#1b2a4a" }}>
         {t("ctaSanta")}

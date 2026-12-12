@@ -64,6 +64,46 @@ should the surprise checkout show the store price next to what the parent pays?*
   and a start date), every donation from that date gets an emailed receipt naming the receiving charity (The Von Der Becke Academy Corp, EIN 46-1005883; Edynsgate is a project of the Academy, not a separate charity).
   Until then no receipts are sent. *Is the receipt wording right for a tax deduction, given donors receive no goods?*
 
+## 4b. Donations all year + two kinds of gift (new 2026-12-12, PENDING LAWYER REVIEW; plan docs/plans/donate-year-round.md)
+
+- **All year.** The donation page now takes gifts all year, including December and the closed days after Christmas.
+  A gift to kids near you made before the freeze date (December 1 unless the site shows another) is shared that
+  December 1; one made from that day on is HELD ABOUT 12 MONTHS and shared on NEXT year's freeze date. The page says
+  which Christmas a gift is for, and its share-out date, before the donor pays.
+- **Two kinds of gift (owner decision 2026-12-12):**
+  - "Give Christmas Magic to the whole program" (the default choice) = an UNRESTRICTED gift to Spirit of Santa:
+    it decides how to use it (children's gifts or running the program). Not pooled, not split, no platform fee.
+  - "Give Christmas Magic to kids near me" = a RESTRICTED gift for children registered in that exact ZIP code,
+    shared equally on the freeze date after the platform fee shown before paying; if no child is registered in that
+    ZIP code then, it goes to all registered children (unchanged rule).
+  - Gifts made before 2026-12-12 with no ZIP keep their old promise ("shared equally among all registered
+    children"), and a partner store's gift-link gift without a ZIP is still shared among all registered children.
+- **Changed wording (EN + ES):**
+  - /terms "Community donations" rewritten for the two kinds + all year (TERMS_VERSION 2026-12-12; the repo rule is
+    "bump with any change"; display-only, nobody is asked to re-accept).
+  - /privacy "Visitors" adds: the donation page may suggest a ZIP code from the family account or the approximate
+    internet location our host reports; only used if the donor gives to kids near them and keeps it; otherwise not
+    stored (PRIVACY_VERSION 2026-12-12, same repo rule). We never use the browser's GPS location.
+  - Donor acknowledgment box: a new wording for whole-program gifts ("...as an unrestricted gift: Spirit of Santa
+    decides how to use it, for children's presents or to keep the program running."); the kids wording is unchanged.
+    Its meaning changed, so DONOR_ACK_VERSION is now donor-ack-2026-12-12 (every gift records the version it was
+    shown).
+  - Tax receipt email: adds one line saying what the gift is for: "This is an unrestricted gift: Spirit of Santa
+    decides how to use it..." / "This gift is for Christmas gifts for children registered in ZIP code {zip}." /
+    "...for all registered children." For a December gift to kids it also adds "This gift will be shared with
+    children for Christmas {year}". The receipt is still dated the day of the gift, and its number uses that
+    (tax) year.
+  - The donation page, its thank-you page and the home page Secret Santa card.
+- *Questions:*
+  - *Restricted vs unrestricted: is the "whole program" wording clear enough that the gift is unrestricted (it can
+    pay for running the program, not only children's gifts)? Does the ZIP gift create a donor restriction the charity
+    must track and honour (including the "no kids in that ZIP, all kids instead" fallback)?*
+  - *Holding a December ZIP gift about 12 months before it is shared: fine for the charity and for the donor's
+    deduction (made, and receipted, in the year it is paid)? Should the acknowledgment or receipt say more?*
+  - *Is the receipt wording above right for each kind (unrestricted / restricted to a ZIP)?*
+  - *Is suggesting a ZIP code from the visitor's approximate IP location (never stored unless used) acceptable as
+    written in the privacy notice?*
+
 ## 5. Text messages (pay-later links)
 
 One text per request with a payment link, after explicit opt-in (never pre-ticked); STOP/HELP honoured; number

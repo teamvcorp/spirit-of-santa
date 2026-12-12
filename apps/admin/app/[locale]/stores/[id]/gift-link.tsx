@@ -1,6 +1,7 @@
 "use client";
 /**
- * Store Christmas Magic gifts on the admin store page (founding partners slice 3): this season's counted total, the
+ * Store Christmas Magic gifts on the admin store page (founding partners slice 3): this season's counted total (and,
+ * once a December gift is pooled for next Christmas, that pool's total with its year: owner 2026-12-12), the
  * North Star status, and "Send gift link" (emails the store's CONFIRMED owner a single-use /donate?store= link).
  * Same feedback pattern as StoreActions: the notice lives here and takes focus.
  */
@@ -11,7 +12,7 @@ import { NorthStar } from "@repo/ui/partner-icons";
 import { sendGiftLinkAction } from "../actions";
 import { ActionForm } from "./store-actions";
 
-export function StoreGiftCard({ storeId, total, donor, threshold }: { storeId: string; total: string; donor: boolean; threshold: string | null }) {
+export function StoreGiftCard({ storeId, total, next, donor, threshold }: { storeId: string; total: string; next: { year: number; total: string } | null; donor: boolean; threshold: string | null }) {
   const t = useTranslations("StoreAdmin.gifts");
   const [notice, setNotice] = useState<string | null>(null);
   const noticeRef = useRef<HTMLDivElement>(null);
@@ -27,6 +28,11 @@ export function StoreGiftCard({ storeId, total, donor, threshold }: { storeId: s
       <p className="font-semibold" data-testid="store-gift-total">
         {t("total", { amount: total })}
       </p>
+      {next && (
+        <p className="font-semibold" data-testid="store-gift-next-total">
+          {t("nextTotal", { year: next.year, amount: next.total })}
+        </p>
+      )}
       <p className="flex items-center gap-1 text-sm">
         {donor && <NorthStar className="size-4" />}
         {threshold === null ? t("noBadge") : donor ? t("donorYes", { threshold }) : t("donorNo", { threshold })}

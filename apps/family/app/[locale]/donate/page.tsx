@@ -2,27 +2,31 @@
  * /donate: public community / corporate gifts (Phase 5 slice 2). No account needed.
  * States the rules plainly before anyone gives (user decisions 2026-11-06): pooled, shared
  * EQUALLY among registered kids at the freeze, the platform fee %, and the 501(c)(3) receipt
- * (only mentioned once receipts are switched on in admin). Open only while the season is open
- * AND an admin has set the fee.
+ * (only mentioned once receipts are switched on in admin). Needs an admin-set fee + charity name.
+ *
+ * OPEN ALL YEAR (owner 2026-12-12; the ads land here). So the giving form is NOT wrapped in <SeasonGate> (which
+ * hides kid/parent pages Dec 26-31 and during the Jan 1 reset): a pooled gift just waits for its share-out day.
+ * From Dec 1 on the page says the gift is for NEXT Christmas and names that share-out day (donationWindow:
+ * the one pool-year rule). Only the admin's emergency force-freeze pauses it.
  */
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import { getLocale, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { CENTS_PER_POINT } from "@repo/lib/constants";
-import { formatCents } from "@repo/lib/format";
+import { formatCents, formatLongDate } from "@repo/lib/format";
 import { STORE_GIFT_PRESETS_CENTS } from "@repo/lib/limits";
-import { donationWindow, seasonDonationTotal } from "@repo/payments/community";
+import { donationWindow, poolDonationTotal } from "@repo/payments/community";
 import { getPlatformSettings } from "@repo/payments/settings";
 import { peekStoreGift } from "@repo/stores/store-gifts";
 import { Alert } from "@repo/ui/alert";
 import { Card } from "@repo/ui/card";
 import { intlLocale as toIntlLocale } from "@repo/lib/locales";
 import { CommunityDonateForm } from "./donate-form";
-import { SeasonGate } from "@/components/season-gate";
 import { HiddenElf } from "@/components/hidden-elf";
 import { Illustration } from "@/components/illustration";
 import { PICTURES } from "@/lib/illustrations";
+import { suggestedDonationZip } from "@/lib/donate-zip";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("Community");
@@ -39,28 +43,44 @@ async function Content({ searchParams }: Pick<Props, "searchParams">) {
   // ?store=<token>: a store giving as itself through its single-use gift link (founding partners slice 3).
   const raw = (await searchParams).store;
   const storeToken = typeof raw === "string" ? raw.slice(0, 100) : undefined;
-  const [settings, win, total, t, locale, store] = await Promise.all([
+  const [settings, win, t, locale, store, suggestedZip] = await Promise.all([
     getPlatformSettings(),
     donationWindow(),
-    seasonDonationTotal(),
     getTranslations("Community"),
     getLocale(),
     storeToken ? peekStoreGift(storeToken) : null,
+    // "Kids near me" pre-fill (parent's family ZIP, else Vercel's IP ZIP). Never for a store's gift link.
+    storeToken ? undefined : suggestedDonationZip(),
   ]);
-  // The freeze moment is Central-Time midnight: show that calendar day in the page language.
+  // "Raised" = the pool being collected now (in December: next Christmas's, not the one already shared out).
+  const total = await poolDonationTotal(win.poolYear);
+  // The share-out moment is Central-Time midnight: show that calendar day in the page language. Next Christmas's day
+  // carries its year too ("December 1, 2027"), so nobody reads it as the Dec 1 that just passed.
   const intlLocale = toIntlLocale(locale);
-  const shareDay = new Intl.DateTimeFormat(intlLocale, { month: "long", day: "numeric", timeZone: "America/Chicago" }).format(win.freezeAt);
+  const shareDay = formatLongDate(win.shareAt, locale, win.nextChristmas ? "long" : "dayMonth");
   // The acknowledgment box names the charity: no name set → no gifts (the action refuses too).
   const open = win.open && settings.donationFeeBps !== null && settings.charity.legalName !== "";
   return (
     <div className="flex flex-col gap-4">
+      {/* From the Dec 1 share-out on: say plainly that this Christmas's gifts are already shared and when this one is. */}
+      {win.nextChristmas && open && (
+        <p className="rounded-xl border border-accent p-3 font-semibold" data-testid="next-christmas" data-pool-year={win.poolYear}>
+          {t("nextChristmas", { day: shareDay })}
+        </p>
+      )}
+      {/* The equal split + fee describe ONLY gifts to kids (owner 2026-12-12): "near me" on the public page, all
+          children/ZIP for a store's gift. A "whole program" gift is unrestricted: no split, no fee (its hint says so). */}
       {settings.donationFeeBps !== null && (
-        <p>{t("how", { day: shareDay, fee: percent(settings.donationFeeBps, intlLocale), rate: formatCents(CENTS_PER_POINT) })}</p>
+        <p>{t(storeToken ? "how" : "howNearMe", { day: shareDay, fee: percent(settings.donationFeeBps, intlLocale), rate: formatCents(CENTS_PER_POINT) })}</p>
       )}
       {settings.receiptsReady && (
         <p className="text-sm text-muted">{t("charity", { orgName: settings.charity.legalName, ein: settings.charity.ein })}</p>
       )}
-      {total.cents > 0 && <p className="font-semibold" data-testid="season-total">{t("raised", { amount: formatCents(total.cents) })}</p>}
+      {total.cents > 0 && (
+        <p className="font-semibold" data-testid="season-total">
+          {t("raised", { year: win.poolYear, amount: formatCents(total.cents) })}
+        </p>
+      )}
       {storeToken && !store && <Alert tone="error">{t("storeLinkInvalid")}</Alert>}
       {store && (
         <div className="flex flex-col gap-1 rounded-xl border border-accent p-3" data-testid="store-gift">
@@ -71,9 +91,9 @@ async function Content({ searchParams }: Pick<Props, "searchParams">) {
       {/* A store link that no longer works: NO public form here, or the store could give without credit (review
           2026-11-19). They ask for a fresh link instead. */}
       {storeToken && !store ? null : open ? (
-        <CommunityDonateForm orgName={settings.charity.legalName} {...(store && storeToken ? { storeToken } : {})} />
+        <CommunityDonateForm orgName={settings.charity.legalName} {...(store && storeToken ? { storeToken } : {})} {...(suggestedZip ? { suggestedZip } : {})} />
       ) : (
-        <Alert>{t("errors.closed")}</Alert>
+        <Alert>{t(settings.donationFeeBps !== null && settings.charity.legalName !== "" && win.paused ? "errors.paused" : "errors.closed")}</Alert>
       )}
     </div>
   );
@@ -82,16 +102,15 @@ async function Content({ searchParams }: Pick<Props, "searchParams">) {
 export default function CommunityDonatePage({ searchParams }: Props) {
   return (
     <main className="relative mx-auto w-full max-w-xl flex-1 p-6">
-      <SeasonGate>
-        <Card>
-          {/* Secret Santa picture (Firefly 2026-12-05), decorative. */}
-          <Illustration picture={PICTURES.secretSanta} sizes="(min-width: 640px) 528px, 90vw" className="mb-5 rounded-2xl" />
-          <Heading />
-          <Suspense fallback={null}>
-            <Content searchParams={searchParams} />
-          </Suspense>
-        </Card>
-      </SeasonGate>
+      {/* No <SeasonGate> here on purpose: community gifts are open all year (see the top of this file). */}
+      <Card>
+        {/* Secret Santa picture (Firefly 2026-12-05), decorative. */}
+        <Illustration picture={PICTURES.secretSanta} sizes="(min-width: 640px) 528px, 90vw" className="mb-5 rounded-2xl" />
+        <Heading />
+        <Suspense fallback={null}>
+          <Content searchParams={searchParams} />
+        </Suspense>
+      </Card>
       <HiddenElf page="donate" />
     </main>
   );

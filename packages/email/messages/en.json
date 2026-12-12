@@ -71,7 +71,7 @@
     "donationReceipt": {
       "subject": "Your donation receipt from {orgName}",
       "heading": "Thank you for your gift",
-      "body": "Thank you for supporting children through Spirit of Santa, a program of {orgName}.\n\nReceipt number: {receiptNo}\nDate: {date}\nAmount: {amount}\nDonor: {donorName}\n\n{orgName}, EIN {ein}\n{orgAddress}\n\nNo goods or services were provided in exchange for this contribution. {orgName} is a tax-exempt organization under section 501(c)(3) of the Internal Revenue Code. Please keep this receipt for your tax records.",
+      "body": "Thank you for supporting children through Spirit of Santa, a program of {orgName}.{designation, select, general {\n\nThis is an unrestricted gift: Spirit of Santa decides how to use it, for children's gifts or to keep the program running.} zip {\n\nThis gift is for Christmas gifts for children registered in ZIP code {zip}.} allKids {\n\nThis gift is for Christmas gifts for all registered children.} other {}}{christmas, select, none {} other {\n\nThis gift will be shared with children for Christmas {christmas}.}}\n\nReceipt number: {receiptNo}\nDate: {date}\nAmount: {amount}\nDonor: {donorName}\n\n{orgName}, EIN {ein}\n{orgAddress}\n\nNo goods or services were provided in exchange for this contribution. {orgName} is a tax-exempt organization under section 501(c)(3) of the Internal Revenue Code. Please keep this receipt for your tax records.",
       "button": "Visit Spirit of Santa"
     },
     "partnerFeeInvoice": {

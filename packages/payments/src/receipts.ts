@@ -9,7 +9,8 @@
  *
  * Only gifts ON/AFTER the admin's "receipts cover gifts from" day are ever sent a receipt (that
  * is when the charity arrangement took effect); earlier ones stay "pending" and are counted apart.
- * Only POOLED gifts (fulfilment held/credited) get a receipt: one held for review does not.
+ * Only POOLED gifts (fulfilment held/credited/retained) and GENERAL (unrestricted, owner 2026-12-12) gifts get a
+ * receipt: one held for review does not. The email says what the gift is for (designation).
  * The charity's details are stored on the receipt when sent (`issuer`), never rewritten later.
  *
  * No double emails: each send first CLAIMS the row (compare-and-set on `attempts`), and Resend's
@@ -23,6 +24,7 @@ import { formatCents } from "@repo/lib/format";
 import { ackAllowsReceipt } from "@repo/lib/donor-ack";
 import { getStripe } from "./client.ts";
 import { formatLongDate } from "@repo/lib/format";
+import { getSeasonYear } from "@repo/lib/season";
 import { getPlatformSettings } from "./settings.ts";
 
 const MAX_ATTEMPTS = 5;
@@ -36,8 +38,8 @@ export async function ensureDonationReceipt(piId: string, link: string): Promise
   await connectDb();
   if (await DonationReceipt.exists({ stripePaymentIntentId: piId })) return;
   // Only a gift that really went into a pool (not one held for review).
-  const pay = await Payment.findOne({ stripePaymentIntentId: piId, purpose: "donation", status: "succeeded", fulfilment: trusted({ $in: ["held", "credited", "retained"] }) })
-    .select("amountCents seasonYear createdAt succeededAt donorAck")
+  const pay = await Payment.findOne({ stripePaymentIntentId: piId, purpose: "donation", status: "succeeded", fulfilment: trusted({ $in: ["held", "credited", "retained", "general"] }) })
+    .select("amountCents seasonYear createdAt succeededAt donorAck designation zip")
     .lean();
   if (!pay) return;
   // No receipt without the donor's acknowledgment (owner 2026-11-18), except gifts made before that rule.
@@ -64,15 +66,21 @@ export async function ensureDonationReceipt(piId: string, link: string): Promise
   } catch {
     // e.g. a test event with a made-up id: the row is still created (an admin can see it).
   }
-  // From a hash of the FULL (case-sensitive) id: no two payments can share a number.
-  const receiptNo = `SOS-${pay.seasonYear}-${createHash("sha256").update(piId).digest("hex").slice(0, 12).toUpperCase()}`;
+  const donatedAt = pay.succeededAt ?? pay.createdAt ?? new Date();
+  // From a hash of the FULL (case-sensitive) id: no two payments can share a number. The year in the number is the
+  // TAX year (the calendar year the gift was made, Central Time), NOT the pool year: since 2026-12-12 a December gift
+  // is pooled for next Christmas (seasonYear = next year), and a receipt dated Dec 12 2026 must not read "SOS-2027".
+  // For every gift before that change the two were the same year, so old numbers keep their meaning.
+  const receiptNo = `SOS-${getSeasonYear(donatedAt)}-${createHash("sha256").update(piId).digest("hex").slice(0, 12).toUpperCase()}`;
   try {
     await DonationReceipt.create({
       stripePaymentIntentId: piId,
       receiptNo,
-      seasonYear: pay.seasonYear,
+      seasonYear: pay.seasonYear, // the POOL year (which Christmas it is shared for)
+      ...(pay.designation ? { designation: pay.designation } : {}),
+      ...(pay.zip ? { zip: pay.zip } : {}),
       amountCents: pay.amountCents,
-      donatedAt: pay.succeededAt ?? pay.createdAt ?? new Date(),
+      donatedAt,
       email,
       donorName,
       locale,
@@ -127,6 +135,13 @@ export async function sendPendingReceipts(opts: { onlyPiId?: string; limit?: num
           orgName: issuer.legalName,
           ein: issuer.ein,
           orgAddress: issuer.address || "-",
+          // The receipt stays dated the day the gift was made (tax year unchanged); when the gift waits for a LATER
+          // Christmas (a December gift), the email also says which one, so the donor isn't surprised.
+          // Never for a general gift: it is not shared out at a Christmas, Spirit of Santa uses it (owner 2026-12-12).
+          christmas: r.designation !== "general" && r.seasonYear > getSeasonYear(r.donatedAt) ? String(r.seasonYear) : "none",
+          // What the gift is for: unrestricted (general) / children in a ZIP / all children; "none" = older receipt rows.
+          designation: r.designation ?? "none",
+          zip: r.zip ?? "",
         },
         idempotencyKey: `receipt/${r.receiptNo}`,
       });

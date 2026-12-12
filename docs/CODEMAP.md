@@ -387,11 +387,11 @@ Order: 1 admin MFA (DONE, 531ebe3 + review fixes) → 2 season controls (DONE, c
   share one set of amount limits (TIP_PRESETS/MIN/MAX_TIP_CENTS).
 - **Slice 2a community donations (DONE, split = 2b):** public `/donate` (+ `/donate/thanks`, header "Donate" link):
   "all children" or one ZIP, presets $25/$50/$100/$250, $5–$50,000 (`DONATION_*` in @repo/lib/limits; webhook
-  re-checks). Open only while the season is OPEN (before the freeze, when pools split) AND an admin has set the fee
+  re-checks). Open only while the season is OPEN (SUPERSEDED 2026-12-12: open ALL YEAR, see "Donations all year" below) AND an admin has set the fee
   (the fee must be stated before anyone gives). Checkout expires by the freeze. Payment = purpose `donation`,
   fulfilment `held`, `zip` on the Payment. Page shows the season total only (no per-ZIP numbers: privacy). ZIP with no
   registered kids at split time → goes to all kids (stated on the page; implement in 2b).
-  `@repo/payments/community` (startCommunityDonation, communityDonationStatus, donationWindow, seasonDonationTotal),
+  `@repo/payments/community` (startCommunityDonation, communityDonationStatus, donationWindow, seasonDonationTotal → poolDonationTotal(poolYear) since 2026-12-12),
   `/settings` (admin; `PlatformSettings` singleton: donationFeeBps NO default, charity legalName/EIN/address,
   `receiptsEnabled` OFF by default, audited `settings.update`), `/receipts` (`DonationReceipt`, one per
   PaymentIntent; donor email/name from Stripe Checkout `customer_details`; locale from `sos_locale`). Webhook creates
@@ -475,6 +475,22 @@ Order: 1 admin MFA (DONE, 531ebe3 + review fixes) → 2 season controls (DONE, c
 - **E2E gotcha (Next 16 Cache Components):** after a client navigation the PREVIOUS page stays in the DOM, hidden
   (instant back). Two `<main>`s exist: scope locators to `main:visible` and filter "is it hydrated" checks with
   `checkVisibility()`, or a check can pass on the hidden page.
+
+- **Donations all year + two kinds of gift (owner 2026-12-12; plan + ALL decisions docs/plans/donate-year-round.md;
+  lawyer §4b).** /donate is outside SeasonGate and open in every phase (force-freeze = pause). ONE pool rule
+  `donationPoolYear(at, season)` (@repo/lib/season: Chicago day < freeze DATE → Y, else Y+1) via `donationPool(now)`
+  (@repo/stores/season: poolYear, nextChristmas, shareAt, paused). Checkout metadata sos_pool / sos_pool_at /
+  sos_designation; expires min(shareAt, 23.5 h); last 31 min before a share-out → `shareSoon`. Webhook
+  (handlers.ts donationPoolFor + pure `donationPoolCheck` in @repo/payments/pool-check) RECOMPUTES the year from the
+  open time and stamps Payment.seasonYear; mismatches/old checkouts/paid after the share-out → fulfilment "review"
+  (admin /donations review list). Designations (@repo/lib/donations): general (whole program, default; Payment
+  fulfilment "general", never split, no fee) | zip | allKids (store link without ZIP; legacy rows have NO designation
+  and keep their old split). `cleanHeldDonations` = held AND designation ≠ general. Raised = poolDonationTotal(poolYear)
+  (all kinds, no review). Receipts: number/date by TAX year; DonationReceipt.seasonYear = pool year; email names the
+  designation + "Christmas {year}". Admin: next-Christmas pools, general-fund totals by year (generalFundTotals),
+  nextPoolTotals, payouts year picker +1, store page next-Christmas total. ZIP pre-fill: apps/family/lib/donate-zip.ts
+  (parent Family.zip, else Vercel US IP header; never stored/logged). Versions: TERMS/PRIVACY 2026-12-12,
+  DONOR_ACK donor-ack-2026-12-12. E2E browser-donate-year-round.ts (42) + browser-family-closed.ts (27, /donate never gated).
 
 ## Phase 6 (wish lists + fulfilment) decisions (user, 2026-11-06)
 
@@ -772,7 +788,7 @@ Order: 1 admin MFA (DONE, 531ebe3 + review fixes) → 2 season controls (DONE, c
 - **Year-round slice 2: closed page (2026-11-07).** `familySiteClosed()` (@repo/stores/season) → "closed" (Dec 26–31) |
   "resetting" | null. apps/family/components/season-gate.tsx: `<SeasonGate>` wraps the page's `<main>` and shows the
   "Closed for Christmas / Getting the new season ready" card INSTEAD (gated page code never runs) on kids/[id] (+deed,
-  gifts, gift, remove), /k, /d, /donate, parent/payup, parent/bonus, parent/register. Thanks/return pages NOT gated
+  gifts, gift, remove), /k, /d, /donate (NOT since 2026-12-12: open all year, see Phase 5 "Donations all year"), parent/payup, parent/bonus, parent/register. Thanks/return pages NOT gated
   (a Dec 25 payment still shows its result). `<SeasonNotice>` banner on home + /parent; parent area, our-data,
   delete-account, sign-in, sign-up, legal stay open (COPPA rights never close). Server: startRegistration →
   `seasonClosed`; tips/bonus/donate/deeds/wish lists/pay-up already refused via their own windows. Messages
@@ -1065,7 +1081,7 @@ bottom of the spec. Charity on receipts = The Von Der Becke Academy Corp (EIN 46
   MAX_STORE_GIFT_CENTS; startCommunityDonation peeks, creates the session with sos_store_id, THEN consumes (lost race →
   session expired, error storeLink). Webhook: store gifts may exceed MAX_DONATION_CENTS; record Payment.storeId. Same pool,
   ack box, receipt. North Star = christmasMagicDonorStoreIds (@repo/stores/partners; countedStoreGifts: donation, succeeded,
-  this season, held/credited/retained, refundedCents 0, no dispute; ≥ PlatformSettings.donorBadgeCents set in admin
+  this season (since 2026-12-12: per Christmas = seasonYear over [Y, Y+1], no season read), held/credited/retained, refundedCents 0, no dispute; ≥ PlatformSettings.donorBadgeCents set in admin
   Settings, blank = no badges). Shown on /partners, gift cards (GiftCard.storeDonor, added AFTER sorting), admin store list;
   admin store page shows the season total (storeSeasonGiftCents). Icons in @repo/ui/partner-icons.
   Review 2026-11-19: a used/invalid store link shows NO public form (no uncredited store gift); a store gift held for

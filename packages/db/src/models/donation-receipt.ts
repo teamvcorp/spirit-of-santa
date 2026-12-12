@@ -10,6 +10,7 @@
 // Default import: mongoose is CommonJS, so named runtime imports fail under plain Node ESM.
 import mongoose, { type InferSchemaType, type Model } from "mongoose";
 const { Schema, model, models } = mongoose;
+import { DONATION_DESIGNATIONS } from "@repo/lib/donations";
 import { centsField, seasonYearField } from "./_shared.ts";
 
 export const DONATION_RECEIPT_STATUSES = ["pending", "sent", "failed"] as const;
@@ -20,6 +21,12 @@ const donationReceiptSchema = new Schema(
     /** Shown on the receipt, e.g. "SOS-2026-3UYQFQFO". */
     receiptNo: { type: String, required: true, unique: true, match: /^SOS-\d{4}-[A-Z0-9]{6,24}$/ },
     seasonYear: seasonYearField,
+    /**
+     * What the gift is for (owner 2026-12-12), so the email can say it: general = unrestricted, zip = children in
+     * `zip`, allKids = all children. Absent on older receipts (their wording didn't say).
+     */
+    designation: { type: String, enum: DONATION_DESIGNATIONS },
+    zip: { type: String, match: /^\d{5}$/ },
     amountCents: centsField(),
     donatedAt: { type: Date, required: true },
     email: { type: String, lowercase: true, trim: true, maxlength: 254 },

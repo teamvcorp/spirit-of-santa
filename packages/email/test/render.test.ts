@@ -110,3 +110,28 @@ test("deed helpers H3: requester emails carry only our link (no typed text), bot
   assert.equal(digestLines("es", [], { offersWaiting: 1 }), "1 oferta de buena acción espera tu respuesta en el área de padres.");
   assert.equal(digestLines("en", [{ kid: "Mia", deeds: 1 }]), "Mia: 1 good deed thanked", "no offers line without offers");
 });
+
+// Owner 2026-12-12: a December gift waits for NEXT Christmas; its receipt (dated the gift day) names that Christmas.
+test("donation receipt names next Christmas only when the gift is for a later year", () => {
+  const v = { link: "https://spiritofsanta.com/donate", receiptNo: "SOS-2026-ABC", amount: "$50.00", date: "December 12, 2026", donorName: "Pat", orgName: "Test Charity", ein: "12-3456789", orgAddress: "1 Main St", designation: "none", zip: "" };
+  const later = renderEmail("donationReceipt", { ...v, christmas: "2027" }, "en");
+  assert.ok(later.text.includes("This gift will be shared with children for Christmas 2027."));
+  assert.ok(later.text.includes("Date: December 12, 2026") && later.text.includes("Receipt number: SOS-2026-ABC"));
+  const same = renderEmail("donationReceipt", { ...v, christmas: "none" }, "en");
+  assert.ok(!same.text.includes("Christmas 20") && !same.text.includes("none"));
+  assert.ok(same.text.includes("a program of Test Charity.\n\nReceipt number:"), "no empty extra paragraph");
+  const es = renderEmail("donationReceipt", { ...v, christmas: "2027" }, "es");
+  assert.ok(es.text.includes("para la Navidad de 2027"));
+  assert.ok(!renderEmail("donationReceipt", { ...v, christmas: "none" }, "es").text.includes("Navidad de"));
+});
+
+// Owner 2026-12-12: the receipt says what the gift is for. General = unrestricted; ZIP = children in that ZIP.
+test("donation receipt names the designation (unrestricted / ZIP / all children); older rows say nothing", () => {
+  const v = { link: "https://spiritofsanta.com/donate", receiptNo: "SOS-2026-ABC", amount: "$50.00", date: "December 12, 2026", donorName: "Pat", orgName: "Test Charity", ein: "12-3456789", orgAddress: "1 Main St", christmas: "none" };
+  assert.ok(renderEmail("donationReceipt", { ...v, designation: "general", zip: "" }, "en").text.includes("This is an unrestricted gift"));
+  assert.ok(renderEmail("donationReceipt", { ...v, designation: "zip", zip: "50588" }, "en").text.includes("children registered in ZIP code 50588"));
+  assert.ok(renderEmail("donationReceipt", { ...v, designation: "allKids", zip: "" }, "en").text.includes("for all registered children"));
+  assert.ok(renderEmail("donationReceipt", { ...v, designation: "general", zip: "" }, "es").text.includes("donación sin restricciones"));
+  const old = renderEmail("donationReceipt", { ...v, designation: "none", zip: "" }, "en").text;
+  assert.ok(!old.includes("unrestricted") && old.includes("a program of Test Charity.\n\nReceipt number:"));
+});

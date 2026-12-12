@@ -18,6 +18,7 @@
 import "server-only";
 import { z } from "zod";
 import { DONOR_ACK_VERSION_PATTERN } from "@repo/lib/donor-ack";
+import { DONATION_DESIGNATIONS } from "@repo/lib/donations";
 
 export const PAYMENT_METADATA_VERSION = "1";
 
@@ -65,6 +66,19 @@ export const paymentMetadataSchema = z.discriminatedUnion("sos_purpose", [
      * never from the form. The webhook stores it on the Payment (North Star badge) and allows the store-gift limit.
      */
     sos_store_id: objectId.optional(),
+    /**
+     * Which Christmas's pool the gift is for (owner 2026-12-12: /donate is open all year; donationPoolYear in
+     * @repo/lib/season) and when our server opened the checkout (unix seconds). Written by our server only. The
+     * webhook does NOT simply trust the year: it recomputes it from sos_pool_at and holds a mismatch for review
+     * (pool-check.ts). Optional so checkouts opened before 2026-12-12 still parse.
+     */
+    sos_pool: z.string().regex(/^\d{4}$/).optional(),
+    sos_pool_at: z.string().regex(/^\d{10}$/).optional(),
+    /**
+     * What the gift is for (owner 2026-12-12; @repo/lib/donations): general (whole program, unrestricted) | zip |
+     * allKids (store gifts). Set by our server from the donor's choice; the webhook re-derives it (checkDesignation).
+     */
+    sos_designation: z.enum(DONATION_DESIGNATIONS).optional(),
   }),
   // $5 child registration (parental-consent card check). Up to 10 kids, comma-separated ids.
   // sos_promo "1" = family promo code: one $5 covers every listed kid.

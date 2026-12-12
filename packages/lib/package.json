@@ -30,7 +30,8 @@
     "./illustrations": "./src/illustrations.ts",
     "./photo-gifts": "./src/photo-gifts.ts",
     "./deed-offers": "./src/deed-offers.ts",
-    "./regex": "./src/regex.ts"
+    "./regex": "./src/regex.ts",
+    "./donations": "./src/donations.ts"
   },
   "scripts": {
     "lint": "eslint . --max-warnings 0",

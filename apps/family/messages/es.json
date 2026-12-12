@@ -27,8 +27,8 @@
     "familiesParentCta": "Ir al área de padres",
     "santaEyebrow": "Para Santas Secretos",
     "santaTitle": "Convierte la bondad en un deseo cumplido",
-    "santaBody": "Dona a todos los niños o solo a los de un código postal. Las donaciones se juntan en un fondo y se reparten en partes iguales el {day}.",
-    "santaBodyLater": "Las donaciones de Santa Secreto de esta temporada ya cerraron. Vuelven a abrir el 1 de enero.",
+    "santaBody": "Da Magia Navideña a todo el programa o a los niños cerca de ti. Las donaciones para los niños cerca de ti se juntan y se reparten en partes iguales el {day}.",
+    "santaBodyNext": "Da Magia Navideña a todo el programa o a los niños cerca de ti. Las donaciones de esta Navidad ya se repartieron; las que hagas ahora para los niños cerca de ti se juntan para la próxima Navidad y se reparten en partes iguales el {day}.",
     "signUp": "Crear una cuenta familiar",
     "whoIsHere": "¿Quién hace buenas acciones hoy?",
     "noKidsYet": "Aún no hay niños. Un padre o madre puede agregarlos en el área de padres.",
@@ -106,7 +106,7 @@
       },
       "visitors": {
         "title": "Propinas y donaciones de visitantes",
-        "body": "Si escaneas un código QR para agradecer a un niño o dar una propina o donación, los pagos con tarjeta los procesa Stripe; nunca vemos el número de tu tarjeta. Para las donaciones guardamos el nombre y el correo que escribes en el formulario de Stripe para enviarte el recibo."
+        "body": "Si escaneas un código QR para agradecer a un niño o dar una propina o donación, los pagos con tarjeta los procesa Stripe; nunca vemos el número de tu tarjeta. Para las donaciones guardamos el nombre y el correo que escribes en el formulario de Stripe para enviarte el recibo. La página de donaciones puede sugerir un código postal, tomado de tu cuenta familiar o de tu ubicación aproximada en internet (según la informa nuestro proveedor de hospedaje). Solo se usa si eliges donar a los niños cerca de ti y dejas ese código postal; si no, no lo guardamos."
       },
       "texts": {
         "title": "Mensajes de texto",
@@ -597,23 +597,30 @@
   "Community": {
     "navLink": "Donar",
     "title": "Dona a los niños de Spirit of Santa",
-    "intro": "Tu regalo se convierte en Magia Navideña para niños que ganan regalos de Navidad con buenas acciones. Dona a todos los niños o solo a los niños de un código postal.",
+    "intro": "Tu donación ayuda a niños que ganan regalos de Navidad con buenas acciones. Da Magia Navideña a todo el programa o a los niños cerca de ti.",
+    "nextChristmas": "Las donaciones de esta Navidad ya se repartieron entre los niños. La Magia Navideña que des ahora a los niños se repartirá la próxima Navidad, el {day}.",
     "how": "El {day}, las donaciones se juntan y se reparten en partes iguales entre los niños registrados. El {fee} de cada donación ayuda a mantener Spirit of Santa; el resto se convierte en Magia Navideña ({rate} = 1 de Magia Navideña).",
+    "howNearMe": "El {day}, las donaciones para los niños cerca de ti se juntan por código postal y se reparten en partes iguales entre los niños registrados ahí. El {fee} de cada una de esas donaciones ayuda a mantener Spirit of Santa; el resto se convierte en Magia Navideña ({rate} = 1 de Magia Navideña).",
     "charity": "Spirit of Santa es un programa de {orgName} (EIN {ein}), una organización sin fines de lucro 501(c)(3). Recibirás un recibo para impuestos por correo electrónico.",
-    "raised": "Donado esta temporada hasta ahora: {amount}",
+    "raised": "Donado para la temporada {year} hasta ahora: {amount}",
     "who": "¿A quién quieres ayudar?",
     "all": "A todos los niños",
     "zipChoice": "A los niños de un código postal",
+    "generalChoice": "Da Magia Navideña a todo el programa",
+    "generalHint": "Apoya todo lo que hace Spirit of Santa: los regalos de los niños y el funcionamiento del programa.",
+    "nearMeChoice": "Da Magia Navideña a los niños cerca de mí",
     "zipLabel": "Código postal",
     "zipNote": "Si ningún niño registrado vive en ese código postal cuando se repartan las donaciones, tu donación será para todos los niños.",
+    "nearMeZipNote": "Se reparte entre los niños registrados en este código postal exacto (no en los cercanos). Si no hay ninguno registrado ahí cuando se repartan las donaciones, tu donación será para todos los niños registrados.",
     "amount": "Cantidad",
     "other": "Otra",
     "otherAmount": "Cantidad en dólares",
     "button": "Continuar al pago",
-    "ack": "Entiendo que esta donación va a Spirit of Santa, un programa de {orgName}, para usarse como Magia Navideña que da regalos a los niños. No recibiré bienes ni servicios a cambio de esta donación.",
+    "ack": "{kind, select, general {Entiendo que esta donación va a Spirit of Santa, un programa de {orgName}, como donación sin restricciones: Spirit of Santa decide cómo usarla, para regalos de los niños o para mantener el programa.} other {Entiendo que esta donación va a Spirit of Santa, un programa de {orgName}, para usarse como Magia Navideña que da regalos a los niños.}} No recibiré bienes ni servicios a cambio de esta donación.",
     "final": "Todas las donaciones son definitivas. Los pagos los procesa Stripe; nunca vemos el número de tu tarjeta.",
     "total": "Donación: {amount}",
     "received": "¡Gracias! Tu donación está en el fondo y se repartirá entre los niños.",
+    "receivedGeneral": "¡Gracias! Recibimos tu donación para todo el programa. Spirit of Santa la usará donde más ayude: en los regalos de los niños y en el funcionamiento del programa.",
     "processing": "¡Gracias! Estamos confirmando tu pago.",
     "review": "Recibimos tu pago. Nuestro equipo lo revisará antes de repartirlo.",
     "notPaid": "El pago no se completó. No se te cobró nada.",
@@ -624,7 +631,9 @@
       "amount": "Elige una cantidad entre {min} y {max}.",
       "ack": "Marca la casilla para confirmar que entiendes a dónde va tu donación.",
       "zip": "Escribe un código postal de 5 dígitos.",
-      "closed": "Las donaciones de la comunidad no están abiertas ahora. Abren con la temporada de Navidad y cierran cuando se reparten las donaciones.",
+      "closed": "Las donaciones de la comunidad no están abiertas ahora. Vuelve a consultar pronto.",
+      "paused": "Las donaciones de la comunidad están en pausa por un momento. Vuelve a consultar pronto.",
+      "shareSoon": "Las donaciones de esta Navidad se reparten a la medianoche, hora del centro. Vuelve después de la medianoche para donar para la próxima Navidad.",
       "invalid": "Algo salió mal con el formulario. Inténtalo de nuevo.",
       "rateLimited": "Demasiados intentos. Espera unos minutos e inténtalo de nuevo.",
       "stripe": "Los pagos no están disponibles ahora. Inténtalo más tarde.",
@@ -714,7 +723,7 @@
       },
       "donations": {
         "title": "Donaciones de la comunidad",
-        "body": "Las donaciones hechas en nuestra página se juntan y se reparten en partes iguales entre los niños registrados cuando la temporada se congela (1 de diciembre). Una comisión de la plataforma, que se muestra en la página antes de donar, ayuda a mantener Spirit of Santa."
+        "body": "Las donaciones hechas en nuestra página se aceptan todo el año y son de dos tipos. Una donación para todo el programa es sin restricciones: Spirit of Santa decide cómo usarla, para regalos de los niños o para mantener el programa, y no se le descuenta ninguna comisión de la plataforma. Una donación para los niños cerca de ti es para los niños registrados en el código postal que elijas: estas donaciones se juntan y se reparten en partes iguales entre esos niños en la fecha de congelación (el 1 de diciembre, salvo que el sitio muestre otra fecha), después de una comisión de la plataforma que se muestra en la página antes de donar; si en ese momento no hay niños registrados en ese código postal, la donación es para todos los niños registrados. Desde la fecha de congelación, las donaciones nuevas para los niños cerca de ti se guardan para la próxima Navidad y se reparten en su fecha de congelación; la página de donaciones dice para qué Navidad es antes de que dones. Las donaciones que una tienda socia hace con su enlace de donación se reparten entre los niños de la misma manera."
       },
       "season": {
         "title": "La temporada y los regalos",

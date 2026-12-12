@@ -19,7 +19,7 @@ import { christmasMagicDonorStoreIds, storeSeasonGiftCents } from "@repo/stores/
 import { getPlatformSettings } from "@repo/payments/settings";
 import { feeSettable, getPartnerFee } from "@repo/stores/partner-fee";
 import { formatCents } from "@repo/lib/format";
-import { calendarDateIn, isoDay } from "@repo/lib/season";
+import { calendarDateIn, getSeasonYear, isoDay } from "@repo/lib/season";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("StoreAdmin");
@@ -33,10 +33,14 @@ async function Detail({ params }: { params: PageProps<"/[locale]/stores/[id]">["
   if (!objectIdSchema.safeParse(id).success) notFound();
   const store = await getStoreDetail(id);
   if (!store) notFound();
-  const [items, fee, giftCents, donors, platform] = await Promise.all([
+  // Store gifts are pooled by the Christmas they are for: this season, and (from the Dec 1 share-out on) next Christmas.
+  const now = new Date();
+  const nextYear = getSeasonYear(now) + 1;
+  const [items, fee, giftCents, nextGiftCents, donors, platform] = await Promise.all([
     listItemsForAdmin({ id: user.id, role: user.role }, id),
     getPartnerFee(id),
-    storeSeasonGiftCents(id),
+    storeSeasonGiftCents(id, now),
+    storeSeasonGiftCents(id, now, nextYear),
     christmasMagicDonorStoreIds(),
     getPlatformSettings(),
   ]);
@@ -116,6 +120,7 @@ async function Detail({ params }: { params: PageProps<"/[locale]/stores/[id]">["
             <StoreGiftCard
               storeId={store.id}
               total={formatCents(giftCents)}
+              next={nextGiftCents > 0 ? { year: nextYear, total: formatCents(nextGiftCents) } : null}
               donor={donors.has(store.id)}
               threshold={platform.donorBadgeCents === null ? null : formatCents(platform.donorBadgeCents)}
             />

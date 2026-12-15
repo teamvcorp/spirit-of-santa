@@ -885,18 +885,21 @@
   },
   "SortLabels": {
     "title": "Sort labels",
-    "intro": "Internal labels for gifts we bought online. Print them, then stick each one on its package when it arrives. They are for our warehouse only: never send them to a retailer.",
+    "intro": "Internal labels for gifts we bought online, sorted by state, then family, then child. Print them, then stick each one on its package when it arrives. They are for our warehouse only: never send them to a retailer.",
+    "warning": "These labels show home addresses: keep printed sheets in the warehouse and shred spares.",
     "back": "Back to fulfilment",
     "print": "Print labels",
     "none": "No bought gifts are waiting for a label.",
-    "capped": "Showing the oldest {shown} of {total}.",
+    "capped": "Showing the oldest {shown} of {total}, sorted among themselves. Print these, send some gifts on, then reload for the rest.",
     "ref": "Ref",
     "family": "{family} family",
     "kid": "For {kid}",
     "bought": "On its way to us",
     "received": "At the warehouse",
     "surprise": "Surprise: keep it wrapped",
-    "familyDeleted": "Account deleted: Spirit of Santa keeps it"
+    "familyDeleted": "Account deleted: Spirit of Santa keeps it",
+    "addressMissing": "Address not given yet",
+    "addressUnreadable": "Address unreadable: ask the parent"
   },
   "PhotoGifts": {
     "title": "Snap a Gift",

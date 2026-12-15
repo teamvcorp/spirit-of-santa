@@ -198,6 +198,10 @@ try {
   check("labels: ref + family name + child first name + item, stage 'bought'", labelText.includes(ref(wCastle)) && labelText.includes(`Buy${tag} family`) && labelText.includes(`For Rio${tag}`) && labelText.includes(`Snap Castle ${tag}`) && (await label.locator("[data-stage]").getAttribute("data-stage")) === "bought", labelText.replace(/\s+/g, " "));
   check("labels: not-yet-bought and partner gifts have no label", (await page.locator(`main:visible li[data-ref="${ref(wBad)}"]`).count()) === 0 && (await page.locator(`main:visible li[data-ref="${ref(wPartner)}"]`).count()) === 0);
   check("labels: a Print button", (await page.getByRole("button", { name: "Print labels" }).count()) === 1);
+  // 2026-12-15: a seeded gift has no stored ref → the OLD code is still shown (printed labels keep matching); this
+  // family gave no address → the label says so (full sort/address checks: browser-warehouse-labels.ts).
+  check("labels: gift without a stored ref keeps its old 6-character code", /^[0-9A-F]{6}$/.test(ref(wCastle)));
+  check("labels: family without an address → 'Address not given yet'", (await label.locator('[data-address="missing"]').innerText()) === "Address not given yet");
 
   // 6. Received → To send, with NO store payout amount; no house row in payouts; season money line.
   await page.goto(`${base}/fulfilment`);

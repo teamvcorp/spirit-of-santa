@@ -179,6 +179,12 @@ Questions:
   *Is keeping the gift's name and price in the gift history (like all gifts) acceptable, and is the parent's opt-in
   notice ("we keep only the product words ... deleted {days} days after the request closes or the gift is sent")
   clear enough, or should it mention the gift history too (that would need a new opt-in version)?*
+- Added 2026-12-15 (owner request, docs/plans/warehouse-labels.md): our internal warehouse sort labels for gifts we
+  buy online now print the family's FULL home delivery address next to the child's first name, family name and gift
+  (sorted by state); addresses are decrypted only for a signed-in MFA admin, each view is audited, the page is never
+  cached, and it tells staff to keep printed sheets in the warehouse and shred spares. *Is printing a child's first
+  name with the home address on paper acceptable under COPPA's security duty and our privacy policy ("collect"/"keep"
+  address wording), or should labels carry the address and the ref only?*
 
 ## 5d. Good-deed helpers and public deed requests (new 2026-12-09, built on a branch, NOT yet live; plan docs/plans/deed-helpers.md)
 - **Helpers (trusted adults the parent invites).** Each helper gets a personal link with no password. They see the

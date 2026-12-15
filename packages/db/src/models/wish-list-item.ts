@@ -18,6 +18,7 @@ import mongoose, { type InferSchemaType, type Model } from "mongoose";
 const { Schema, model, models } = mongoose;
 import { centipointsField, centsField, objectId, seasonYearField } from "./_shared.ts";
 import { RETAILER_IDS, VENDOR_ORDER_REF_RE } from "@repo/lib/photo-gifts";
+import { GIFT_REF_RE } from "@repo/lib/gift-ref";
 
 export const WISH_LIST_STATUSES = [
   "active",
@@ -62,6 +63,13 @@ const wishListItemSchema = new Schema(
      */
     surprise: { type: Boolean, default: false },
     fullyFundedAt: Date, // secured from here (can't be removed); the next daily job locks it
+    /**
+     * Warehouse / store reference "YY-NNNN" (owner 2026-12-15, docs/plans/warehouse-labels.md), e.g. "26-0042"; the
+     * retailer note is "SoS-26-0042". Given ONCE, in the same transaction that makes the gift fully funded
+     * (engine.ts allocateForKid → @repo/wishlists/gift-ref nextGiftRef: atomic per-Christmas counter), and never
+     * changed. Says nothing about the child. Older gifts have none: show `giftRef()` (falls back to the old 6-hex code).
+     */
+    ref: { type: String, match: GIFT_REF_RE, maxlength: 20 },
     /** One unit of store stock was reserved when it became fully funded (returned if removed). */
     inventoryReserved: { type: Boolean },
     /** Fully funded but the store had no stock left: store/admin must find a substitute. */
@@ -146,6 +154,11 @@ wishListItemSchema.index({ storeId: 1, payoutId: 1, receivedAt: 1 }); // payouts
 wishListItemSchema.index({ storeId: 1, seasonYear: 1, itemId: 1 }); // store engagement totals per item
 wishListItemSchema.index({ seasonYear: 1, status: 1 }); // admin dashboard season totals
 wishListItemSchema.index({ itemId: 1, seasonYear: 1 }); // S6: children per item ("Most wished" sort, Kids' favorites totals)
+// Gift refs (2026-12-15): SAFETY NET only. The atomic counter already makes every ref unique; this makes the database
+// itself refuse a duplicate (a bug, a hand edit) instead of letting two boxes share a label. Partial = only gifts that
+// HAVE a ref (older gifts have none, and many "missing" values must not count as duplicates).
+// Production: the owner runs `npm run db:sync-indexes` once (autoIndex is off there).
+wishListItemSchema.index({ ref: 1 }, { unique: true, partialFilterExpression: { ref: { $type: "string" } } });
 
 export type WishListItemDoc = InferSchemaType<typeof wishListItemSchema>;
 export const WishListItem = (models.WishListItem ??

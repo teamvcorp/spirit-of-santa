@@ -31,7 +31,8 @@
     "./photo-gifts": "./src/photo-gifts.ts",
     "./deed-offers": "./src/deed-offers.ts",
     "./regex": "./src/regex.ts",
-    "./donations": "./src/donations.ts"
+    "./donations": "./src/donations.ts",
+    "./gift-ref": "./src/gift-ref.ts"
   },
   "scripts": {
     "lint": "eslint . --max-warnings 0",

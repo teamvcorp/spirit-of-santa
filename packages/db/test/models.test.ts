@@ -139,6 +139,16 @@ test("WishListItem: orderedOnline is unset by default; when set, every field is 
   assert.ok(bad({ actualCostCents: 10.5 }).includes("orderedOnline.actualCostCents"));
 });
 
+test("WishListItem: numbered gift ref (2026-12-15) is unset by default; only YY-NNNN is stored", () => {
+  const base = { kidId: id(), familyId: id(), itemId: id(), storeId: id(), seasonYear: 2026, costCentipoints: 1000 };
+  assert.equal(new WishListItem(base).ref, undefined); // older gifts: giftRef() falls back to the old code
+  for (const ok of ["26-0001", "26-0042", "26-12345"]) assert.deepEqual(errorPaths(new WishListItem({ ...base, ref: ok })), [], ok);
+  for (const bad of ["A1B2C3", "26-001", "2026-0001", "26-0001x", "<b>"]) assert.ok(errorPaths(new WishListItem({ ...base, ref: bad })).includes("ref"), bad);
+  // The unique safety-net index covers only gifts that HAVE a ref (partial), so older gifts never collide.
+  const idx = WishListItem.schema.indexes().find(([fields]) => "ref" in fields);
+  assert.deepEqual(idx?.[1], { unique: true, partialFilterExpression: { ref: { $type: "string" } } });
+});
+
 // ── Snap a Gift S4 ───────────────────────────────────────────────────────────────────────────────────────────────
 test("Kid: Snap a Gift opt-in is unset by default; when set it records when, who and which wording", async () => {
   const base = { familyId: id(), firstName: "Mia", birthYear: 2018, displayName: "M." };

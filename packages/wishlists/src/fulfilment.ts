@@ -41,13 +41,18 @@ import { partnerStoreIdFilter, platformStoreIds } from "@repo/stores/house-store
 import { isRetailerProductUrl, maxOnlineCostCents, orderOnlineInputSchema, withinAbsorbLimit } from "@repo/lib/photo-gifts";
 import { familyAppOrigin, storeAppOrigin } from "@repo/stores/urls";
 import { unsealJson } from "@repo/auth/sealed";
-import { addressLines, type DeliveryAddress } from "@repo/lib/address";
+import { addressLines, deliveryAddressSchema, type DeliveryAddress } from "@repo/lib/address";
+import { giftRef, legacyOrderRef } from "@repo/lib/gift-ref";
+import { compareSortLabels } from "./label-sort.ts";
 import { hitRateLimit } from "@repo/auth/rate-limit";
 import { ADDRESS_KEY, clearAddress, deletionContactAad, familyAwaitingDelivery, type DeletionContact } from "./delivery.ts";
 import { owedForGift } from "./payout-amount.ts";
 
-/** Short reference printed on the package (last 6 hex of the id, upper case). Not secret, not guessable-useful. */
-export const orderRef = (id: string) => id.slice(-6).toUpperCase();
+/**
+ * The OLD reference (last 6 hex of the id). Kept as an export only for older E2E scripts that seed gifts without a
+ * stored ref. Anything shown to a person uses giftRef() from @repo/lib/gift-ref (numbered ref, or this as fallback).
+ */
+export const orderRef = legacyOrderRef;
 
 /**
  * Spirit of Santa's shipping address (admin Settings). Read from the model directly because
@@ -101,6 +106,8 @@ type RawWish = {
   lockedAt?: Date | null;
   shippedAt?: Date | null;
   trackingNote?: string | null;
+  /** Numbered ref ("26-0042"); missing on gifts funded before 2026-12-15 (giftRef falls back to the old code). */
+  ref?: string | null;
 };
 
 /** Item names by id (one query). */
@@ -116,7 +123,7 @@ export async function storeOrders(actor: StoreActor, now = new Date()): Promise<
   const store = await memberStore(actor);
   if (!store) return null;
   const since = new Date(now.getTime() - SHIPPED_HISTORY_DAYS * DAY_MS);
-  const fields = "itemId status seasonYear needsSubstitute fullyFundedAt lockedAt shippedAt trackingNote";
+  const fields = "itemId status seasonYear needsSubstitute fullyFundedAt lockedAt shippedAt trackingNote ref";
   const season = await getSeasonState(now);
   // Two queries so a long shipped history can never push open orders off the page.
   const [open, shipped] = await Promise.all([
@@ -135,7 +142,7 @@ export async function storeOrders(actor: StoreActor, now = new Date()): Promise<
   const names = await itemNames(rows.map((r) => r.itemId));
   const toRow = (r: RawWish): OrderRow => ({
     id: String(r._id),
-    ref: orderRef(String(r._id)),
+    ref: giftRef(r),
     itemName: names.get(String(r.itemId)) ?? "",
     fullyFundedAt: r.fullyFundedAt ?? null,
     lockedAt: r.lockedAt ?? null,
@@ -204,13 +211,13 @@ export async function markShipped(actor: StoreActor, rawWishId: string, tracking
 
 // ── Daily store digest ─────────────────────────────────────────────────────────────────
 
-type DigestWish = { _id: unknown; storeId: unknown; itemId: unknown; status: string; seasonYear: number };
+type DigestWish = { _id: unknown; storeId: unknown; itemId: unknown; status: string; seasonYear: number; ref?: string | null };
 
 /** "2 × Bike (refs AB12CD, EF34GH)" lines, one per item; "-" when empty. */
 function listLines(rows: DigestWish[], names: Map<string, string>): string {
   if (rows.length === 0) return "-";
   const byItem = new Map<string, string[]>();
-  for (const r of rows) byItem.set(String(r.itemId), [...(byItem.get(String(r.itemId)) ?? []), orderRef(String(r._id))]);
+  for (const r of rows) byItem.set(String(r.itemId), [...(byItem.get(String(r.itemId)) ?? []), giftRef(r)]);
   return [...byItem.entries()].map(([itemId, refs]) => `${refs.length} × ${names.get(itemId) ?? "?"} (${refs.join(", ")})`).join("\n");
 }
 
@@ -275,7 +282,7 @@ export async function sendStoreDigests(now = new Date()): Promise<DigestResult> 
     ],
   };
   const pending = await WishListItem.find(filter)
-    .select("storeId itemId status seasonYear")
+    .select("storeId itemId status seasonYear ref")
     .sort({ _id: 1 })
     .limit(DIGEST_ROW_CAP)
     .lean<DigestWish[]>();
@@ -494,7 +501,7 @@ async function recipients(rows: { kidId: unknown; familyId: unknown }[]) {
  */
 export async function adminFulfilment(adminId: string, now = new Date()): Promise<AdminFulfilment> {
   await connectDb();
-  const fields = "itemId storeId kidId familyId status needsSubstitute fullyFundedAt lockedAt shippedAt trackingNote receivedAt deliveredAt familyNotifiedAt familyNoticeSkippedAt familyDeletedAt surprise costCentipoints orderedOnline";
+  const fields = "itemId storeId kidId familyId status needsSubstitute fullyFundedAt lockedAt shippedAt trackingNote receivedAt deliveredAt familyNotifiedAt familyNoticeSkippedAt familyDeletedAt surprise costCentipoints orderedOnline ref";
   // Snap a Gift S3: the house store's ids (none before the seed script ran → `$in: []` matches nothing).
   const house = await platformStoreIds();
   const season = await getSeasonState(now);
@@ -555,7 +562,7 @@ export async function adminFulfilment(adminId: string, now = new Date()): Promis
     const w = who ? whoFor(r) : null;
     return {
       id: String(r._id),
-      ref: orderRef(String(r._id)),
+      ref: giftRef(r),
       itemName: names.get(String(r.itemId)) ?? "",
       surprise: Boolean(r.surprise),
       storeName: st?.name ?? "",
@@ -568,7 +575,7 @@ export async function adminFulfilment(adminId: string, now = new Date()): Promis
       deliveredAt: r.deliveredAt ?? null,
       familyDeletedAt: r.familyDeletedAt ?? null,
       ...(w ? { kidName: w.kidName ?? "", familyName: w.familyName ?? "", parentEmail: w.parent?.email ?? "", familyNotice: notice(r), ...(w.closing ? { closingBy: w.closing.by } : {}) } : {}),
-      ...(withAddress && r.status === "shipped" && r.receivedAt && !r.familyDeletedAt ? { address: addresses.get(String(r.familyId)) ?? "missing" } : {}),
+      ...(withAddress && r.status === "shipped" && r.receivedAt && !r.familyDeletedAt ? { address: addressView(addresses.get(String(r.familyId))) } : {}),
       ...(r.orderedOnline ? { boughtOnline: { vendor: r.orderedOnline.vendor, vendorOrderRef: r.orderedOnline.vendorOrderRef, actualCostCents: r.orderedOnline.actualCostCents } } : {}),
     };
   };
@@ -763,61 +770,115 @@ export type SortLabel = {
   stage: "bought" | "received";
   /** The family deleted its account: Spirit of Santa keeps the gift. */
   familyDeleted: boolean;
+  /**
+   * Owner 2026-12-15: the FULL delivery address as label lines (decrypted for this admin, audited), "missing" (the
+   * parent hasn't given one yet), "unreadable" (key changed / data damaged: ask the parent), or null when the family
+   * deleted its account (nothing is decrypted: nobody to ship to).
+   */
+  address: string[] | "missing" | "unreadable" | null;
+  /** The address's state ("TX"), the first sort key; null without a readable address. */
+  state: string | null;
 };
 
 /**
- * Internal warehouse sort labels (owner default: ref + family name + child's first name, plus the item) for
- * house-store gifts that are bought or received but not yet sent ("shipped"). Oldest first, ADMIN_LIMIT at most.
+ * Most labels one page shows. The sort needs the DECRYPTED state, so it can't happen in the database query: we read
+ * up to this many gifts (oldest bought first), decrypt their families' addresses, and sort in memory. 1,000 is far
+ * above the house store's expected volume (a few hundred Snap a Gift purchases a season) and still one quick page.
+ * If there are ever more, the page says "showing N of M" and the sort covers the N shown (the oldest), so a state can
+ * be split across two printings: print, send some gifts on, reload (owner told in the plan + report).
+ */
+export const LABELS_LIMIT = 1000;
+
+/**
+ * Internal warehouse sort labels for house-store gifts that are bought or received but not yet sent ("shipped").
+ * Each label: ref + SoS- note, family name, child's first name, the item, the FULL delivery address, surprise /
+ * account-deleted notes. Sorted by state, family, child, ref (label-sort.ts), families without an address last.
+ *
+ * `adminId` = the admin looking: addresses are decrypted ONLY through deliveryAddresses(), which writes the
+ * "family.address_view" audit row (once per admin, family and day) and never logs an address.
  * Admin-only: CALLERS MUST requireRole("admin"). The retailer never sees any of this (its order says only SoS-<ref>).
  */
-export async function houseSortLabels(): Promise<{ labels: SortLabel[]; total: number; limit: number }> {
+export async function houseSortLabels(adminId: string): Promise<{ labels: SortLabel[]; total: number; limit: number }> {
   await connectDb();
   const filter = { storeId: trusted({ $in: await platformStoreIds() }), status: "shipped" as const };
   const [rows, total] = await Promise.all([
     WishListItem.find(filter)
-      .select("itemId kidId familyId receivedAt familyDeletedAt surprise")
+      .select("itemId kidId familyId receivedAt familyDeletedAt surprise ref")
       .sort({ shippedAt: 1, _id: 1 })
-      .limit(ADMIN_LIMIT)
-      .lean<{ _id: unknown; itemId: unknown; kidId: unknown; familyId: unknown; receivedAt?: Date | null; familyDeletedAt?: Date | null; surprise?: boolean }[]>(),
+      .limit(LABELS_LIMIT)
+      .lean<{ _id: unknown; itemId: unknown; kidId: unknown; familyId: unknown; receivedAt?: Date | null; familyDeletedAt?: Date | null; surprise?: boolean; ref?: string | null }[]>(),
     WishListItem.countDocuments(filter),
   ]);
-  const [names, whoFor] = await Promise.all([itemNames(rows.map((r) => r.itemId)), recipients(rows)]);
+  // A deleted family's gift is kept by Spirit of Santa: its address (if any is left) is never decrypted.
+  const shipTo = rows.filter((r) => !r.familyDeletedAt).map((r) => String(r.familyId));
+  const [names, whoFor, addresses] = await Promise.all([itemNames(rows.map((r) => r.itemId)), recipients(rows), deliveryAddresses(adminId, shipTo)]);
   const labels = rows.map((r): SortLabel => {
     const w = whoFor(r);
+    const a = r.familyDeletedAt ? null : addresses.get(String(r.familyId));
     return {
       id: String(r._id),
-      ref: orderRef(String(r._id)),
+      ref: giftRef(r),
       itemName: names.get(String(r.itemId)) ?? "",
       kidName: w.kidName ?? "",
       familyName: w.familyName ?? "",
       surprise: Boolean(r.surprise),
       stage: r.receivedAt ? "received" : "bought",
       familyDeleted: Boolean(r.familyDeletedAt),
+      address: r.familyDeletedAt ? null : addressView(a ?? undefined),
+      state: a && a !== "unreadable" ? a.state : null,
     };
   });
-  return { labels, total, limit: ADMIN_LIMIT };
+  /** The pure sort's view of a label (a deleted family's null address counts as "missing"; its group wins anyway). */
+  const key = (l: SortLabel) => ({
+    state: l.state,
+    address: Array.isArray(l.address) ? ("ok" as const) : l.address === "unreadable" ? ("unreadable" as const) : ("missing" as const),
+    familyDeleted: l.familyDeleted,
+    familyName: l.familyName,
+    kidName: l.kidName,
+    ref: l.ref,
+  });
+  labels.sort((x, y) => compareSortLabels(key(x), key(y)));
+  return { labels, total, limit: LABELS_LIMIT };
 }
 
 // ── Delivery addresses (slice 4b) ─────────────────────────────────────────────────────
+
+/** One family's decrypted address: label lines + the state (sort key for warehouse labels). */
+type ReadAddress = { lines: string[]; state: string };
+
+/** What a page shows for one family: its lines, "unreadable", or "missing" (no address stored). */
+function addressView(a: ReadAddress | "unreadable" | undefined): string[] | "unreadable" | "missing" {
+  return a === undefined ? "missing" : a === "unreadable" ? "unreadable" : a.lines;
+}
+
+/** Audit rate-limit checks run this many at a time (1,000 labels = 1,000 families must not mean 1,000 serial trips). */
+const AUDIT_CHECK_CHUNK = 25;
 
 /**
  * Decrypt the addresses of these families for an admin. Each view is audited ("family.address_view",
  * never the address), at most ONCE per admin, family and day: refreshing the queue after every
  * "Sent" click must not flood the append-only audit log.
+ * The decrypted value is re-checked with the same Zod schema the parent's form used: anything that doesn't fit
+ * (damaged or hand-edited data) is "unreadable" rather than half a label.
  */
-async function deliveryAddresses(adminId: string, familyIds: string[]): Promise<Map<string, string[] | "unreadable">> {
+async function deliveryAddresses(adminId: string, familyIds: string[]): Promise<Map<string, ReadAddress | "unreadable">> {
   const ids = [...new Set(familyIds)];
   if (ids.length === 0) return new Map();
   const fams = await Family.find({ _id: trusted({ $in: ids }), deliveryAddressEnc: trusted({ $exists: true }) })
     .select("+deliveryAddressEnc")
     .lean<{ _id: unknown; deliveryAddressEnc: string }[]>();
-  const out = new Map<string, string[] | "unreadable">();
+  const out = new Map<string, ReadAddress | "unreadable">();
   for (const f of fams) {
-    const a = unsealJson<DeliveryAddress>(f.deliveryAddressEnc, String(f._id), ADDRESS_KEY);
-    out.set(String(f._id), a ? addressLines(a) : "unreadable");
+    const parsed = deliveryAddressSchema.safeParse(unsealJson<DeliveryAddress>(f.deliveryAddressEnc, String(f._id), ADDRESS_KEY));
+    out.set(String(f._id), parsed.success ? { lines: addressLines(parsed.data), state: parsed.data.state } : "unreadable");
   }
   const toAudit: string[] = [];
-  for (const fid of out.keys()) if (await hitRateLimit(`address-view-audit:${adminId}:${fid}`, 1, 86_400)) toAudit.push(fid);
+  const fids = [...out.keys()];
+  for (let i = 0; i < fids.length; i += AUDIT_CHECK_CHUNK) {
+    const chunk = fids.slice(i, i + AUDIT_CHECK_CHUNK);
+    const first = await Promise.all(chunk.map((fid) => hitRateLimit(`address-view-audit:${adminId}:${fid}`, 1, 86_400)));
+    chunk.forEach((fid, j) => first[j] && toAudit.push(fid));
+  }
   if (toAudit.length > 0) {
     await AuditLog.insertMany(toAudit.map((fid) => ({ actorUserId: adminId, action: "family.address_view", targetType: "family", targetId: fid, details: {} })));
   }

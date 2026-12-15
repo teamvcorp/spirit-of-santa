@@ -46,6 +46,7 @@ import { isPlatformStore, privateItemVisibleTo } from "@repo/lib/store";
 import { getSeasonState } from "@repo/stores/season";
 import { partnerStoreFilter } from "@repo/stores/house-store";
 import { backedAvailableCentipoints } from "./backing.ts";
+import { nextGiftRef } from "./gift-ref.ts";
 import { planAllocation } from "./plan.ts";
 import { CAP_STATUSES, isRemovable } from "./rules.ts";
 import { listFull, slotUse } from "./slots.ts";
@@ -84,7 +85,7 @@ export async function allocateForKid(
   if (!kid || kid.availableCentipoints <= 0) return 0;
   const items = await WishListItem.find({ kidId, status: "active", seasonYear })
     .sort({ createdAt: 1, _id: 1 })
-    .select("costCentipoints fundedCentipoints itemId seasonYear")
+    .select("costCentipoints fundedCentipoints itemId seasonYear ref")
     .session(session)
     .lean<
       {
@@ -93,6 +94,7 @@ export async function allocateForKid(
         fundedCentipoints: number;
         itemId: unknown;
         seasonYear: number;
+        ref?: string | null;
       }[]
     >();
   // Stable sort: the paid-for item moves to the front, everything else keeps its oldest-first order.
@@ -106,6 +108,8 @@ export async function allocateForKid(
     })),
   );
   let moved = 0;
+  /** Gifts this call made fully funded: they get their numbered ref at the end (see below). */
+  const completed: typeof items = [];
   for (const st of steps) {
     const it = items.find((i) => String(i._id) === st.id)!;
     const res = await WishListItem.updateOne(
@@ -150,6 +154,7 @@ export async function allocateForKid(
         },
         { session },
       );
+      completed.push(it);
     }
     moved += st.take;
   }
@@ -161,6 +166,18 @@ export async function allocateForKid(
     );
     if (res.modifiedCount !== 1)
       throw new Error("balance changed during allocation");
+  }
+  // Numbered gift ref (owner 2026-12-15, docs/plans/warehouse-labels.md): fully funded = the gift became an ORDER
+  // (a partner store sets one aside; a house-store gift goes on "to buy online"), so it gets its "26-0042" code NOW,
+  // in this same transaction: if anything above fails and rolls back, the counter's +1 rolls back with it.
+  // Done LAST on purpose: the per-Christmas counter is one shared document, so the shorter we hold it before the
+  // commit, the fewer other kids' transactions have to retry on a write conflict.
+  for (const it of completed) {
+    if (it.ref) continue; // never reassign (a gift can't be funded twice today; this keeps it true if that changes)
+    const ref = await nextGiftRef(it.seasonYear, session);
+    // `ref: null` = only while it still has none (also matches a missing field): nothing can ever overwrite a ref.
+    const set = await WishListItem.updateOne({ _id: String(it._id), ref: null }, { $set: { ref } }, { session, runValidators: true });
+    if (set.modifiedCount !== 1) throw new Error("gift ref already set during allocation"); // aborts: the +1 is undone
   }
   return moved;
 }

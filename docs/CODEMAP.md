@@ -588,7 +588,8 @@ Order: 1 admin MFA (DONE, 531ebe3 + review fixes) → 2 season controls (DONE, c
   compare-and-set, audit "wish.ship"), `sendStoreDigests` (daily, from /api/cron/money after locking: one email per
   store member = owner + active reps, template `storeOrders`, lines "2 × Bike (refs AB12CD, …)", waits until the
   admin saves Settings → shipping address; marks setAsideNotifiedAt/readyNotifiedAt only AFTER sending; idempotency
-  key = hash of the gift ids), `orderRef` (last 6 hex). Stores NEVER see anything about the child. Store app
+  key = hash of the gift ids), `orderRef` (last 6 hex; since 2026-12-15 shown via `giftRef`: numbered "26-0042", see
+  "Numbered gift refs" below). Stores NEVER see anything about the child. Store app
   `/dashboard/orders` + overview alert; admin Settings "shipping address" (PlatformSettings.shippingAddress, read by
   fulfilment directly: payments imports wishlists, so no cycle). New WishListItem fields: set-aside/ready notified,
   substitute arranged/note, shippedBy/trackingNote, receivedAt/By, deliveredBy, familyNotifiedAt. Family project now
@@ -2010,6 +2011,50 @@ approves every one before a child sees it; the place (`where`) and a requester's
 - Tests: packages/storage/test/blob-env.test.ts + images.test.ts (two-store allow-list, upload guard).
 - Owner steps (Vercel): MY_SANTA store PUBLIC; family: delete the hand-typed token, Connect Project (prefix MY_SANTA,
   Production + Preview); store: add `FAMILY_APP_URL`; redeploy admin + family. docs/plans/snap-launch-checklist.md §1.
+
+## Numbered gift refs + warehouse labels by state (owner 2026-12-15, plan docs/plans/warehouse-labels.md; branch warehouse-labels)
+
+- **Why:** the old ref (last 6 hex of the id, `orderRef`) can collide (~3% at 1,000 gifts): two boxes could swap.
+- **Ref = "YY-NNNN"** (`26-0042`, padded to 4, grows past 9999: `26-12345`); retailer note `retailerOrderNote(ref)` =
+  `SoS-26-0042` (unchanged helper, @repo/lib/photo-gifts). Pure rules ONLY in `@repo/lib/gift-ref` (client-safe):
+  `GIFT_REF_RE`, `formatGiftRef(seasonYear, seq)`, `giftRefCounterKey` (`giftRef:<year>`), `legacyOrderRef`,
+  **`giftRef({ _id, ref })` = THE display helper** (stored ref, else the old 6-hex code so printed labels still match;
+  a malformed stored value also falls back), `compareGiftRefs` (by year then NUMBER; old codes last).
+- **Assigned** in `allocateForKid` (engine.ts) = the ONLY place a gift becomes `fully_funded` (partner AND house gifts;
+  photo gifts, favorites, surprises, pay-ups and donation sweeps all go through it), at the END of the function, in the
+  caller's transaction: `nextGiftRef(seasonYear, session)` (`@repo/wishlists/gift-ref`, server-only) =
+  `Counter.findOneAndUpdate({_id: "giftRef:<gift's seasonYear>"}, {$inc: {seq: 1}}, {upsert, session})` after an
+  `ensureCounter` upsert OUTSIDE the transaction (first-use race → 11000 is not retried inside a transaction; cached per
+  process). Then `updateOne({_id, ref: null}, {$set: {ref}})` (never reassigned; already-set → throw = abort, the +1
+  rolls back). An aborted transaction undoes its +1 (no gaps). Hot spot: one counter doc per season → concurrent
+  fundings retry on write conflicts (fine at our volume; done last to keep the window short).
+- **Models:** NEW `Counter` (@repo/db, `{_id: string, seq}`, collection `counters`). WishListItem `ref` (match
+  GIFT_REF_RE) + **UNIQUE PARTIAL index `{ref: 1}` where ref is a string** (safety net). **Owner: run
+  `npm run db:sync-indexes` in production** (autoIndex is off there).
+- **Shown via giftRef everywhere** (fulfilment.ts selects `ref`): store `storeOrders` (Orders page), store daily digest
+  lines (`listLines`), admin `adminFulfilment` rows (all lists, "SoS-" note, Bought/Substitute forms), `houseSortLabels`.
+  `orderRef` stays exported (= legacyOrderRef) only for older E2E scripts that seed gifts without a ref.
+- **Labels** `/fulfilment/labels`: `houseSortLabels(adminId)` reads up to `LABELS_LIMIT` = 1000 house gifts in
+  "shipped" (oldest bought first; was ADMIN_LIMIT 300), decrypts addresses ONLY via `deliveryAddresses(adminId, ids)`
+  (now returns `{lines, state}`, re-validates with deliveryAddressSchema → else "unreadable"; audit rate-limit checks run
+  25 at a time; deleted families are never decrypted), then sorts in memory with pure `compareSortLabels`
+  (packages/wishlists/src/label-sort.ts): address on file by state A–Z → family → child → ref; then unreadable; then
+  "Address not given yet"; then deleted families. Sort happens after the cap: >1000 → "showing the oldest N of M,
+  sorted among themselves" (a state can split over two printings). Each label: ref + SoS note, family, child, item,
+  `<address data-state>` lines / "Address not given yet" / "Address unreadable: ask the parent", surprise, stage.
+  Page: requireRole admin (MFA), dynamic (`connection()` → Next sends `no-store`), EN+ES warning "These labels show home
+  addresses: keep printed sheets in the warehouse and shred spares." (`SortLabels.warning`, data-testid
+  labels-warning). NOTE: unlike "To send", labels decrypt addresses for house gifts still HELD until December (owner
+  asked for the address on the label); audited the same way. Lawyer packet 5c has a question on it.
+- **Tests:** lib gift-ref.test.ts 7 (format/padding/growth/fallback/compare), wishlists label-sort.test.ts 5, db
+  models.test.ts +1 (ref field + partial unique index). DB script `scripts/e2e/gift-ref-counter.ts` 9/9 (25 parallel
+  transactions on a fresh test counter → 1..25 distinct; aborted transaction leaves no gap; 6 kids funded in parallel
+  via allocateForKid → 6 consecutive refs; never reassigned; E11000 on a duplicate). E2E
+  `scripts/e2e/browser-warehouse-labels.ts <admin> <store>` 28/28 (sequential refs for two gifts funded together,
+  digest email + store Orders page show the ref and never the child, signed-out gets no data, no-store, EN warning,
+  sort AK/AK/TX×2/unreadable/missing, full address, audit 4 rows (none for the no-address family) not repeated on
+  reload, ES copy, /fulfilment in-transit uses the ref). browser-snap-buying 44/44 (+2: old code kept, "Address not
+  given yet"), browser-admin-fulfilment 16/16, browser-family-address 20/20; turbo lint/check-types/test 47/47.
 
 ## Open items / TODO
 

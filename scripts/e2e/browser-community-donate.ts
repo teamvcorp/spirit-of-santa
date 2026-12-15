@@ -2,7 +2,8 @@
  * Real-browser E2E (Edge) for Phase 5 slice 2a: community donations (/donate), admin platform
  * settings (/settings) and tax receipts.
  *
- *   family + admin servers (dev or `next start`), then:
+ *   family + admin servers (dev or `next start`; admin WITHOUT STRIPE_SECRET_KEY, like production: section 6c checks
+ *   that a released gift's receipt is left to the family cron's backfill), then:
  *   node --conditions=react-server --env-file=apps/admin/.env.local --env-file=apps/family/.env.local \
  *        scripts/e2e/browser-community-donate.ts http://localhost:3000 http://localhost:3002
  *
@@ -14,6 +15,7 @@ import Stripe from "stripe";
 import { chromium, type Page } from "playwright-core";
 import { AuditLog, connectDb, DonationReceipt, Payment, PlatformSettings, StripeEvent, User } from "@repo/db";
 import { buildPaymentMetadata, getStripe } from "@repo/payments/checkout";
+import { backfillWantedReceipts } from "@repo/payments/donation-review";
 import { DONOR_ACK_VERSION } from "@repo/lib/donor-ack";
 import { createMfaAdmin, makeChecks } from "./lib.ts";
 
@@ -210,6 +212,36 @@ try {
     tbAfter?.fulfilment === "held" && tbAfter.designation === "allKids" && tbAfter.needsReview === false && tbAfter.adminReview?.choice === "pool" &&
       (await AuditLog.countDocuments({ actorUserId: admin.id, action: "donation.review", targetId: tb!._id })) === 1 &&
       (await DonationReceipt.countDocuments({ stripePaymentIntentId: tooBig.piId })) === 0 && (await row.innerText()).includes("No tax receipt"));
+
+  // 6c. Released gift WITH the donor's acknowledgment (owner 2026-12-15): admin has no STRIPE_SECRET_KEY, so it only
+  //     flags the payment (receiptWanted) and says the receipt comes with the daily job; the family money cron's
+  //     backfill step makes the receipt row and clears the flag (called directly here: the whole cron is heavy).
+  const ackBig = await sendEvent(buildPaymentMetadata({ sos_purpose: "donation", sos_zip: "50588", sos_ack: DONOR_ACK_VERSION, sos_ack_at: String(Math.floor(Date.now() / 1000) - 300) }), 6_000_000);
+  const ab = await Payment.findOne({ stripePaymentIntentId: ackBig.piId }).lean();
+  check("over-the-cap gift WITH acknowledgment → held for a check, ack stored", ab?.fulfilment === "review" && ab.needsReview === true && ab.donorAck?.version === DONOR_ACK_VERSION);
+  await text(ap, `${adminBase}/donations`);
+  const ackRow = ap.locator(`main:visible li[data-payment="${String(ab!._id)}"]`);
+  await ackRow.locator("button[type=submit]:not([disabled])").waitFor({ timeout: 60_000 });
+  await ackRow.locator('[data-testid="review-pool"]').check();
+  await ackRow.locator('[data-testid="review-confirm"]').check();
+  await ackRow.locator("button[type=submit]").click();
+  await ackRow.getByText("Released to the Christmas").waitFor({ timeout: 60_000 });
+  const abAfter = await Payment.findOne({ _id: ab!._id }).lean();
+  check("release without a Stripe key in admin: receipt deferred to the daily job, payment flagged receiptWanted, no receipt row yet",
+    (await ackRow.innerText()).includes("next daily job") && abAfter?.fulfilment === "held" && abAfter.receiptWanted === true &&
+      (await DonationReceipt.countDocuments({ stripePaymentIntentId: ackBig.piId })) === 0, await ackRow.innerText());
+  // Only rows this run flagged may exist in *_dev (the flag is new), so the real filter is safe to run here.
+  const bf = await backfillWantedReceipts();
+  const ackReceipts = await DonationReceipt.find({ stripePaymentIntentId: ackBig.piId }).lean();
+  check("family cron backfill: the receipt row appears (once) and the flag is cleared",
+    bf.created >= 1 && bf.failed === 0 && ackReceipts.length === 1 && ackReceipts[0]!.amountCents === 6_000_000 &&
+      (await Payment.findOne({ _id: ab!._id }).lean())?.receiptWanted === undefined, JSON.stringify(bf));
+  const bf2 = await backfillWantedReceipts();
+  check("backfill is idempotent (second run: nothing to do, still one row)",
+    bf2.created === 0 && (await DonationReceipt.countDocuments({ stripePaymentIntentId: ackBig.piId })) === 1, JSON.stringify(bf2));
+  // The no-acknowledgment gift released above never gets a row, and its flag is gone too.
+  check("no-acknowledgment release: still no receipt row, flag cleared by the backfill",
+    (await DonationReceipt.countDocuments({ stripePaymentIntentId: tooBig.piId })) === 0 && (await Payment.findOne({ _id: tb!._id }).lean())?.receiptWanted === undefined);
   await text(ap, `${adminBase}/settings`); // the settings steps below use this tab
 
   // 7. Waiting receipts (as if Stripe gave the donor's email): switching receipts on from TODAY

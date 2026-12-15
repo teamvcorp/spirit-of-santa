@@ -733,7 +733,7 @@
     "generalWarn": "General fund: only if the donor gave to the whole program or agreed in writing. For a gift to kids it removes the donor's restriction.",
     "reviewConfirm": "I checked this payment in Stripe.",
     "reviewApply": "Apply",
-    "reviewDone": "{choice, select, pool {Released to the Christmas {year} pool.} general {Counted as general fund.} other {Kept out of every pool.}}{moved, select, yes { Its own Christmas ({fromYear}) was already over, so it waits for Christmas {year}.} other {}}{receipt, select, created { Tax receipt created.} noAck { No tax receipt: the donor's acknowledgment is missing.} other {}} Reload the page to see the new totals.",
+    "reviewDone": "{choice, select, pool {Released to the Christmas {year} pool.} general {Counted as general fund.} other {Kept out of every pool.}}{moved, select, yes { Its own Christmas ({fromYear}) was already over, so it waits for Christmas {year}.} other {}}{receipt, select, created { Tax receipt created.} deferred { The tax receipt will be made with the next daily job.} noAck { No tax receipt: the donor's acknowledgment is missing.} other {}} Reload the page to see the new totals.",
     "reviewPage": "Page {page} of {pages} ({total, plural, one {# gift} other {# gifts}})",
     "reviewPrev": "Previous",
     "reviewNext": "Next"

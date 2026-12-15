@@ -24,10 +24,12 @@ Node.js version: 24.x (Project → Settings → General).
 | `RESEND_API_KEY` | ✓ | ✓ | ✓ | Resend → API Keys (sending access, fyht4.com only) |
 | `RESEND_FROM` | opt | opt | opt | blank = `Spirit of Santa <no-reply@fyht4.com>` |
 | `RESEND_REPLY_TO` | opt | opt | opt | a monitored inbox (recommended) |
-| `BLOB_STORE_ID` | ✓ | auto | ✓ | not secret; store project gets it by connecting the Blob store |
-| `BLOB_READ_WRITE_TOKEN` | – | auto/✓ | – | connect the Blob store to the **store** project only (OIDC); token only if not using OIDC |
+| `BLOB_STORE_ID` | ✓ | auto | ✓ | not secret; the ORIGINAL Blob store (store items/photos); store project gets it by connecting that store |
+| `BLOB_READ_WRITE_TOKEN` | – | auto/✓ | – | connect the ORIGINAL Blob store to the **store** project only (OIDC); token only if not using OIDC |
+| `MY_SANTA_READ_WRITE_TOKEN` | auto | – | auto | SECRET. The MY_SANTA Blob store (Elf Shop pictures: admin uploads, family deletes unused ones). Storage → MY_SANTA store → Connect Project, prefix `MY_SANTA`, Production + Preview. Never hand-type it. The store must be PUBLIC (owner 2026-12-15; docs/vendor/vercel-blob.md) |
+| `MY_SANTA_STORE_ID` | auto | – | auto | not secret; added by the same connection. next.config allows its picture host (family gift pages show Elf Shop pictures) |
 | `CRON_SECRET` | ✓ | ✓ | – | long random string (protects the daily jobs: store sign-up cleanup; family money job) |
-| `FAMILY_APP_URL` | ✓ | – | ✓ | `https://www.spiritofsanta.com` (link in the parent's "gift on its way" email, Phase 6) |
+| `FAMILY_APP_URL` | ✓ | ✓ | ✓ | `https://www.spiritofsanta.com` (link in the parent's "gift on its way" email, Phase 6; admin: photo-gift emails; **store**: founding-partner store gift links, which refuse with "not configured" without it, packages/stores/src/store-gifts.ts) |
 | `STORE_APP_URL` | ✓ | opt | ✓ | `https://store.spiritofsanta.com` (links in store emails: admin invites/approvals; the family app's daily store-orders email, Phase 6). In the **store** project it's optional: only the link-preview address, which otherwise uses Vercel's production domain |
 | `ADDRESS_ENCRYPTION_KEY` | ✓ | – | ✓ | NEW random value (same command as MFA below), the SAME value in family + admin. Encrypts families' delivery addresses. If lost, saved addresses can't be read: parents are asked to enter them again (they're short-lived anyway) |
 | `MFA_ENCRYPTION_KEY` | – | – | ✓ | NEW random value (command below). Encrypts admin authenticator secrets. Keep a copy somewhere safe: if it's lost, every admin re-runs setup |
@@ -58,7 +60,9 @@ Generate a secret: `node -e "console.log(require('crypto').randomBytes(32).toStr
   "Your account", **Snapshot**, API version **`2026-09-30.endive`**, the 10 events listed in
   `docs/vendor/stripe.md`. Copy its `whsec_` to the family project.
 - **Resend**: domain `fyht4.com` verified (done). Sending-only API key.
-- **Vercel Blob**: public store. Connect it to the **store** project (all environments).
+- **Vercel Blob**: TWO public stores (owner 2026-12-15, docs/vendor/vercel-blob.md). The ORIGINAL store → connect to
+  the **store** project (all environments; default `BLOB_*` names). The **MY_SANTA** store (Elf Shop pictures) →
+  connect to **admin** and **family** with the prefix `MY_SANTA` (Production + Preview). Both stores must be PUBLIC.
 - **Vercel Cron** (2 jobs, the Vercel Hobby maximum):
   - store: `apps/store/vercel.json` → `/api/cron/purge-signups` (unconfirmed sign-ups).
   - family: `apps/family/vercel.json` → `/api/cron/money` 08:00 UTC (donation split, Jan 1 season end, pay-later link
@@ -129,7 +133,7 @@ stores earlier, set the store item window to **Open now** (and back to **Automat
 ## 8. Snap a Gift (built, switched off)
 
 Before switching it on, follow `docs/plans/snap-launch-checklist.md`: `ANTHROPIC_API_KEY` (family + admin),
-`BLOB_READ_WRITE_TOKEN` / the same Blob store on family + admin, `FAMILY_APP_URL` (admin + store), Anthropic Console
+the MY_SANTA Blob store connected to family + admin (`MY_SANTA_READ_WRITE_TOKEN` + `MY_SANTA_STORE_ID`), `FAMILY_APP_URL` (admin + store), Anthropic Console
 spend limit + web search, `npm run db:sync-indexes` then `npm run db:seed-house-store`, lawyer + Spanish review, the
 offline eval, and the admin kill switch LAST.
 

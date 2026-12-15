@@ -10,14 +10,16 @@ Tick in order. The kill switch is the LAST step.
 | Variable | family | admin | store | Why |
 | --- | --- | --- | --- | --- |
 | `ANTHROPIC_API_KEY` | yes (done by owner, S4) | **yes** | no | family: the child's snap; admin: "Find it" + the daily re-check runs in the family cron |
-| `BLOB_READ_WRITE_TOKEN` (or the SAME Blob store connected) | **yes (new, S7)** | **yes** | yes | admin saves the seller's product picture; the family cron + "delete child/account" delete unused ones (S7) |
+| `MY_SANTA_READ_WRITE_TOKEN` + `MY_SANTA_STORE_ID` (connect the MY_SANTA Blob store, prefix `MY_SANTA`) | **yes (connect; S7)** | yes (connected 2026-12-15) | no (keeps the ORIGINAL store, default `BLOB_*` names) | admin saves the seller's product picture; the family cron + "delete child/account" delete unused ones (S7); the store id lets gift pages SHOW them. The store must be PUBLIC (owner 2026-12-15, docs/vendor/vercel-blob.md) |
 | `FAMILY_APP_URL` | n/a | **yes** | yes | links in parent emails sent from admin actions |
 | `SOS_FAKE_VISION` | **never** | **never** | **never** | dev-only fake AI; refused in production and on Vercel anyway |
 
 - [ ] family `ANTHROPIC_API_KEY` (server-only, never `NEXT_PUBLIC_`)
-- [ ] family `BLOB_READ_WRITE_TOKEN` / connect the admin's Blob store to the family project too (S7 picture deletes)
-- [ ] admin `ANTHROPIC_API_KEY`, `BLOB_READ_WRITE_TOKEN`, `FAMILY_APP_URL`
-- [ ] store `FAMILY_APP_URL` (already needed for store gifts; check it is set)
+- [ ] Check the MY_SANTA Blob store is **PUBLIC** (Storage → that store → Settings). Private = uploads fail.
+- [ ] family: DELETE the hand-typed `MY_SANTA_READ_WRITE_TOKEN`, then Storage → the MY_SANTA store → Connect Project →
+      family, prefix `MY_SANTA`, Production + Preview (adds the token AND `MY_SANTA_STORE_ID`; S7 picture deletes + showing them)
+- [ ] admin `ANTHROPIC_API_KEY`, the MY_SANTA connection (`MY_SANTA_READ_WRITE_TOKEN` + `MY_SANTA_STORE_ID`), `FAMILY_APP_URL`
+- [ ] store `FAMILY_APP_URL` = `https://www.spiritofsanta.com` (needed for store gift links; MISSING in the 2026-12-15 env check)
 - [ ] Redeploy family + admin after adding variables.
 
 ## 2. Anthropic Console

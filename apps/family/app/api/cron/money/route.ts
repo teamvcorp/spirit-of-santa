@@ -17,7 +17,10 @@
  *     fully funded at once, so the lock step right after secures it the same day.
  *  3. Season end (Jan 1, while the new season waits in "resetting"; run EARLY, right after the split):
  *     unshared donation money retained, every kid's unspent points reset to 0 with a ledger row.
- *  4. Email tax receipts still waiting (receipts switched on, gift on/after the start day).
+ *  4. Email tax receipts still waiting (receipts switched on, gift on/after the start day). Just before it (owner
+ *     2026-12-15): make the missing receipt rows for gifts an admin RELEASED from a check (Payment.receiptWanted;
+ *     admin has no Stripe key, so it can't ask Stripe for the donor's email). 20 a run, 30 s budget; the send step
+ *     right after emails them the same day.
  *  5. News subscribers (2026-11-12): retry contacts Resend didn't accept yet (25 a day, spaced; never fails the job).
  *  5b. Snap a Gift S7 (after the address purge): privacy clean-up (purgePhotoGiftData): requests past their purge date
  *     deleted (backup for the TTL index), sent gifts' requests dated (+30 days), private gift items whose request is
@@ -33,6 +36,7 @@
  */
 import { timingSafeEqual } from "node:crypto";
 import { sendPendingReceipts } from "@repo/payments/receipts";
+import { backfillWantedReceipts } from "@repo/payments/donation-review";
 import { finalizeClosingFamilies } from "@repo/families/erase";
 import { expirePayLaterLinks } from "@repo/deeds/pay-later";
 import { expireOffers } from "@repo/deeds/offers";
@@ -110,6 +114,8 @@ export async function GET(request: Request): Promise<Response> {
   // Phase 7: parents' daily summary (magic + deeds thanked) and season reminders (email only).
   const digests = await settle(() => sendFamilyDigests());
   const reminders = await settle(() => sendSeasonReminders());
+  // Released gifts first (receiptWanted), so the receipt rows it makes go out with the send right after it.
+  const releasedReceipts = await settle(() => backfillWantedReceipts());
   const receipts = await settle(() => sendPendingReceipts({ limit: 50 }));
   // News list: rows Resend refused earlier (it was down / rate-limited). A row that fails again just waits for tomorrow.
   const news = await settle(() => syncPendingNews(25));
@@ -138,6 +144,7 @@ export async function GET(request: Request): Promise<Response> {
     snapPurge: snapPurge.status === "fulfilled" ? snapPurge.value : "failed",
     digests: digests.status === "fulfilled" ? digests.value : "failed",
     reminders: reminders.status === "fulfilled" ? reminders.value : "failed",
+    releasedReceipts: releasedReceipts.status === "fulfilled" ? releasedReceipts.value : "failed",
     receipts: receipts.status === "fulfilled" ? receipts.value : "failed",
     news: news.status === "fulfilled" ? news.value : "failed",
     favorites: favorites.status === "fulfilled" ? favorites.value : "failed",
@@ -171,9 +178,12 @@ export async function GET(request: Request): Promise<Response> {
     (reminders.status === "fulfilled" && [reminders.value.cutoff, reminders.value.payUp].some((r) => r !== "notTime" && r.failed > 0));
   // Deed offers: a row that failed to expire is retried tomorrow, but stays loud until it works (privacy: purge dates).
   const offersFailed = deedOffers.status === "fulfilled" && deedOffers.value.failed > 0;
-  const failed = offersFailed || newsStuck || digestFailed || noticesFailed || closeFailed || lockFailed || photoFailed || parked || closingFailed || resetStuck || parentEmailsFailed || [split, seasonEnd, catalog, payLater, deedOffers, photoGifts, wishLists, storeOrders, familyNotices, closing, addresses, snapPurge, digests, reminders, receipts, news, favorites].some((r) => r.status === "rejected");
+  // A released gift whose receipt row couldn't be made keeps its flag (retried tomorrow) but is loud until it works:
+  // a donor is owed that receipt. `incomplete` (time budget) is not a failure.
+  const releasedReceiptsFailed = releasedReceipts.status === "fulfilled" && releasedReceipts.value.failed > 0;
+  const failed = releasedReceiptsFailed || offersFailed || newsStuck || digestFailed || noticesFailed || closeFailed || lockFailed || photoFailed || parked || closingFailed || resetStuck || parentEmailsFailed || [split, seasonEnd, catalog, payLater, deedOffers, photoGifts, wishLists, storeOrders, familyNotices, closing, addresses, snapPurge, digests, reminders, releasedReceipts, receipts, news, favorites].some((r) => r.status === "rejected");
   if (failed) {
-    console.error("[cron] money job partly failed", JSON.stringify({ split: split.status, seasonEnd: seasonEnd.status, catalog: catalog.status, payLater: payLater.status, deedOffers: deedOffers.status, photoGifts: photoGifts.status, wishLists: wishLists.status, storeOrders: storeOrders.status, familyNotices: familyNotices.status, closing: closing.status, addresses: addresses.status, snapPurge: snapPurge.status, digests: digests.status, reminders: reminders.status, receipts: receipts.status, news: news.status, favorites: favorites.status, offersFailed, newsStuck, digestFailed, noticesFailed, closeFailed, lockFailed, photoFailed, parked, closingFailed, resetStuck, parentEmailsFailed }));
+    console.error("[cron] money job partly failed", JSON.stringify({ split: split.status, seasonEnd: seasonEnd.status, catalog: catalog.status, payLater: payLater.status, deedOffers: deedOffers.status, photoGifts: photoGifts.status, wishLists: wishLists.status, storeOrders: storeOrders.status, familyNotices: familyNotices.status, closing: closing.status, addresses: addresses.status, snapPurge: snapPurge.status, digests: digests.status, reminders: reminders.status, releasedReceipts: releasedReceipts.status, receipts: receipts.status, news: news.status, favorites: favorites.status, offersFailed, newsStuck, digestFailed, noticesFailed, closeFailed, lockFailed, photoFailed, parked, closingFailed, resetStuck, parentEmailsFailed, releasedReceiptsFailed }));
     return Response.json(result, { status: 500, headers: { "Cache-Control": "no-store" } });
   }
   console.info("[cron] donations", JSON.stringify(result)); // totals/counts only, no personal data

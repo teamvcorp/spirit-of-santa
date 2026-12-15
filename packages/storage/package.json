@@ -6,6 +6,7 @@
   "exports": {
     "./images": "./src/images.ts",
     "./image-rules": "./src/image-rules.ts",
+    "./blob-env": "./src/blob-env.ts",
     "./remote-image": "./src/remote-image.ts"
   },
   "scripts": {

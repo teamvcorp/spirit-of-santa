@@ -98,3 +98,51 @@ test("processVisionPhoto (Snap a Gift): JPEG out, long edge capped, metadata gon
   assert.equal(await code(processVisionPhoto(new Blob(["<svg><script>alert(1)</script></svg>"]), opts)), "unsupported_type");
   assert.equal(await code(processVisionPhoto(new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3])]), opts)), "unreadable");
 });
+
+// MY_SANTA store (owner 2026-12-15): next/image allows EACH known store's exact host, image folders only.
+test("blobImagesConfig: two store ids → exact hosts × items/stores only, no wildcard, dupes and junk dropped", async () => {
+  const { blobImagesConfig } = await import("../src/image-rules.ts");
+  const cfg = blobImagesConfig(["store_Orig1", "store_MySanta2", "store_orig1", "bad.host/x", ""]);
+  assert.deepEqual(cfg.remotePatterns, [
+    { protocol: "https", hostname: "orig1.public.blob.vercel-storage.com", pathname: "/items/**" },
+    { protocol: "https", hostname: "orig1.public.blob.vercel-storage.com", pathname: "/stores/**" },
+    { protocol: "https", hostname: "mysanta2.public.blob.vercel-storage.com", pathname: "/items/**" },
+    { protocol: "https", hostname: "mysanta2.public.blob.vercel-storage.com", pathname: "/stores/**" },
+  ]);
+  for (const p of cfg.remotePatterns) assert.ok(!p.hostname.includes("*"), "never a wildcard host");
+  // Still backward compatible with a single id, and nothing allowed without one.
+  assert.equal(blobImagesConfig("store_Orig1").remotePatterns.length, 2);
+  assert.deepEqual(blobImagesConfig(undefined).remotePatterns, []);
+  assert.deepEqual(blobImagesConfig([]).remotePatterns, []);
+});
+
+test("upload guard: a file in a store we can't show is deleted and refused; an allowed one is kept", async () => {
+  const { keepOnlyShowableUpload } = await import("../src/images.ts");
+  const allowedHosts = ["orig1.public.blob.vercel-storage.com", "mysanta2.public.blob.vercel-storage.com"];
+  const path = `items/${OWNER}/${UUID}.webp`;
+  const removed: string[] = [];
+  const remove = async (url: string) => {
+    removed.push(url);
+  };
+
+  const ok = { url: `https://mysanta2.public.blob.vercel-storage.com/${path}`, pathname: path };
+  assert.deepEqual(await keepOnlyShowableUpload(ok, { allowedHosts, remove }), ok);
+  assert.deepEqual(removed, [], "an allowed upload is never deleted");
+
+  const foreign = { url: `https://other9.public.blob.vercel-storage.com/${path}`, pathname: path };
+  await assert.rejects(keepOnlyShowableUpload(foreign, { allowedHosts, remove }), (e: unknown) => {
+    const msg = e instanceof Error ? e.message : "";
+    assert.match(msg, /MY_SANTA_STORE_ID \/ BLOB_STORE_ID missing/);
+    assert.ok(!msg.includes("other9") && !msg.includes("http"), "no URL or store id in the message");
+    return true;
+  });
+  assert.deepEqual(removed, [foreign.url], "the just-uploaded file is deleted");
+
+  // No store id configured at all → nothing is showable → deleted + refused. A failing delete still throws the guard error.
+  await assert.rejects(
+    keepOnlyShowableUpload(ok, { allowedHosts: [], remove: async () => { throw new Error("blob down"); } }),
+    /MY_SANTA_STORE_ID/,
+  );
+  // A garbage URL is refused too.
+  await assert.rejects(keepOnlyShowableUpload({ url: "not a url", pathname: path }, { allowedHosts, remove }), /MY_SANTA_STORE_ID/);
+});

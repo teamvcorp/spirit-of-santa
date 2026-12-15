@@ -733,7 +733,7 @@
     "generalWarn": "Fondo general: solo si el donante donó a todo el programa o lo aceptó por escrito. En una donación para niños, esto quita la restricción que puso el donante.",
     "reviewConfirm": "Revisé este pago en Stripe.",
     "reviewApply": "Aplicar",
-    "reviewDone": "{choice, select, pool {Pasó al fondo de la Navidad de {year}.} general {Se cuenta como fondo general.} other {Quedó fuera de todo fondo.}}{moved, select, yes { Su Navidad ({fromYear}) ya había terminado, así que espera la Navidad de {year}.} other {}}{receipt, select, created { Se creó el recibo de impuestos.} noAck { Sin recibo de impuestos: falta la confirmación del donante.} other {}} Recarga la página para ver los totales nuevos.",
+    "reviewDone": "{choice, select, pool {Pasó al fondo de la Navidad de {year}.} general {Se cuenta como fondo general.} other {Quedó fuera de todo fondo.}}{moved, select, yes { Su Navidad ({fromYear}) ya había terminado, así que espera la Navidad de {year}.} other {}}{receipt, select, created { Se creó el recibo de impuestos.} deferred { El recibo de impuestos se creará con la siguiente tarea diaria.} noAck { Sin recibo de impuestos: falta la confirmación del donante.} other {}} Recarga la página para ver los totales nuevos.",
     "reviewPage": "Página {page} de {pages} ({total, plural, one {# donación} other {# donaciones}})",
     "reviewPrev": "Anterior",
     "reviewNext": "Siguiente"

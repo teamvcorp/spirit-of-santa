@@ -20,7 +20,7 @@
 | `packages/payments` | **Server-only** Stripe: `client` (`getStripe`, `expectedLivemode`), `metadata` (`sos_*` payment-label contract), `webhook` (verify → dedupe → `handlers`) |
 | `packages/auth` | NextAuth v4 options, guards, argon2id hashing, parent PIN (server-only); UI: `SignInSlot`/`SignInForm`, `AccountMenu`, `SignOutButton`; `safeCallbackPath` (open-redirect guard); `scripts/seed-dev.ts`; account flows (`account-flows.ts`: store sign-up, verify, resend, forgot/reset), `tokens.ts` (hashed single-use links), `rate-limit.ts`, `schemas.ts`, shared forms (`forms.tsx`, `token-slot.tsx`, `form-actions.ts`) |
 | `packages/ui` | Button, TextField, Card, Alert, SiteHeader, `cn`, `theme.css` (brand tokens, `danger`, focus ring), `app-icon` (icon art + manifest factory), `logo`, `share-image` (link-preview card); logo files in `packages/ui/assets/` (guide: docs/brand.md) |
-| `packages/storage` | **Server-only** `images` (`uploadPublicImage`/`deletePublicImage` on public Vercel Blob, sharp re-encode); client-safe `image-rules` (limits, magic-byte sniff, `blobImagesConfig` for next.config) |
+| `packages/storage` | **Server-only** `images` (`uploadPublicImage`/`deletePublicImage` on public Vercel Blob, sharp re-encode); client-safe `image-rules` (limits, magic-byte sniff, `blobImagesConfig` for next.config, several store ids); client-safe `blob-env` (`blobWriteToken` = MY_SANTA token or undefined, `blobStoreIds`; 2026-12-15) |
 | `packages/eslint-config` | `./base` (packages), `./next-js` (apps). only-warn + `--max-warnings 0` |
 | `packages/typescript-config` | `base`, `nextjs` (apps), `library` (lib/db/auth), `react-library` (ui) |
 | `docs/vendor/` | Version-specific notes: `totp-mfa.md` (admin MFA + qrcode), `mongoose-9.md`, `next-auth-v4.md`, `next-intl.md`, `vercel-blob.md` (also icons), `stripe.md`, `resend.md` |
@@ -516,6 +516,15 @@ Order: 1 admin MFA (DONE, 531ebe3 + review fixes) → 2 season controls (DONE, c
     doesn't fit the designation (`donorAckKindFor`); the webhook holds a mismatch (`ackFitsDesignation` →
     ack_wording_mismatch). review() now keeps zip/designation/ack/store on ANY donation held for review.
   - Rollback warning: docs/PRODUCTION-SETUP.md §9 (December: force-freeze + 24 h wait first).
+  - **Released gifts get their receipt via the FAMILY cron (owner 2026-12-15, branch blob-my-santa):** admin has no
+    STRIPE_SECRET_KEY (least privilege), and without it ensureDonationReceipt made a "failed" row with NO email that
+    "Retry failed receipts" can never fix. Now a release (pool/general) sets `Payment.receiptWanted: true` IN the
+    decision transaction (keep unsets it); admin tries the receipt only when STRIPE_SECRET_KEY exists, else outcome
+    `deferred` (admin copy EN+ES "made with the next daily job"). Family /api/cron/money step `releasedReceipts` =
+    `backfillWantedReceipts()` (@repo/payments/donation-review; 20 per run, 30 s budget, filter
+    `receiptBackfillFilter()` = flagged + clean + RECEIPT_FULFILMENTS (receipts.ts, ONE list), clears the flag on
+    created/exists/noAck via `clearsReceiptWanted`; failed rows keep it and make the cron loud) right BEFORE the
+    receipts send step. Tests packages/payments/test/receipt-backfill.test.ts (deps injected).
 
 ## Phase 6 (wish lists + fulfilment) decisions (user, 2026-11-06)
 
@@ -1963,6 +1972,20 @@ approves every one before a child sees it; the place (`where`) and a requester's
   off/on, re-typed hidden text stays hidden, clear + re-type stays hidden, fingerprint only), browser-qr-page 29/29 and
   browser-family-donate 15/15 (giving opened in *_dev only for the run, restored; donate clicks now scoped to the give
   form: /k/ has the H3 "ask for a deed" form too), browser-family-our-data 12/12.
+
+## Two Blob stores: MY_SANTA for admin + family (owner 2026-12-15, plan ~/.claude/plans/joyful-crafting-parrot.md)
+
+- ORIGINAL store (store app, default `BLOB_*` names, OIDC) keeps store-owned pictures. The MY_SANTA store (Elf Shop /
+  Snap a Gift seller pictures) is connected to admin + family with the prefix `MY_SANTA` →
+  `MY_SANTA_READ_WRITE_TOKEN` + `MY_SANTA_STORE_ID`. Why + table: docs/vendor/vercel-blob.md "Two stores".
+- ONLY via @repo/storage: `blobWriteToken()` / `blobStoreIds()` (`blob-env.ts`, pure, client-safe); images.ts passes
+  `token` to put()/del() only when defined (store app unchanged), and `keepOnlyShowableUpload` deletes + refuses an
+  upload whose host isn't in `blobStoreIds().map(blobPublicHost)` (error names the env vars, never a secret).
+- next.config (all 3 apps): `images: blobImagesConfig(blobStoreIds())` (exact hosts × items/stores; never a wildcard).
+  turbo.json build env lists both MY_SANTA names.
+- Tests: packages/storage/test/blob-env.test.ts + images.test.ts (two-store allow-list, upload guard).
+- Owner steps (Vercel): MY_SANTA store PUBLIC; family: delete the hand-typed token, Connect Project (prefix MY_SANTA,
+  Production + Preview); store: add `FAMILY_APP_URL`; redeploy admin + family. docs/plans/snap-launch-checklist.md §1.
 
 ## Open items / TODO
 

@@ -2,7 +2,7 @@
  * Client-safe image upload rules (no secrets, no Node APIs). Shared by:
  *  - upload forms (`accept` attribute, friendly "too big" check before sending),
  *  - the server upload helper in ./images.ts (the check that actually counts),
- *  - each app's next.config (which image host <Image> may load from).
+ *  - each app's next.config (which image hosts <Image> may load from; store ids via ./blob-env.ts).
  *
  * Why these limits:
  *  - 4 MB: Vercel Functions reject request bodies over 4.5 MB, and we upload through
@@ -61,15 +61,18 @@ export function blobPublicHost(storeId: string | undefined): string | null {
 const IMAGE_FOLDERS = ["items", "stores"] as const;
 
 /**
- * `images` block for next.config: lets next/image optimise photos from OUR Blob store's
- * image folders only. Needs BLOB_STORE_ID (not a secret) in each app's env; without it
- * no remote images are allowed (safe default: images fail to load, nothing opens up).
+ * `images` block for next.config: lets next/image optimise photos from OUR Blob stores' image folders only.
+ * Pass `blobStoreIds()` (./blob-env.ts: BLOB_STORE_ID + MY_SANTA_STORE_ID, not secrets); a single id still works.
+ * Each valid store gets its EXACT host (never a wildcard) × the items/stores folders. Invalid ids are skipped and
+ * duplicate hosts kept once. With no valid id no remote images are allowed (safe default: images fail to load,
+ * nothing opens up).
  */
-export function blobImagesConfig(storeId: string | undefined) {
-  const hostname = blobPublicHost(storeId);
+export function blobImagesConfig(storeIds: string | readonly string[] | undefined) {
+  const list = typeof storeIds === "string" ? [storeIds] : (storeIds ?? []);
+  const hosts = [...new Set(list.map(blobPublicHost).filter((h): h is string => !!h))];
   return {
-    remotePatterns: hostname
-      ? IMAGE_FOLDERS.map((folder) => ({ protocol: "https" as const, hostname, pathname: `/${folder}/**` }))
-      : [],
+    remotePatterns: hosts.flatMap((hostname) =>
+      IMAGE_FOLDERS.map((folder) => ({ protocol: "https" as const, hostname, pathname: `/${folder}/**` })),
+    ),
   };
 }

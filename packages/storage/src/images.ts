@@ -6,9 +6,15 @@
  * IDs, receipts or documents. (Kids aren't even allowed photos: COPPA, see kid.ts.)
  * Writing still needs our secret, so only our server can add or delete files.
  *
- * Auth on Vercel: the SDK uses OIDC automatically (short-lived rotating token) when the
- * store is connected to the project. Locally it falls back to BLOB_READ_WRITE_TOKEN
- * from .env.local. We never pass tokens around in code.
+ * Auth, two stores (owner 2026-12-15; why: ./blob-env.ts and docs/vendor/vercel-blob.md):
+ *  - STORE app, ORIGINAL store, default names: we pass no token, so the SDK uses OIDC automatically (short-lived
+ *    rotating token) when the store is connected to the project, and locally BLOB_READ_WRITE_TOKEN from .env.local.
+ *  - ADMIN + FAMILY, MY_SANTA store: Vercel named the token MY_SANTA_READ_WRITE_TOKEN, which the SDK doesn't know,
+ *    so put()/del() get it as `token` (blobWriteToken()). The token is read from the env at call time and only ever
+ *    handed to the SDK: never logged, never returned, never sent to a browser.
+ *  - Upload guard: after put(), the file's host must belong to a store this app can SHOW (blobStoreIds() →
+ *    blobPublicHost, the same list next.config allows). Otherwise the picture would be saved but never display, so we
+ *    delete it again and fail loudly instead of saving a broken picture.
  *
  * What uploadPublicImage() does to every file, and why:
  *  1. Size check (≤ 4 MB) before reading it all into memory.
@@ -28,7 +34,8 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { del, put } from "@vercel/blob";
 import sharp from "sharp";
-import { MAX_IMAGE_BYTES, MAX_IMAGE_EDGE_PX, sniffImageType } from "./image-rules.ts";
+import { blobStoreIds, blobWriteToken } from "./blob-env.ts";
+import { blobPublicHost, MAX_IMAGE_BYTES, MAX_IMAGE_EDGE_PX, sniffImageType } from "./image-rules.ts";
 
 /** Top-level folders. Add one here (and to PATHNAME_RE) for each new kind of image. */
 export type ImageFolder = "items" | "stores";
@@ -66,6 +73,51 @@ const MAX_INPUT_PIXELS = 24_000_000;
 
 /** Files never change (new upload = new name), so browsers/CDN may cache them for a year. */
 const ONE_YEAR_SECONDS = 60 * 60 * 24 * 365;
+
+/**
+ * `{ token }` only when the MY_SANTA token is set; otherwise `{}` so the SDK keeps its own order (OIDC, then
+ * BLOB_READ_WRITE_TOKEN). Spread into put()/del() options. Never log the result.
+ */
+function tokenOption(): { token?: string } {
+  const token = blobWriteToken();
+  return token ? { token } : {};
+}
+
+/** Hosts this app may show pictures from = the same list next.config allows (blobImagesConfig(blobStoreIds())). */
+function allowedBlobHosts(): string[] {
+  return blobStoreIds()
+    .map(blobPublicHost)
+    .filter((h): h is string => !!h);
+}
+
+/**
+ * Upload guard (exported for tests): keep an uploaded file only if its URL's host is one we can show. Otherwise try to
+ * delete it (best effort: a failed delete must not hide the real problem) and throw. The message names the env
+ * variables to fix and never contains a token, a URL or a store id.
+ * Why this can happen: a token for one store with the store id of ANOTHER (or none) in this project, e.g. the token
+ * was connected but MY_SANTA_STORE_ID wasn't. Without this check the item would save a picture that never loads.
+ */
+export async function keepOnlyShowableUpload(
+  stored: StoredImage,
+  { allowedHosts, remove }: { allowedHosts: readonly string[]; remove: (url: string) => Promise<void> },
+): Promise<StoredImage> {
+  let host: string | null = null;
+  try {
+    host = new URL(stored.url).hostname.toLowerCase();
+  } catch {
+    host = null;
+  }
+  if (host && allowedHosts.includes(host)) return stored;
+  try {
+    await remove(stored.url);
+  } catch {
+    // Nothing to add: the error below is what someone must act on. An orphan public file holds no personal data
+    // (product pictures only) and has an unguessable name.
+  }
+  throw new Error(
+    "uploadPublicImage: the upload went to a Blob store this app can't show pictures from (MY_SANTA_STORE_ID / BLOB_STORE_ID missing in this project); the file was deleted",
+  );
+}
 
 /** Pure processing step (exported for tests): validate + re-encode. No network. */
 export async function processImage(file: Blob): Promise<Buffer> {
@@ -132,8 +184,13 @@ export async function uploadPublicImage(
     addRandomSuffix: false, // our UUID is already unique and unguessable
     allowOverwrite: false, // a name clash should fail loudly, never replace a file
     cacheControlMaxAge: ONE_YEAR_SECONDS,
+    ...tokenOption(), // MY_SANTA store on admin/family; nothing on the store app (see header)
   });
-  return { url: result.url, pathname: result.pathname };
+  // Same token for the clean-up delete: it must reach the store the file was just written to.
+  return keepOnlyShowableUpload(
+    { url: result.url, pathname: result.pathname },
+    { allowedHosts: allowedBlobHosts(), remove: (url) => del(url, tokenOption()) },
+  );
 }
 
 /** True if `pathname` is one of ours AND belongs to this folder + owner. */
@@ -161,5 +218,6 @@ export async function deletePublicImage(
   // `signal` (S7 review): lets a caller with a time budget stop del()'s built-in retries (up to 10, exponential
   // backoff). Note the SDK only checks it when the next attempt starts, so callers that must not wait ALSO race a timer
   // (photo-gift-cleanup's deleteWithDeadline).
-  await del(pathname, opts.signal ? { abortSignal: opts.signal } : undefined);
+  // The token (MY_SANTA store, family's clean-up) travels with the abort signal; with neither, the SDK's defaults.
+  await del(pathname, { ...tokenOption(), ...(opts.signal ? { abortSignal: opts.signal } : {}) });
 }

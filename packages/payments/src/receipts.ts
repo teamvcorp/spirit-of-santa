@@ -29,6 +29,13 @@ import { receiptNumber } from "./donation-rules.ts";
 import { getPlatformSettings } from "./settings.ts";
 
 const MAX_ATTEMPTS = 5;
+
+/**
+ * Fulfilments that get a tax receipt: money that went into a pool (held, then credited or retained) or the general fund.
+ * One list for ensureDonationReceipt and the release backfill (donation-review.ts), so the two can never disagree.
+ */
+export const RECEIPT_FULFILMENTS = ["held", "credited", "retained", "general"] as const;
+
 const isDuplicateKey = (err: unknown) => (err as { code?: number }).code === 11000;
 
 /**
@@ -41,7 +48,7 @@ export async function ensureDonationReceipt(piId: string, link: string): Promise
   await connectDb();
   if (await DonationReceipt.exists({ stripePaymentIntentId: piId })) return "exists";
   // Only a gift that really went into a pool (not one held for review).
-  const pay = await Payment.findOne({ stripePaymentIntentId: piId, purpose: "donation", status: "succeeded", fulfilment: trusted({ $in: ["held", "credited", "retained", "general"] }) })
+  const pay = await Payment.findOne({ stripePaymentIntentId: piId, purpose: "donation", status: "succeeded", fulfilment: trusted({ $in: [...RECEIPT_FULFILMENTS] }) })
     .select("amountCents seasonYear createdAt succeededAt paidAt donorAck designation zip adminReview")
     .lean();
   if (!pay) return "notEligible";

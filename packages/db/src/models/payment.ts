@@ -132,6 +132,16 @@ const paymentSchema = new Schema(
       byUserId: objectId("User", false),
       fromFulfilment: { type: String, enum: PAYMENT_FULFILMENTS },
     },
+    /**
+     * A tax receipt is still owed for this gift (owner 2026-12-15). Set when an admin RELEASES a gift held for a check
+     * (pool or general fund). Why a flag: the receipt needs the donor's email from Stripe, and the admin project has
+     * no Stripe key on purpose (least privilege: Stripe secrets live only in family). So the family daily money cron
+     * makes the receipt (backfillWantedReceipts, @repo/payments/donation-review) and then unsets this flag.
+     * No index on purpose (prod has autoIndex off, so a new one is an extra owner step): one bounded query once a day
+     * over Payments is cheap at our size. If Payments ever grows large, add a partial index { receiptWanted: true }
+     * and run `npm run db:sync-indexes`.
+     */
+    receiptWanted: { type: Boolean },
 
     checkoutSessionId: { type: String, match: /^cs_[A-Za-z0-9_]+$/ },
     paymentLinkId: { type: String, match: /^plink_[A-Za-z0-9]+$/ },

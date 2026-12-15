@@ -886,7 +886,8 @@
   "SortLabels": {
     "title": "Etiquetas de clasificación",
     "intro": "Etiquetas internas para los regalos que compramos en línea, ordenadas por estado, luego por familia y luego por niño. Imprímelas y pega cada una en su paquete cuando llegue. Son solo para nuestro almacén: nunca las envíes a un comercio.",
-    "warning": "Estas etiquetas muestran el domicilio de cada familia: guarda las hojas impresas en el almacén y tritura las que sobren.",
+    "warning": "Estas etiquetas muestran la dirección de la casa de cada familia: guarda las hojas impresas en el almacén y tritura las que sobren.",
+    "checkToSend": "Antes de enviar, revisa la dirección en \"Para enviar a las familias\": ahí siempre está la más reciente.",
     "back": "Volver a entrega de regalos",
     "print": "Imprimir etiquetas",
     "none": "No hay regalos comprados esperando etiqueta.",
@@ -899,7 +900,9 @@
     "surprise": "Sorpresa: mantenerlo envuelto",
     "familyDeleted": "Cuenta eliminada: Spirit of Santa se lo queda",
     "addressMissing": "Todavía no hay dirección de entrega",
-    "addressUnreadable": "No se puede leer la dirección: pregunta al padre o la madre"
+    "addressUnreadable": "No se puede leer la dirección: pregunta al padre o la madre",
+    "addressAsOf": "Dirección guardada el {date}",
+    "printedOn": "Impresa el {date}"
   },
   "PhotoGifts": {
     "title": "Foto de un regalo",

@@ -98,6 +98,24 @@ export async function withTransaction<T>(
 }
 
 /**
+ * Thrown INSIDE a withTransaction callback when the transaction can't finish as it is, but a fresh attempt will
+ * (e.g. we just repaired something OUTSIDE the transaction that this transaction's snapshot can't see yet).
+ * Teaching note: the MongoDB driver retries the whole callback only for errors labelled "TransientTransactionError"
+ * (that is how write conflicts are retried). This error carries that label, so the driver aborts this attempt and
+ * runs the callback again with a NEW snapshot. It gives up after its own time limit (120 s) and then throws, so a
+ * problem that never clears still fails loudly. `reason` is a short fixed text: never put personal data in it.
+ */
+export class TransactionRetry extends mongoose.mongo.MongoError {
+  constructor(reason: string) {
+    super(`transaction retry: ${reason}`);
+    this.addErrorLabel("TransientTransactionError");
+  }
+  override get name(): string {
+    return "TransactionRetry";
+  }
+}
+
+/**
  * Mark a filter operator WE wrote (e.g. { $ne: "x" }, { $in: [...] }) as safe. The global
  * sanitizeFilter setting otherwise rewrites `$` keys in filters to literal matches (that's
  * the NoSQL-injection guard for user input). Never wrap values that came from a request.

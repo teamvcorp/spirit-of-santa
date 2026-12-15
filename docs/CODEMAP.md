@@ -2022,12 +2022,20 @@ approves every one before a child sees it; the place (`where`) and a requester's
   a malformed stored value also falls back), `compareGiftRefs` (by year then NUMBER; old codes last).
 - **Assigned** in `allocateForKid` (engine.ts) = the ONLY place a gift becomes `fully_funded` (partner AND house gifts;
   photo gifts, favorites, surprises, pay-ups and donation sweeps all go through it), at the END of the function, in the
-  caller's transaction: `nextGiftRef(seasonYear, session)` (`@repo/wishlists/gift-ref`, server-only) =
-  `Counter.findOneAndUpdate({_id: "giftRef:<gift's seasonYear>"}, {$inc: {seq: 1}}, {upsert, session})` after an
-  `ensureCounter` upsert OUTSIDE the transaction (first-use race → 11000 is not retried inside a transaction; cached per
-  process). Then `updateOne({_id, ref: null}, {$set: {ref}})` (never reassigned; already-set → throw = abort, the +1
-  rolls back). An aborted transaction undoes its +1 (no gaps). Hot spot: one counter doc per season → concurrent
-  fundings retry on write conflicts (fine at our volume; done last to keep the window short).
+  caller's transaction: `assignGiftRef(wishId, seasonYear, session)` (`@repo/wishlists/gift-ref`, server-only) →
+  `nextGiftRef` = `Counter.findOneAndUpdate({_id: "giftRef:<gift's seasonYear>"}, {$inc: {seq: 1}}, {session})` (NO
+  upsert inside the transaction), then `updateOne({_id, ref: null}, {$set: {ref}})` (never reassigned; already-set →
+  throw = abort, the +1 rolls back). An aborted transaction undoes its +1 (no gaps). Hot spot: one counter doc per
+  season → concurrent fundings retry on write conflicts (fine at our volume; done last to keep the window short).
+- **Lost / stale counter (review fix 2026-12-15):** the counter is created/repaired ONLY outside the transaction by
+  `syncCounter(seasonYear)` = `$max: {seq: highestGiftRefNumber(seasonYear)}` + upsert (aggregate over the season's
+  refs, number part as an integer: 26-10000 > 26-9999); never goes back, never restarts at 0001. Per-process cache
+  `synced`. In the transaction: counter not visible (deleted later, or created after this transaction's snapshot =
+  first gift of a new Christmas) → clear cache, re-seed outside, throw `TransactionRetry` (@repo/db connect.ts: a
+  MongoError labelled TransientTransactionError, so the driver re-runs the callback with a fresh snapshot; after 120 s
+  it gives up and throws it, named, to the caller). Ref write hits E11000 (counter behind, e.g. restored from a
+  backup) → same: re-sync with $max outside + TransactionRetry. Both cases log one line with the counter key only.
+  Why retry, not fail: callers are the payment webhook, a parent's tap, the daily sweep: one retry fixes it for good.
 - **Models:** NEW `Counter` (@repo/db, `{_id: string, seq}`, collection `counters`). WishListItem `ref` (match
   GIFT_REF_RE) + **UNIQUE PARTIAL index `{ref: 1}` where ref is a string** (safety net). **Owner: run
   `npm run db:sync-indexes` in production** (autoIndex is off there).
@@ -2036,17 +2044,31 @@ approves every one before a child sees it; the place (`where`) and a requester's
   `orderRef` stays exported (= legacyOrderRef) only for older E2E scripts that seed gifts without a ref.
 - **Labels** `/fulfilment/labels`: `houseSortLabels(adminId)` reads up to `LABELS_LIMIT` = 1000 house gifts in
   "shipped" (oldest bought first; was ADMIN_LIMIT 300), decrypts addresses ONLY via `deliveryAddresses(adminId, ids)`
-  (now returns `{lines, state}`, re-validates with deliveryAddressSchema → else "unreadable"; audit rate-limit checks run
-  25 at a time; deleted families are never decrypted), then sorts in memory with pure `compareSortLabels`
-  (packages/wishlists/src/label-sort.ts): address on file by state A–Z → family → child → ref; then unreadable; then
+  (now returns `{lines, state, updatedAt}`, re-validates with deliveryAddressSchema → else "unreadable"; deleted
+  families are never decrypted; audit ORDER (review fix): read-only `overRateLimit` → `AuditLog.insertMany` → only then
+  `hitRateLimit` marks the once-a-day slot, 25 at a time, so a failed insert throws and the next view audits again),
+  then sorts in memory with pure `compareSortLabels` (packages/wishlists/src/label-sort.ts): address on file by state
+  A–Z → family name → family id (review fix: two "Garcia" families never interleave, in every group) → child → ref;
+  then unreadable; then
   "Address not given yet"; then deleted families. Sort happens after the cap: >1000 → "showing the oldest N of M,
   sorted among themselves" (a state can split over two printings). Each label: ref + SoS note, family, child, item,
-  `<address data-state>` lines / "Address not given yet" / "Address unreadable: ask the parent", surprise, stage.
+  `<address data-state>` lines + "Address as of {date}" (Family.deliveryAddressUpdatedAt; "Printed {today}" if an old
+  record has no date; data-testid address-as-of) / "Address not given yet" / "Address unreadable: ask the parent",
+  surprise, stage. Intro line (`SortLabels.checkToSend`): "Before shipping, check the address on the To send page: it
+  always has the latest one." apps/admin/next.config.ts adds an explicit `Cache-Control: no-store` for
+  `/fulfilment`, `/fulfilment/:path*` and their `/<locale>/` forms (security headers kept).
   Page: requireRole admin (MFA), dynamic (`connection()` → Next sends `no-store`), EN+ES warning "These labels show home
   addresses: keep printed sheets in the warehouse and shred spares." (`SortLabels.warning`, data-testid
   labels-warning). NOTE: unlike "To send", labels decrypt addresses for house gifts still HELD until December (owner
   asked for the address on the label); audited the same way. Lawyer packet 5c has a question on it.
-- **Tests:** lib gift-ref.test.ts 7 (format/padding/growth/fallback/compare), wishlists label-sort.test.ts 5, db
+- **Review fixes (2026-12-15, fix commit):** counter seeding/retry above, familyId tie-break, address date + "To send"
+  line, explicit no-store header, ES "domicilio" → "dirección", audit-before-slot. Tests after the fixes: label-sort 6
+  (+ two Garcia families in TX, every group), gift-ref-counter 14/14 (+D1 99-9999/99-10000 exist, counter deleted →
+  99-10001; D2 season counter deleted while refs exist → highest + 1; D3 counter set back so its next number is used →
+  E11000 → re-sync → highest + 1, caught up; no duplicates), browser-warehouse-labels 31/31 (+"To send" intro line,
+  no-store on /fulfilment + /es/fulfilment/labels, "Address as of <today>"), browser-snap-buying 44/44,
+  browser-admin-fulfilment 16/16, browser-family-address 20/20; turbo 47/47.
+- **Tests (first commit):** lib gift-ref.test.ts 7 (format/padding/growth/fallback/compare), wishlists label-sort.test.ts 5, db
   models.test.ts +1 (ref field + partial unique index). DB script `scripts/e2e/gift-ref-counter.ts` 9/9 (25 parallel
   transactions on a fresh test counter → 1..25 distinct; aborted transaction leaves no gap; 6 kids funded in parallel
   via allocateForKid → 6 consecutive refs; never reassigned; E11000 on a duplicate). E2E

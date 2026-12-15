@@ -56,5 +56,14 @@
   the 1,000 shown.
 - Labels decrypt addresses for house gifts still held until December too (the owner asked for the address on every
   label); lawyer packet 5c has the question.
-- Tests: unit 13 new (+1 model), DB counter script 9/9, E2E browser-warehouse-labels 28/28; regressions in CODEMAP.
+- Tests (first commit): unit 13 new (+1 model), DB counter script 9/9, E2E browser-warehouse-labels 28/28.
+- Review fixes (one fix commit on top, after the rebase onto eb3a836):
+  1. lost/stale counter: seeded outside the transaction from the highest ref used that season (numeric, `$max`, never
+     backwards); no upsert inside; missing counter or duplicate ref → re-sync + `TransactionRetry` (driver retries);
+  2. family id tie-break after the family name (same-name families never interleave);
+  3. "Address as of {date}" on each label (or "Printed {date}") + intro line "check the address on the To send page";
+  4. explicit `Cache-Control: no-store` for the admin fulfilment routes (next.config.ts);
+  5. ES "domicilio" → "dirección" (glossary), all new ES strings back-translated again;
+  6. the address-view audit row is written BEFORE the once-a-day slot is used (a failed insert never hides a view).
+  Tests: counter script 14/14, labels E2E 31/31, label-sort unit 6, regressions + turbo 47/47 (CODEMAP).
 - Not done here: production builds + push (owner/caller decides).

@@ -887,6 +887,7 @@
     "title": "Sort labels",
     "intro": "Internal labels for gifts we bought online, sorted by state, then family, then child. Print them, then stick each one on its package when it arrives. They are for our warehouse only: never send them to a retailer.",
     "warning": "These labels show home addresses: keep printed sheets in the warehouse and shred spares.",
+    "checkToSend": "Before shipping, check the address on the To send page: it always has the latest one.",
     "back": "Back to fulfilment",
     "print": "Print labels",
     "none": "No bought gifts are waiting for a label.",
@@ -899,7 +900,9 @@
     "surprise": "Surprise: keep it wrapped",
     "familyDeleted": "Account deleted: Spirit of Santa keeps it",
     "addressMissing": "Address not given yet",
-    "addressUnreadable": "Address unreadable: ask the parent"
+    "addressUnreadable": "Address unreadable: ask the parent",
+    "addressAsOf": "Address as of {date}",
+    "printedOn": "Printed {date}"
   },
   "PhotoGifts": {
     "title": "Snap a Gift",

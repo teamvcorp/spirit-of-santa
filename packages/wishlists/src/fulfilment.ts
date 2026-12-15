@@ -44,7 +44,7 @@ import { unsealJson } from "@repo/auth/sealed";
 import { addressLines, deliveryAddressSchema, type DeliveryAddress } from "@repo/lib/address";
 import { giftRef, legacyOrderRef } from "@repo/lib/gift-ref";
 import { compareSortLabels } from "./label-sort.ts";
-import { hitRateLimit } from "@repo/auth/rate-limit";
+import { hitRateLimit, overRateLimit } from "@repo/auth/rate-limit";
 import { ADDRESS_KEY, clearAddress, deletionContactAad, familyAwaitingDelivery, type DeletionContact } from "./delivery.ts";
 import { owedForGift } from "./payout-amount.ts";
 
@@ -778,6 +778,14 @@ export type SortLabel = {
   address: string[] | "missing" | "unreadable" | null;
   /** The address's state ("TX"), the first sort key; null without a readable address. */
   state: string | null;
+  /**
+   * When the parent last saved the address (review 2026-12-15): gifts wait months, so the label says "Address as of
+   * {date}" and the page points to "To send" (always fresh) before shipping. null = no readable address, or an old
+   * record without the date (the page then prints "Printed {today}").
+   */
+  addressAsOf: Date | null;
+  /** Tie-break after the family NAME (review 2026-12-15): two "Garcia" families never interleave on the sheet. */
+  familyId: string;
 };
 
 /**
@@ -826,6 +834,8 @@ export async function houseSortLabels(adminId: string): Promise<{ labels: SortLa
       familyDeleted: Boolean(r.familyDeletedAt),
       address: r.familyDeletedAt ? null : addressView(a ?? undefined),
       state: a && a !== "unreadable" ? a.state : null,
+      addressAsOf: a && a !== "unreadable" ? a.updatedAt : null,
+      familyId: String(r.familyId),
     };
   });
   /** The pure sort's view of a label (a deleted family's null address counts as "missing"; its group wins anyway). */
@@ -834,6 +844,7 @@ export async function houseSortLabels(adminId: string): Promise<{ labels: SortLa
     address: Array.isArray(l.address) ? ("ok" as const) : l.address === "unreadable" ? ("unreadable" as const) : ("missing" as const),
     familyDeleted: l.familyDeleted,
     familyName: l.familyName,
+    familyId: l.familyId,
     kidName: l.kidName,
     ref: l.ref,
   });
@@ -843,8 +854,8 @@ export async function houseSortLabels(adminId: string): Promise<{ labels: SortLa
 
 // ── Delivery addresses (slice 4b) ─────────────────────────────────────────────────────
 
-/** One family's decrypted address: label lines + the state (sort key for warehouse labels). */
-type ReadAddress = { lines: string[]; state: string };
+/** One family's decrypted address: label lines, the state (sort key for warehouse labels), when it was saved. */
+type ReadAddress = { lines: string[]; state: string; updatedAt: Date | null };
 
 /** What a page shows for one family: its lines, "unreadable", or "missing" (no address stored). */
 function addressView(a: ReadAddress | "unreadable" | undefined): string[] | "unreadable" | "missing" {
@@ -865,22 +876,30 @@ async function deliveryAddresses(adminId: string, familyIds: string[]): Promise<
   const ids = [...new Set(familyIds)];
   if (ids.length === 0) return new Map();
   const fams = await Family.find({ _id: trusted({ $in: ids }), deliveryAddressEnc: trusted({ $exists: true }) })
-    .select("+deliveryAddressEnc")
-    .lean<{ _id: unknown; deliveryAddressEnc: string }[]>();
+    .select("+deliveryAddressEnc deliveryAddressUpdatedAt")
+    .lean<{ _id: unknown; deliveryAddressEnc: string; deliveryAddressUpdatedAt?: Date | null }[]>();
   const out = new Map<string, ReadAddress | "unreadable">();
   for (const f of fams) {
     const parsed = deliveryAddressSchema.safeParse(unsealJson<DeliveryAddress>(f.deliveryAddressEnc, String(f._id), ADDRESS_KEY));
-    out.set(String(f._id), parsed.success ? { lines: addressLines(parsed.data), state: parsed.data.state } : "unreadable");
+    out.set(String(f._id), parsed.success ? { lines: addressLines(parsed.data), state: parsed.data.state, updatedAt: f.deliveryAddressUpdatedAt ?? null } : "unreadable");
   }
+  // Audit BEFORE anything is returned, and mark the "once a day" slot only AFTER the audit row is written (review
+  // 2026-12-15): if the insert fails, this throws (the page shows an error, no address) and no slot is used, so the
+  // next view audits again. Order: read-only check → write audit rows → mark the slots. Two views at the very same
+  // moment may both write a row: an extra audit row is harmless, a missing one is not.
+  const key = (fid: string) => `address-view-audit:${adminId}:${fid}`;
   const toAudit: string[] = [];
   const fids = [...out.keys()];
   for (let i = 0; i < fids.length; i += AUDIT_CHECK_CHUNK) {
     const chunk = fids.slice(i, i + AUDIT_CHECK_CHUNK);
-    const first = await Promise.all(chunk.map((fid) => hitRateLimit(`address-view-audit:${adminId}:${fid}`, 1, 86_400)));
-    chunk.forEach((fid, j) => first[j] && toAudit.push(fid));
+    const seen = await Promise.all(chunk.map((fid) => overRateLimit(key(fid), 1, 86_400)));
+    chunk.forEach((fid, j) => !seen[j] && toAudit.push(fid));
   }
   if (toAudit.length > 0) {
     await AuditLog.insertMany(toAudit.map((fid) => ({ actorUserId: adminId, action: "family.address_view", targetType: "family", targetId: fid, details: {} })));
+    for (let i = 0; i < toAudit.length; i += AUDIT_CHECK_CHUNK) {
+      await Promise.all(toAudit.slice(i, i + AUDIT_CHECK_CHUNK).map((fid) => hitRateLimit(key(fid), 1, 86_400)));
+    }
   }
   return out;
 }

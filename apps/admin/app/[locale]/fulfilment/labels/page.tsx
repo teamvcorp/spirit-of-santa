@@ -19,7 +19,7 @@
  */
 import type { Metadata } from "next";
 import { connection } from "next/server";
-import { getTranslations } from "next-intl/server";
+import { getFormatter, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { requireRole } from "@repo/auth";
 import { retailerOrderNote } from "@repo/lib/photo-gifts";
@@ -36,7 +36,7 @@ export async function generateMetadata(): Promise<Metadata> {
 const PRINT_CSS = "@media print { header { display: none !important; } }";
 
 /** The address block of one label: the lines, or why there are none (deleted families show their own note). */
-function AddressBlock({ label, missing, unreadable }: { label: SortLabel; missing: string; unreadable: string }) {
+function AddressBlock({ label, missing, unreadable, asOf }: { label: SortLabel; missing: string; unreadable: string; asOf: string }) {
   if (label.address === null) return null;
   if (label.address === "missing") return <p className="font-semibold" data-address="missing">{missing}</p>;
   if (label.address === "unreadable") return <p className="font-semibold" data-address="unreadable">{unreadable}</p>;
@@ -48,6 +48,10 @@ function AddressBlock({ label, missing, unreadable }: { label: SortLabel; missin
           {line}
         </span>
       ))}
+      {/* Gifts wait months: say how old this address is (the intro sends packers to "To send" for the latest). */}
+      <span className="block text-sm" data-testid="address-as-of">
+        {asOf}
+      </span>
     </address>
   );
 }
@@ -55,7 +59,12 @@ function AddressBlock({ label, missing, unreadable }: { label: SortLabel; missin
 async function Labels() {
   await connection();
   const admin = await requireRole(authOptions, "admin");
-  const [{ labels, total, limit }, t] = await Promise.all([houseSortLabels(admin.id), getTranslations("SortLabels")]);
+  const [{ labels, total, limit }, t, format] = await Promise.all([houseSortLabels(admin.id), getTranslations("SortLabels"), getFormatter()]);
+  // Review 2026-12-15: a label printed in June may be shipped in December. Each address says when the parent saved it;
+  // an older record without that date says when the sheet was printed instead.
+  const day = (d: Date) => format.dateTime(new Date(d), { year: "numeric", month: "short", day: "numeric" });
+  const printed = t("printedOn", { date: day(new Date()) });
+  const asOf = (l: SortLabel) => (l.addressAsOf ? t("addressAsOf", { date: day(l.addressAsOf) }) : printed);
   return (
     <>
       <style>{PRINT_CSS}</style>
@@ -87,7 +96,7 @@ async function Labels() {
                 </>
               )}
               <p>{l.itemName}</p>
-              <AddressBlock label={l} missing={t("addressMissing")} unreadable={t("addressUnreadable")} />
+              <AddressBlock label={l} missing={t("addressMissing")} unreadable={t("addressUnreadable")} asOf={asOf(l)} />
               {l.surprise && <p className="font-semibold">{t("surprise")}</p>}
               <p className="text-sm text-muted print:text-black" data-stage={l.stage}>
                 {t(l.stage)}
@@ -110,6 +119,9 @@ export default async function SortLabelsPage() {
         </Link>
         <h1 className="mb-2 text-2xl font-bold">{t("title")}</h1>
         <p className="mb-2 text-muted">{t("intro")}</p>
+        <p className="mb-2 text-muted" data-testid="labels-check-send">
+          {t("checkToSend")}
+        </p>
         <p className="mb-6 font-semibold" role="note" data-testid="labels-warning">
           {t("warning")}
         </p>

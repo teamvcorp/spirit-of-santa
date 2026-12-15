@@ -23,6 +23,7 @@ import { AuditLog, connectDb, Family, Item, Kid, PlatformSettings, RateLimit, St
 import { hashSecret } from "@repo/auth/password";
 import { sealJson } from "@repo/auth/sealed";
 import { GIFT_REF_RE } from "@repo/lib/gift-ref";
+import { SEASON_TIME_ZONE } from "@repo/lib/season";
 import { getSeasonState } from "@repo/stores/season";
 import { ensureHouseStore, getHouseStoreId } from "@repo/stores/house-store";
 import { ADDRESS_KEY } from "@repo/wishlists/delivery";
@@ -190,6 +191,10 @@ try {
   check("labels page is no-store (never cached)", cacheControl.includes("no-store"), cacheControl);
   const warning = await adminPage.locator('main:visible [data-testid="labels-warning"]').innerText();
   check("intro warning about home addresses (EN)", warning === "These labels show home addresses: keep printed sheets in the warehouse and shred spares.", warning);
+  const checkSend = await adminPage.locator('main:visible [data-testid="labels-check-send"]').innerText();
+  check("intro: check the latest address on To send before shipping (EN)", checkSend === "Before shipping, check the address on the To send page: it always has the latest one.", checkSend);
+  const fulfilmentHeaders = await Promise.all(["/fulfilment", "/es/fulfilment/labels"].map(async (path) => (await fetch(`${adminBase}${path}`, { redirect: "manual" })).headers.get("cache-control") ?? ""));
+  check("fulfilment routes send Cache-Control no-store (EN + ES paths)", fulfilmentHeaders.every((h) => h.includes("no-store")), fulfilmentHeaders.join(" | "));
 
   const ourRefs = new Set(bought.map((g) => refs[g]!));
   const order = (await adminPage.locator('main:visible [data-testid="labels"] li[data-ref]').evaluateAll((els) => els.map((e) => e.getAttribute("data-ref") ?? ""))).filter((r) => ourRefs.has(r));
@@ -200,6 +205,10 @@ try {
   check("label: numbered ref + SoS- note + family + child + item", adamsText.includes(`${refs[gAdams1]} (SoS-${refs[gAdams1]})`) && adamsText.includes(`Adams${tag} family`) && adamsText.includes(`For Al${tag}`) && adamsText.includes(`Kite ${tag}`), adamsText);
   check("label: FULL delivery address (name, street, city/state/ZIP)", adamsText.includes(`Parent ${tag}`) && adamsText.includes(`1 Adams St ${tag}`) && adamsText.includes("Austin, TX 78701"), adamsText);
   check("label: state on the address block", (await label(gZed).locator("[data-address]").getAttribute("data-state")) === "AK");
+  // Review 2026-12-15: gifts wait months, so each address says when the parent saved it (fixture: saved today).
+  const asOf = await label(gZed).locator('[data-testid="address-as-of"]').innerText();
+  const today = new Intl.DateTimeFormat("en-US", { year: "numeric", month: "short", day: "numeric", timeZone: SEASON_TIME_ZONE }).format(new Date());
+  check("label: 'Address as of <date the parent saved it>'", asOf === `Address as of ${today}`, asOf);
   check("no-address family: 'Address not given yet'", (await label(gAaron).innerText()).includes("Address not given yet"));
   check("unreadable address: 'Address unreadable: ask the parent'", (await label(gAbbot).innerText()).includes("Address unreadable: ask the parent"));
   check("unreadable label shows nothing of the address", !(await label(gAbbot).innerText()).includes("Lost Rd"));
@@ -220,7 +229,7 @@ try {
   await adminPage.goto(`${adminBase}/es/fulfilment/labels`);
   await adminPage.locator('main:visible [data-testid="labels"]').waitFor({ timeout: 60_000 });
   const es = await adminPage.locator("main:visible").innerText();
-  check("Spanish: warning + missing/unreadable texts", es.includes("Estas etiquetas muestran el domicilio de cada familia") && es.includes("Todavía no hay dirección de entrega") && es.includes("No se puede leer la dirección"), es.slice(0, 300));
+  check("Spanish: warning + missing/unreadable texts", es.includes("Estas etiquetas muestran la dirección de la casa de cada familia") && es.includes("Antes de enviar, revisa la dirección") && es.includes("Dirección guardada el") && es.includes("Todavía no hay dirección de entrega") && es.includes("No se puede leer la dirección"), es.slice(0, 300));
 
   // 6. /fulfilment shows the numbered ref (in transit) and its note.
   await adminPage.goto(`${adminBase}/fulfilment`);

@@ -8,7 +8,7 @@
  */
 import "server-only";
 
-export { connectDb, trusted, withTransaction, type DbSession } from "./connect.ts";
+export { connectDb, TransactionRetry, trusted, withTransaction, type DbSession } from "./connect.ts";
 export { cleanHeldDonations, KEPT_MONEY_MATCH, keptMoneyFilter } from "./held-donations.ts";
 export { newObjectId, toObjectId } from "./object-id.ts";
 export { StorePayout, PAYOUT_METHODS, type StorePayoutDoc } from "./models/store-payout.ts";

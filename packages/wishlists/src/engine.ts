@@ -46,7 +46,7 @@ import { isPlatformStore, privateItemVisibleTo } from "@repo/lib/store";
 import { getSeasonState } from "@repo/stores/season";
 import { partnerStoreFilter } from "@repo/stores/house-store";
 import { backedAvailableCentipoints } from "./backing.ts";
-import { nextGiftRef } from "./gift-ref.ts";
+import { assignGiftRef } from "./gift-ref.ts";
 import { planAllocation } from "./plan.ts";
 import { CAP_STATUSES, isRemovable } from "./rules.ts";
 import { listFull, slotUse } from "./slots.ts";
@@ -174,10 +174,8 @@ export async function allocateForKid(
   // commit, the fewer other kids' transactions have to retry on a write conflict.
   for (const it of completed) {
     if (it.ref) continue; // never reassign (a gift can't be funded twice today; this keeps it true if that changes)
-    const ref = await nextGiftRef(it.seasonYear, session);
-    // `ref: null` = only while it still has none (also matches a missing field): nothing can ever overwrite a ref.
-    const set = await WishListItem.updateOne({ _id: String(it._id), ref: null }, { $set: { ref } }, { session, runValidators: true });
-    if (set.modifiedCount !== 1) throw new Error("gift ref already set during allocation"); // aborts: the +1 is undone
+    // Stored only while it has none; a lost/stale counter is repaired and the transaction retried (gift-ref.ts).
+    await assignGiftRef(String(it._id), it.seasonYear, session);
   }
   return moved;
 }

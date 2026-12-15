@@ -2,8 +2,8 @@
  * Warehouse sort-label ORDER (owner 2026-12-15, docs/plans/warehouse-labels.md). Pure (unit-tested in
  * test/label-sort.test.ts); used by fulfilment.ts houseSortLabels.
  *
- * Why this order: packers walk the shelves by destination. Labels come out grouped by STATE (A–Z), then family name,
- * then child, then ref, so one family's boxes print next to each other and one state's boxes fill one area.
+ * Why this order: packers walk the shelves by destination. Labels come out grouped by STATE (A–Z), then family name
+ * (then family id, so two families with the same name never mix), then child, then ref, so one family's boxes print next to each other and one state's boxes fill one area.
  * Labels the packers can NOT ship yet go to the end, in this order:
  *   1. address on file (sorted by state, family, child, ref)
  *   2. address unreadable (key changed / data damaged): "ask the parent"
@@ -19,6 +19,8 @@ export type LabelSortKey = {
   address: "ok" | "unreadable" | "missing";
   familyDeleted: boolean;
   familyName: string;
+  /** Tie-break after the name: two different families called "Garcia" stay in two blocks, never interleaved. */
+  familyId: string;
   kidName: string;
   ref: string;
 };
@@ -37,6 +39,8 @@ export function compareSortLabels(a: LabelSortKey, b: LabelSortKey): number {
     // Same group: only group 0 has a state; nulls compare equal and fall through.
     names.compare(a.state ?? "", b.state ?? "") ||
     names.compare(a.familyName, b.familyName) ||
+    // Plain id order (stable, meaningless to people): it only keeps one family's boxes together.
+    (a.familyId < b.familyId ? -1 : a.familyId > b.familyId ? 1 : 0) ||
     names.compare(a.kidName, b.kidName) ||
     compareGiftRefs(a.ref, b.ref)
   );

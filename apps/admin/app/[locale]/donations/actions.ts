@@ -39,12 +39,17 @@ export async function runSplitAction(_prev: DonationsFormState, fd: FormData): P
   return { status: "done", info: { kids: r.kidsCredited, cents: r.totalCents, fee: r.feeCents }, nonce: randomUUID() };
 }
 
+/**
+ * "Retry failed receipts". No form fields (nothing to validate): the admin id comes from the session. Rows with an
+ * email are queued and up to 10 sent now; rows still missing the donor's email only get a fresh set of Stripe tries,
+ * done by the family daily job (admin has no Stripe key, on purpose). Audited inside retryFailedReceipts.
+ */
 export async function retryReceiptsAction(): Promise<DonationsFormState> {
-  await requireRole(authOptions, "admin");
-  const requeued = await retryFailedReceipts();
+  const admin = await requireRole(authOptions, "admin");
+  const { requeued, lookups } = await retryFailedReceipts(admin.id);
   const { sent } = await sendPendingReceipts({ limit: 10 }); // the rest go out on the daily cron
   refresh();
-  return { status: "done", info: { requeued, sent }, nonce: randomUUID() };
+  return { status: "done", info: { requeued, sent, lookups }, nonce: randomUUID() };
 }
 
 const clearForm = z.object({ confirm: z.literal("yes"), seasonYear: z.coerce.number().int().min(2026).max(2100) });

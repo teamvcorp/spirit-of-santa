@@ -133,6 +133,11 @@ export const AUDIT_ACTIONS = [
    * details = { choice, from: { fulfilment, seasonYear, designation }, to: {...}, moved, receipt }. Ids/states only.
    */
   "donation.review",
+  /**
+   * An admin pressed "Retry failed receipts" (admin /donations; @repo/payments/receipts retryFailedReceipts). A bulk
+   * action: target = the admin's own user id; details = { requeued, lookups } (counts only, never donor data).
+   */
+  "donation.receipts_retry",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

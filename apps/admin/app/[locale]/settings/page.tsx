@@ -55,6 +55,8 @@ async function Content() {
       <Card>
         <h2 className="mb-2 text-lg font-semibold">{t("receiptsTitle")}</h2>
         <p data-testid="receipt-counts">{t("counts", { pending: counts.pending, sent: counts.sent, failed: counts.failed })}</p>
+        {/* Not "failed" for good: the family daily job asks Stripe again (the retry button is on /donations). */}
+        {counts.lookup > 0 && <p className="mt-2 text-sm text-muted" data-testid="receipt-lookups">{t("lookupLine", { lookup: counts.lookup })}</p>}
         {counts.before > 0 && <p className="mt-2 text-sm text-muted">{t("before", { count: counts.before, day: s.receiptsFromDay })}</p>}
         {!s.receiptsReady && counts.pending > 0 && <p className="mt-2 text-sm text-muted">{t("waiting")}</p>}
       </Card>

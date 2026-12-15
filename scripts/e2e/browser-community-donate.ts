@@ -16,6 +16,8 @@ import { chromium, type Page } from "playwright-core";
 import { AuditLog, connectDb, DonationReceipt, Payment, PlatformSettings, StripeEvent, User } from "@repo/db";
 import { buildPaymentMetadata, getStripe } from "@repo/payments/checkout";
 import { backfillWantedReceipts } from "@repo/payments/donation-review";
+import { donorFieldsForNewReceipt, LOOKUP_FAILED, NO_EMAIL_FROM_STRIPE, refillDonorDetails, sendPendingReceipts, type DonorLookup } from "@repo/payments/receipts";
+import { MAX_LOOKUP_ATTEMPTS } from "@repo/lib/limits";
 import { DONOR_ACK_VERSION } from "@repo/lib/donor-ack";
 import { createMfaAdmin, makeChecks } from "./lib.ts";
 
@@ -174,6 +176,12 @@ try {
   // Replay the same event: no second payment or receipt.
   await fetch(`${base}/api/webhooks/stripe`, { method: "POST", headers: { "content-type": "application/json", "stripe-signature": Stripe.webhooks.generateTestHeaderString({ payload: paid.body, secret: whsec }) }, body: paid.body });
   check("receipt row created exactly once (replayed event)", (await DonationReceipt.countDocuments({ stripePaymentIntentId: paid.piId })) === 1);
+  // The id is made up, so Stripe can't give the donor's email (it errors or finds no session): the row must WAIT for
+  // the daily lookup instead of being stuck for good (owner 2026-12-15).
+  const madeRow = await DonationReceipt.findOne({ stripePaymentIntentId: paid.piId }).lean();
+  check("no donor email from Stripe → receipt row waits for the daily lookup (failed + lookupNeeded, 0 tries, clear reason)",
+    madeRow?.status === "failed" && madeRow.lookupNeeded === true && madeRow.lookupAttempts === 0 && !madeRow.email &&
+      [LOOKUP_FAILED, NO_EMAIL_FROM_STRIPE].includes(madeRow.lastError ?? ""), String(madeRow?.lastError));
   const tooBig = await sendEvent(buildPaymentMetadata({ sos_purpose: "donation" }), 6_000_000);
   check("$60,000 donation (over the cap) → review, not pooled", (await Payment.findOne({ stripePaymentIntentId: tooBig.piId }).lean())?.fulfilment === "review" && tooBig.status === 200);
   check("a gift held for review gets NO tax receipt", (await DonationReceipt.countDocuments({ stripePaymentIntentId: tooBig.piId })) === 0);
@@ -263,6 +271,79 @@ try {
   check("a gift from BEFORE the start day is never sent a receipt", ro?.status === "pending" && !ro.sentAt);
   const settingsNow = await text(ap, `${adminBase}/settings`);
   check("admin sees receipt counts + the gift before the start day", settingsNow.includes("Sent:") && settingsNow.includes("made before"));
+
+  // 7b. Donor email lookup retried (owner 2026-12-15). Rows made the way the code makes them when Stripe failed
+  //     (donorFieldsForNewReceipt with a throwing lookup), one stuck the OLD way (no flag), one at the try cap. The
+  //     family cron step is called directly with a FAKE lookup (no Stripe call) and onlyPiIds (shared dev database).
+  const mkWaiting = async (name: string, extra: Record<string, unknown> = {}) => {
+    const id = `pi_e2ecom${name}${randomBytes(6).toString("hex")}`;
+    piIds.push(id);
+    const fields = await donorFieldsForNewReceipt(id, async () => {
+      throw new Error("E2E: Stripe down");
+    });
+    await DonationReceipt.create({ stripePaymentIntentId: id, receiptNo: `SOS-2026-E2E${name.toUpperCase()}${tag.toUpperCase()}`, seasonYear: 2026, amountCents: 2500, donatedAt: new Date(), link: `${base}/donate`, ...fields, ...extra });
+    return id;
+  };
+  const lookA = await mkWaiting("looka");
+  const lookB = await mkWaiting("lookb");
+  const capped = await mkWaiting("lookcap", { lookupAttempts: MAX_LOOKUP_ATTEMPTS });
+  const legacy = `pi_e2ecomlooklegacy${randomBytes(6).toString("hex")}`;
+  piIds.push(legacy);
+  // Exactly what the code wrote BEFORE this fix: failed, no email, that lastError, no lookup fields.
+  await DonationReceipt.create({ stripePaymentIntentId: legacy, receiptNo: `SOS-2026-E2ELEGACY${tag.toUpperCase()}`, seasonYear: 2026, amountCents: 2500, donatedAt: new Date(), link: `${base}/donate`, status: "failed", lastError: NO_EMAIL_FROM_STRIPE });
+  const lookText = await text(ap, `${adminBase}/donations`);
+  check("admin /donations shows rows waiting for the donor's email from Stripe (and the ones that used every try)",
+    lookText.includes("waiting for Stripe to give us the donor's email") && lookText.includes(`stopped after ${MAX_LOOKUP_ATTEMPTS} tries`));
+
+  const asked: string[] = [];
+  const fake: DonorLookup = async (piId) => {
+    asked.push(piId);
+    if (piId === lookA) return { email: "delivered+e2elookup@resend.dev", donorName: "E2E Lookup Donor", locale: "es" };
+    throw new Error("E2E: Stripe still down");
+  };
+  const rf = await refillDonorDetails({ onlyPiIds: [lookA, capped, legacy] }, { lookup: fake });
+  const [ra, rc, rl] = await Promise.all([lookA, capped, legacy].map((id) => DonationReceipt.findOne({ stripePaymentIntentId: id }).lean()));
+  check("daily lookup: the old stuck row is flagged, the capped row is NOT asked about, counts reported",
+    rf.marked === 1 && rf.fixed === 1 && rf.stillMissing === 1 && rf.stopped === 1 && rf.failed === 0 && asked.length === 2 && !asked.includes(capped), JSON.stringify({ rf, asked: asked.length }));
+  check("daily lookup: Stripe answers → email/name/locale filled, row back to pending, lookup fields gone",
+    ra?.status === "pending" && ra.email === "delivered+e2elookup@resend.dev" && ra.donorName === "E2E Lookup Donor" && ra.locale === "es" &&
+      ra.lookupNeeded === undefined && ra.lookupAttempts === undefined && ra.lastError === undefined);
+  check("daily lookup: still failing → try counted, reason kept; capped row untouched",
+    rl?.status === "failed" && rl.lookupNeeded === true && rl.lookupAttempts === 1 && rl.lastError === LOOKUP_FAILED && rc?.lookupAttempts === MAX_LOOKUP_ATTEMPTS);
+  // Two runs at once on the REAL database: every Stripe question matches exactly one counted try (compare-and-set).
+  const askedB: string[] = [];
+  const slow: DonorLookup = async (piId) => {
+    askedB.push(piId);
+    await new Promise((r) => setTimeout(r, 300));
+    return { locale: "en" };
+  };
+  const [x1, x2] = await Promise.all([refillDonorDetails({ onlyPiIds: [lookB] }, { lookup: slow }), refillDonorDetails({ onlyPiIds: [lookB] }, { lookup: slow })]);
+  const rb = await DonationReceipt.findOne({ stripePaymentIntentId: lookB }).lean();
+  check("two lookups at once: never more Stripe questions than counted tries",
+    askedB.length === rb?.lookupAttempts && askedB.length + x1.skipped + x2.skipped === 2 && rb.lastError === NO_EMAIL_FROM_STRIPE, JSON.stringify({ asked: askedB.length, tries: rb?.lookupAttempts, x1, x2 }));
+  // The send step right after it in the cron emails the fixed row (dev prints emails instead of sending them).
+  const sentNow = await sendPendingReceipts({ onlyPiId: lookA });
+  check("the send step emails the fixed receipt", sentNow.sent === 1 && (await DonationReceipt.findOne({ stripePaymentIntentId: lookA }).lean())?.status === "sent", JSON.stringify(sentNow));
+
+  // Admin "Retry failed receipts": never calls Stripe (no key in admin); rows without an email get a fresh set of tries.
+  await text(ap, `${adminBase}/donations`);
+  // Hydrated = THIS button enabled ("Split now" may stay disabled outside the share-out).
+  const retryBtn = ap.locator("main:visible button[type=submit]:not([disabled])", { hasText: "Retry failed receipts" });
+  await retryBtn.waitFor({ timeout: 60_000 });
+  await retryBtn.click();
+  const retryMsg = ap.locator("main:visible [role=alert], main:visible [role=status]").filter({ hasText: "queued to send again" }).first();
+  await retryMsg.waitFor({ timeout: 60_000 });
+  const retryText = await retryMsg.innerText();
+  const lookups = Number(/(\d+) still need the donor's email/.exec(retryText)?.[1] ?? -1);
+  const [rc2, rl2] = await Promise.all([capped, legacy].map((id) => DonationReceipt.findOne({ stripePaymentIntentId: id }).lean()));
+  const audit = await AuditLog.findOne({ actorUserId: admin.id, action: "donation.receipts_retry" }).lean();
+  check("admin retry message says how many will be looked up by the next daily job", retryText.includes("the next daily job asks Stripe again") && lookups >= 3, retryText);
+  check("admin retry: the capped row gets a fresh set of tries (0), still waiting for its email; audited with counts",
+    rc2?.lookupAttempts === 0 && rc2.lookupNeeded === true && rc2.status === "failed" && rl2?.lookupAttempts === 0 &&
+      (audit?.details as { lookups?: number } | undefined)?.lookups === lookups, JSON.stringify(audit?.details));
+  const esText = await text(ap, `${adminBase}/es/donations`);
+  check("Spanish admin /donations: rows waiting for the donor's email", esText.includes("que Stripe nos dé el correo del donante"));
+  await text(ap, `${adminBase}/settings`);
 
   // 8. Public page now promises the receipt and names the charity; season total shown.
   const page2 = await text(visitor, `${base}/donate`);

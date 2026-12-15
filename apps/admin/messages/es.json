@@ -570,7 +570,8 @@
     "shop_share": "Tienda de los duendes: se compartió o se dejó de compartir un regalo",
     "shop_reprice": "Tienda de los duendes: nuevo precio",
     "shop_recheck": "Tienda de los duendes: revisión diaria de precio y existencias",
-    "donation_review": "Donación de la comunidad revisada"
+    "donation_review": "Donación de la comunidad revisada",
+    "donation_receipts_retry": "Recibos de impuestos fallidos reintentados"
   },
   "Moderation": {
     "title": "Revisión de textos de buenas acciones",
@@ -626,6 +627,7 @@
     "savedSent": "{count, plural, one {Guardado. Se envió # recibo pendiente.} other {Guardado. Se enviaron # recibos pendientes.}}",
     "receiptsTitle": "Recibos de impuestos",
     "counts": "Pendientes: {pending} · Enviados: {sent} · Fallidos: {failed}",
+    "lookupLine": "{lookup, plural, one {# recibo espera} other {# recibos esperan}} que Stripe nos dé el correo del donante (no se cuentan como fallidos; ver Donaciones de la comunidad).",
     "waiting": "Hay recibos pendientes: activa los recibos y escribe el nombre legal y el EIN de la organización para enviarlos.",
     "errors": {
       "invalid": "Algo salió mal con el formulario. Inténtalo de nuevo.",
@@ -701,7 +703,9 @@
     "receiptsTitle": "Recibos de impuestos",
     "receiptCounts": "Pendientes: {pending} · Enviados: {sent} · Fallidos: {failed}",
     "retry": "Reintentar recibos fallidos",
-    "retried": "{requeued} en cola de nuevo, {sent} enviados ahora (el resto sale con la tarea diaria).",
+    "retried": "{requeued} en cola de nuevo para enviar, {sent} enviados ahora (el resto sale con la tarea diaria). {lookups} todavía necesitan el correo del donante: la próxima tarea diaria se lo pide de nuevo a Stripe.",
+    "lookupLine": "{lookup, plural, one {# recibo espera} other {# recibos esperan}} que Stripe nos dé el correo del donante (no se cuentan como fallidos). La tarea diaria se lo pide de nuevo a Stripe, hasta {max} veces.",
+    "lookupStopped": "De estos, {stopped} se detuvieron después de {max} intentos: busca la donación en el panel de Stripe o toca \"Reintentar recibos fallidos\" para {max} intentos más.",
     "errors": {
       "confirmRequired": "Marca la casilla para confirmar.",
       "notYet": "Los fondos se reparten mientras la temporada está congelada (del 1 al 25 de diciembre).",

@@ -85,6 +85,14 @@ export const MAX_STORE_GIFT_CENTS = 99_999_999;
 export const STORE_GIFT_PRESETS_CENTS = [5_000_000, 10_000_000, 25_000_000] as const;
 /** Highest platform fee an admin can set on donation pools (basis points: 3000 = 30%). */
 export const MAX_DONATION_FEE_BPS = 3000;
+/**
+ * Tax receipts (owner 2026-12-15): how many times the family daily job asks Stripe again for a donor's email when it
+ * was missing when the receipt row was made (Stripe briefly down, network error...). WHY a cap: one Stripe read per
+ * row per day is cheap, but a row Stripe will NEVER have an email for (a test event, a session without one) must not
+ * be asked about forever. 10 daily tries cover any real outage; after that the row is reported (cron + admin page)
+ * and an admin's "Retry failed receipts" starts another 10. Not a secret: the admin page shows it.
+ */
+export const MAX_LOOKUP_ATTEMPTS = 10;
 
 /**
  * Stripe Checkout lifetime bounds (expires_at): at least 30 minutes (we use 31 so a session about

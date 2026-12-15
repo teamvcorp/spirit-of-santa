@@ -14,6 +14,7 @@ import { getFormatter, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { requireRole } from "@repo/auth";
 import { formatCents, formatPoints } from "@repo/lib/format";
+import { MAX_LOOKUP_ATTEMPTS } from "@repo/lib/limits";
 import { receiptCounts } from "@repo/payments/receipts";
 import { listSeasonResets } from "@repo/payments/season-end";
 import { generalFundTotals, listDonationSplits, nextPoolTotals, previewDonationSplit } from "@repo/payments/split";
@@ -235,6 +236,13 @@ async function Content({ searchParams }: Pick<PageProps<"/[locale]/donations">, 
       <Card>
         <h2 className="mb-2 text-lg font-semibold">{t("receiptsTitle")}</h2>
         <p className="mb-3" data-testid="receipt-counts">{t("receiptCounts", { pending: counts.pending, sent: counts.sent, failed: counts.failed })}</p>
+        {/* Rows without the donor's email are not "failed" for good: the family daily job asks Stripe again (capped). */}
+        {counts.lookup > 0 && (
+          <p className="mb-3 text-sm text-muted" data-testid="receipt-lookups">
+            {t("lookupLine", { lookup: counts.lookup, max: MAX_LOOKUP_ATTEMPTS })}
+            {counts.lookupStopped > 0 && <> {t("lookupStopped", { stopped: counts.lookupStopped, max: MAX_LOOKUP_ATTEMPTS })}</>}
+          </p>
+        )}
         <RetryReceiptsForm />
       </Card>
     </div>

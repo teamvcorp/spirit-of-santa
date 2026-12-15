@@ -203,8 +203,9 @@ export async function decideDonationReview(adminId: string, d: ReviewDecision, n
   // best-effort: an email problem never undoes the decision; the daily cron sends anything still pending.
   // ONLY where a Stripe key exists (owner 2026-12-15). The receipt needs the donor's email from Stripe; admin has no
   // STRIPE_SECRET_KEY on purpose (least privilege). Without the key, ensureDonationReceipt would still create the row,
-  // but with no email and status "failed", which "Retry failed receipts" can never fix (no address to send to). So
-  // admin skips it ("deferred") and the family cron, which holds the key, makes it via the receiptWanted flag above.
+  // but with no email and status "failed" (the daily donor lookup, refillDonorDetails, would repair it a day later,
+  // but a receipt made right the first time is better). So admin skips it ("deferred") and the family cron, which
+  // holds the key, makes it via the receiptWanted flag above.
   // The admin is still told at once when NO receipt can ever be made (no donor acknowledgment): that check needs no
   // Stripe, and it is the same pure rule ensureDonationReceipt applies (the cron then just clears the flag on "noAck").
   let receipt: ReceiptOutcome | "none" | "deferred" = "none";

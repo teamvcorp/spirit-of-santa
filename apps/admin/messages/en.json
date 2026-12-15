@@ -570,7 +570,8 @@
     "shop_share": "Elf Shop: gift shared or un-shared",
     "shop_reprice": "Elf Shop: gift re-priced",
     "shop_recheck": "Elf Shop: daily price/stock check",
-    "donation_review": "Community gift checked"
+    "donation_review": "Community gift checked",
+    "donation_receipts_retry": "Failed tax receipts retried"
   },
   "Moderation": {
     "title": "Deed text review",
@@ -626,6 +627,7 @@
     "savedSent": "{count, plural, one {Saved. # waiting receipt was emailed.} other {Saved. # waiting receipts were emailed.}}",
     "receiptsTitle": "Tax receipts",
     "counts": "Waiting: {pending} · Sent: {sent} · Failed: {failed}",
+    "lookupLine": "{lookup, plural, one {# receipt is} other {# receipts are}} waiting for Stripe to give us the donor's email (not counted as failed; see Community donations).",
     "waiting": "Receipts are waiting: switch receipts on and fill in the charity's legal name and EIN to send them.",
     "errors": {
       "invalid": "Something was wrong with the form. Please try again.",
@@ -701,7 +703,9 @@
     "receiptsTitle": "Tax receipts",
     "receiptCounts": "Waiting: {pending} · Sent: {sent} · Failed: {failed}",
     "retry": "Retry failed receipts",
-    "retried": "{requeued} queued again, {sent} sent now (the rest go out with the daily job).",
+    "retried": "{requeued} queued to send again, {sent} sent now (the rest go out with the daily job). {lookups} still need the donor's email: the next daily job asks Stripe again.",
+    "lookupLine": "{lookup, plural, one {# receipt is} other {# receipts are}} waiting for Stripe to give us the donor's email (not counted as failed). The daily job asks Stripe again, up to {max} times.",
+    "lookupStopped": "Of these, {stopped} stopped after {max} tries: find the gift in the Stripe dashboard, or press \"Retry failed receipts\" for {max} more tries.",
     "errors": {
       "confirmRequired": "Tick the box to confirm.",
       "notYet": "Pools are shared while the season is frozen (Dec 1 to Dec 25).",

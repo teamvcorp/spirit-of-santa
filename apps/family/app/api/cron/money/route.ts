@@ -20,7 +20,9 @@
  *  4. Email tax receipts still waiting (receipts switched on, gift on/after the start day). Just before it (owner
  *     2026-12-15): make the missing receipt rows for gifts an admin RELEASED from a check (Payment.receiptWanted;
  *     admin has no Stripe key, so it can't ask Stripe for the donor's email). 20 a run, 30 s budget; the send step
- *     right after emails them the same day.
+ *     right after emails them the same day. FIRST of the three (owner 2026-12-15): ask Stripe again for donors whose
+ *     email was missing when their receipt row was made (refillDonorDetails: a failed or empty Stripe read; capped at
+ *     MAX_LOOKUP_ATTEMPTS tries, 20 rows a run, 30 s budget), so a fixed row goes out with the same send step.
  *  5. News subscribers (2026-11-12): retry contacts Resend didn't accept yet (25 a day, spaced; never fails the job).
  *  5b. Snap a Gift S7 (after the address purge): privacy clean-up (purgePhotoGiftData): requests past their purge date
  *     deleted (backup for the TTL index), sent gifts' requests dated (+30 days), private gift items whose request is
@@ -35,7 +37,7 @@
  * anyone else gets 401. (Vercel Hobby allows 2 cron jobs: this + the store's purge-signups.)
  */
 import { timingSafeEqual } from "node:crypto";
-import { sendPendingReceipts } from "@repo/payments/receipts";
+import { refillDonorDetails, sendPendingReceipts } from "@repo/payments/receipts";
 import { backfillWantedReceipts } from "@repo/payments/donation-review";
 import { finalizeClosingFamilies } from "@repo/families/erase";
 import { expirePayLaterLinks } from "@repo/deeds/pay-later";
@@ -114,6 +116,9 @@ export async function GET(request: Request): Promise<Response> {
   // Phase 7: parents' daily summary (magic + deeds thanked) and season reminders (email only).
   const digests = await settle(() => sendFamilyDigests());
   const reminders = await settle(() => sendSeasonReminders());
+  // Donor emails Stripe couldn't give when the receipt row was made (outage, network error): ask again FIRST, so a
+  // row fixed here is "pending" before the send step below and the donor gets the receipt today.
+  const donorLookups = await settle(() => refillDonorDetails());
   // Released gifts first (receiptWanted), so the receipt rows it makes go out with the send right after it.
   const releasedReceipts = await settle(() => backfillWantedReceipts());
   const receipts = await settle(() => sendPendingReceipts({ limit: 50 }));
@@ -144,6 +149,7 @@ export async function GET(request: Request): Promise<Response> {
     snapPurge: snapPurge.status === "fulfilled" ? snapPurge.value : "failed",
     digests: digests.status === "fulfilled" ? digests.value : "failed",
     reminders: reminders.status === "fulfilled" ? reminders.value : "failed",
+    donorLookups: donorLookups.status === "fulfilled" ? donorLookups.value : "failed",
     releasedReceipts: releasedReceipts.status === "fulfilled" ? releasedReceipts.value : "failed",
     receipts: receipts.status === "fulfilled" ? receipts.value : "failed",
     news: news.status === "fulfilled" ? news.value : "failed",
@@ -181,9 +187,13 @@ export async function GET(request: Request): Promise<Response> {
   // A released gift whose receipt row couldn't be made keeps its flag (retried tomorrow) but is loud until it works:
   // a donor is owed that receipt. `incomplete` (time budget) is not a failure.
   const releasedReceiptsFailed = releasedReceipts.status === "fulfilled" && releasedReceipts.value.failed > 0;
-  const failed = releasedReceiptsFailed || offersFailed || newsStuck || digestFailed || noticesFailed || closeFailed || lockFailed || photoFailed || parked || closingFailed || resetStuck || parentEmailsFailed || [split, seasonEnd, catalog, payLater, deedOffers, photoGifts, wishLists, storeOrders, familyNotices, closing, addresses, snapPurge, digests, reminders, releasedReceipts, receipts, news, favorites].some((r) => r.status === "rejected");
+  // Donor lookups: a row error is retried tomorrow but loud until it works; a row that used its LAST try today
+  // (gaveUp) is loud that day so an admin looks (Stripe dashboard, or "Retry failed receipts"). Rows already at the
+  // cap are reported every day in the JSON (`stopped`) and on admin /donations, but don't fail the job again.
+  const donorLookupsFailed = donorLookups.status === "fulfilled" && (donorLookups.value.failed > 0 || donorLookups.value.gaveUp > 0);
+  const failed = donorLookupsFailed || releasedReceiptsFailed || offersFailed || newsStuck || digestFailed || noticesFailed || closeFailed || lockFailed || photoFailed || parked || closingFailed || resetStuck || parentEmailsFailed || [split, seasonEnd, catalog, payLater, deedOffers, photoGifts, wishLists, storeOrders, familyNotices, closing, addresses, snapPurge, digests, reminders, donorLookups, releasedReceipts, receipts, news, favorites].some((r) => r.status === "rejected");
   if (failed) {
-    console.error("[cron] money job partly failed", JSON.stringify({ split: split.status, seasonEnd: seasonEnd.status, catalog: catalog.status, payLater: payLater.status, deedOffers: deedOffers.status, photoGifts: photoGifts.status, wishLists: wishLists.status, storeOrders: storeOrders.status, familyNotices: familyNotices.status, closing: closing.status, addresses: addresses.status, snapPurge: snapPurge.status, digests: digests.status, reminders: reminders.status, releasedReceipts: releasedReceipts.status, receipts: receipts.status, news: news.status, favorites: favorites.status, offersFailed, newsStuck, digestFailed, noticesFailed, closeFailed, lockFailed, photoFailed, parked, closingFailed, resetStuck, parentEmailsFailed, releasedReceiptsFailed }));
+    console.error("[cron] money job partly failed", JSON.stringify({ split: split.status, seasonEnd: seasonEnd.status, catalog: catalog.status, payLater: payLater.status, deedOffers: deedOffers.status, photoGifts: photoGifts.status, wishLists: wishLists.status, storeOrders: storeOrders.status, familyNotices: familyNotices.status, closing: closing.status, addresses: addresses.status, snapPurge: snapPurge.status, digests: digests.status, reminders: reminders.status, donorLookups: donorLookups.status, releasedReceipts: releasedReceipts.status, receipts: receipts.status, news: news.status, favorites: favorites.status, offersFailed, newsStuck, digestFailed, noticesFailed, closeFailed, lockFailed, photoFailed, parked, closingFailed, resetStuck, parentEmailsFailed, releasedReceiptsFailed, donorLookupsFailed }));
     return Response.json(result, { status: 500, headers: { "Cache-Control": "no-store" } });
   }
   console.info("[cron] donations", JSON.stringify(result)); // totals/counts only, no personal data

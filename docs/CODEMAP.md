@@ -525,6 +525,26 @@ Order: 1 admin MFA (DONE, 531ebe3 + review fixes) → 2 season controls (DONE, c
     `receiptBackfillFilter()` = flagged + clean + RECEIPT_FULFILMENTS (receipts.ts, ONE list), clears the flag on
     created/exists/noAck via `clearsReceiptWanted`; failed rows keep it and make the cron loud) right BEFORE the
     receipts send step. Tests packages/payments/test/receipt-backfill.test.ts (deps injected).
+  - **Donor email lookup retried (owner 2026-12-15, branch receipt-lookup-retry):** before, a Stripe read that THREW
+    in ensureDonationReceipt made a no-email "failed" row nothing ever fixed (donor never got the receipt). Now
+    `donorFieldsForNewReceipt(piId, lookup)` (receipts.ts; `DonorLookup` contract: throws = couldn't ask, returns no
+    `email` = Stripe has none; real one `stripeDonorLookup`, Zod-checked email) marks both cases `status "failed"` +
+    `DonationReceipt.lookupNeeded: true` + `lookupAttempts: 0`, lastError `LOOKUP_FAILED` ("donor email lookup
+    failed") vs `NO_EMAIL_FROM_STRIPE`. Family /api/cron/money step `donorLookups` = `refillDonorDetails()` (20/run,
+    30 s budget, BEFORE releasedReceipts + send so a fixed row is emailed the same run): idempotent migration first
+    (`legacyLookupFilter`: failed + no email + no flag = old stuck rows get flagged), then oldest-first candidates
+    (`lookupCandidateFilter`, tries < `MAX_LOOKUP_ATTEMPTS` = 10 in @repo/lib/limits), claim = CAS `$inc` on
+    lookupAttempts (`lookupClaim`), found → `lookupFill` (email/name/locale, status pending, attempts 0, flags unset).
+    Result {fixed, stillMissing, gaveUp (last try used THIS run → cron loud that day), stopped (all at cap, reported
+    daily, not loud), marked, skipped, failed (loud), incomplete}. Deps `{ lookup, store, clock }` + `onlyPiIds` (E2E).
+    sendPendingReceipts' "no email" branch also hands the row to the lookup; email body = pure `receiptEmail(row,
+    issuer)`. Admin "Retry failed receipts" = `retryFailedReceipts(adminId)` → `receiptRetryPlan()` (with email →
+    pending; without → lookupNeeded + 0 tries, also old unflagged rows) + audit `donation.receipts_retry` (target =
+    the admin's own id, details {requeued, lookups}) in one transaction; NEVER calls Stripe. `receiptCounts()` adds
+    `lookup` (failed + no email; no longer in `failed`) and `lookupStopped`; admin /donations + /settings show
+    "waiting for Stripe to give us the donor's email" (EN+ES). No new index (filters include status "failed": the
+    { status, createdAt } index). Tests packages/payments/test/donor-lookup.test.ts (13; in-memory store runs the REAL
+    filter/update objects); E2E browser-community-donate.ts section 7b (56 checks total).
 
 ## Phase 6 (wish lists + fulfilment) decisions (user, 2026-11-06)
 

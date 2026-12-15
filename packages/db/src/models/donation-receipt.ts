@@ -43,6 +43,15 @@ const donationReceiptSchema = new Schema(
     },
     attempts: { type: Number, default: 0, min: 0 },
     lastError: { type: String, maxlength: 200 },
+    /**
+     * The donor's email still has to be fetched from Stripe (owner 2026-12-15). Set when the row was made without one:
+     * the Stripe call failed ("donor email lookup failed") or Stripe answered without an email. Such a row stays
+     * status "failed" (nothing tries to SEND it) until the family daily job (refillDonorDetails, receipts.ts) gets the
+     * email; then the flag is unset and the row becomes "pending". Absent = nothing to look up.
+     */
+    lookupNeeded: { type: Boolean },
+    /** Stripe lookups used so far (claimed with a compare-and-set); stops at MAX_LOOKUP_ATTEMPTS (@repo/lib/limits). */
+    lookupAttempts: { type: Number, min: 0 },
     sentAt: Date,
   },
   { timestamps: true, versionKey: false },

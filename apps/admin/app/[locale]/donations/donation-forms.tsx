@@ -38,7 +38,10 @@ export function RetryReceiptsForm() {
   const hydrated = useHydrated();
   return (
     <form key={state.nonce ?? "initial"} action={action} className="flex flex-col gap-3">
-      {state.status === "done" && state.info && <Alert>{t("retried", { requeued: state.info.requeued ?? 0, sent: state.info.sent ?? 0 })}</Alert>}
+      {/* Both numbers, always: rows queued to send now, and rows the family daily job will look up in Stripe. */}
+      {state.status === "done" && state.info && (
+        <Alert>{t("retried", { requeued: state.info.requeued ?? 0, sent: state.info.sent ?? 0, lookups: state.info.lookups ?? 0 })}</Alert>
+      )}
       <Button type="submit" variant="secondary" pending={pending} disabled={!hydrated} className="self-start">
         {t("retry")}
       </Button>

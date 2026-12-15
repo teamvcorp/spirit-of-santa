@@ -1,10 +1,12 @@
 /**
  * Platform settings (Phase 5 slice 2): donation-pool fee + the charity on tax receipts. SERVER-ONLY.
  * Reads: anyone's server code (the /donate page shows the fee). Writes: admins only (the caller
- * checks the role; we re-check the input with Zod here), one audited change per save.
+ * checks the role; we re-check the input with Zod here), one audited change per save. The one system write: the
+ * family daily job's address key code (recordFamilyAddressKeyCheck; not a setting, never the key).
  */
 import "server-only";
 import { z } from "zod";
+import { sealKeyFingerprint } from "@repo/auth/sealed";
 import { AuditLog, connectDb, PlatformSettings, trusted, withTransaction, type DbSession } from "@repo/db";
 import { MAX_DONATION_FEE_BPS, MAX_STORE_GIFT_CENTS } from "@repo/lib/limits";
 import { parseIsoDay, startOfDayInZone } from "@repo/lib/season";
@@ -81,6 +83,47 @@ export async function setPhotoGiftsEnabled(adminUserId: string, from: boolean, t
     await AuditLog.create([{ actorUserId: adminUserId, action: "settings.update", targetType: "settings", targetId: String(after._id), details: { photoGiftsEnabled: { from, to } } }], { session });
     return { ok: true } as const;
   });
+}
+
+// ── Address key check (owner 2026-12-15) ──────────────────────────────────────────────────────────────────────────
+// Family SAVES delivery addresses and admin READS them, so ADDRESS_ENCRYPTION_KEY must be the same value in both
+// Vercel projects. Vercel hides "sensitive" values, so nobody can compare them by eye. Instead each app works out a
+// one-way code from its key (sealKeyFingerprint); the family daily job stores its code here and admin Settings
+// compares. The key itself never leaves either app.
+
+/** Family daily job: store this app's key code. Throws if the key is missing or malformed (the job turns loud). */
+export async function recordFamilyAddressKeyCheck(now: Date = new Date()): Promise<{ code: string }> {
+  const code = sealKeyFingerprint("ADDRESS_ENCRYPTION_KEY");
+  await connectDb();
+  await PlatformSettings.updateOne({ key: "platform" }, { $set: { addressKeyCheck: { family: code, at: now } } }, { upsert: true, runValidators: true });
+  return { code };
+}
+
+export type AddressKeyCheck =
+  /** Admin's own key is missing or not 32 bytes: admin can't read any address at all. */
+  | { state: "adminKeyBroken" }
+  /** The family job hasn't recorded its code yet (first run after this change). */
+  | { state: "notChecked"; admin: string }
+  | { state: "match" | "mismatch"; admin: string; family: string; at: Date };
+
+/** Pure comparison (unit-tested): admin's code (null = its key is broken) vs the family's stored one. */
+export function compareAddressKeyCodes(admin: string | null, stored: { family?: string | null; at?: Date | null } | null | undefined): AddressKeyCheck {
+  if (!admin) return { state: "adminKeyBroken" };
+  if (!stored?.family || !stored.at) return { state: "notChecked", admin };
+  return { state: stored.family === admin ? "match" : "mismatch", admin, family: stored.family, at: stored.at };
+}
+
+/** Admin Settings: does admin hold the same address key as the family site? */
+export async function addressKeyCheck(): Promise<AddressKeyCheck> {
+  let admin: string | null;
+  try {
+    admin = sealKeyFingerprint("ADDRESS_ENCRYPTION_KEY");
+  } catch {
+    admin = null; // missing or malformed: the message never includes the key
+  }
+  await connectDb();
+  const s = await PlatformSettings.findOne({ key: "platform" }).select("addressKeyCheck").lean();
+  return compareAddressKeyCodes(admin, s?.addressKeyCheck);
 }
 
 /** "12.5" (percent, up to 2 decimals) → 1250 basis points; null if not a valid fee. */

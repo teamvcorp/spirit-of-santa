@@ -641,6 +641,10 @@ Order: 1 admin MFA (DONE, 531ebe3 + review fixes) → 2 season controls (DONE, c
   admin view audit once per admin+family+day (RateLimit key address-view-audit:...); address text also refuses p{Cf}
   (bidi overrides, zero-width); line2 of spaces = blank; one AddressPanel for save+delete feedback; dashboard uses
   `addressMissing` (presence only, no decrypt).
+  **Address key check (2026-12-15):** `sealKeyFingerprint(name)` in `@repo/auth/sealed` = 8 hex of HMAC-SHA256(key,
+  "sos-key-check-v1:<name>") (one-way; safe to store/log). Family money cron step 0 `recordFamilyAddressKeyCheck`
+  (`@repo/payments/settings`) stores it in PlatformSettings.addressKeyCheck {family, at}; admin /settings card
+  `addressKeyCheck()` → match | mismatch | notChecked | adminKeyBroken (pure `compareAddressKeyCodes`, unit-tested).
 - **Slice 5 store payouts + money summary (2026-11-06).** Roadmap: paid OUTSIDE the app (check/transfer), recorded
   by admin. Owed once Spirit of Santa RECEIVES a gift: `markReceived` fixes `payoutOwedCents` =
   `owedForGift` (payout-amount.ts → `wholesaleCents(cost, store discount)`, the ONE formula); null when the store

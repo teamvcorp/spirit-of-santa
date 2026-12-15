@@ -11,7 +11,7 @@
  * (generate: node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))").
  */
 import "server-only";
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHmac, randomBytes } from "node:crypto";
 
 export type SealKeyName = "MFA_ENCRYPTION_KEY" | "ADDRESS_ENCRYPTION_KEY";
 const VERSION = "v1";
@@ -41,6 +41,17 @@ export function unseal(stored: string, aad: string, keyName: SealKeyName): Buffe
   decipher.setAAD(Buffer.from(aad));
   decipher.setAuthTag(Buffer.from(tag, "base64url"));
   return Buffer.concat([decipher.update(Buffer.from(ct, "base64url")), decipher.final()]);
+}
+
+/**
+ * A short ONE-WAY code for a key: 8 hex characters of HMAC-SHA256(key, a fixed label). Two apps holding the SAME key
+ * get the SAME code, so we can check that family and admin agree WITHOUT anyone (or any log) ever seeing the key
+ * (owner 2026-12-15: Vercel hides "sensitive" values). Safe to store and show: an HMAC can't be run backwards, and
+ * 32 bits say nothing useful about a 256-bit random key. The label is versioned so this code can never collide with
+ * another use of the key. Throws like sealKey when the key is missing or malformed (a configuration error).
+ */
+export function sealKeyFingerprint(name: SealKeyName): string {
+  return createHmac("sha256", sealKey(name)).update(`sos-key-check-v1:${name}`).digest("hex").slice(0, 8);
 }
 
 /** JSON helpers (e.g. an address object). unsealJson returns null when it can't be read. */

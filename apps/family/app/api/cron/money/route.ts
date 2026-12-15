@@ -4,6 +4,8 @@
  * keeps only its sign-up cleanup cron (moved 2026-11-06: the store has no Stripe key, and copying
  * money secrets into more projects widens the blast radius).
  * Each part checks the season itself and does nothing when it isn't its time, IN ORDER:
+ *  0. Address key check (owner 2026-12-15): store this site's one-way ADDRESS_ENCRYPTION_KEY code; admin Settings
+ *     compares it with admin's own (different = admin can't read saved addresses). Never the key.
  *  1. Split held donation pools (only while frozen, fee set). Daily runs share late gifts too.
  *  2. Switch off expired pay-later text links (Phase 5 slice 4b), BEFORE the season end.
  *     Then wish lists (Phase 6): lock EVERY fully funded item (secured; held until the December ship window) and SPEND their magic (ledger
@@ -44,6 +46,7 @@ import { expirePayLaterLinks } from "@repo/deeds/pay-later";
 import { expireOffers } from "@repo/deeds/offers";
 import { flaggedSeasonResets, runSeasonReset } from "@repo/payments/season-end";
 import { runDonationSplit } from "@repo/payments/split";
+import { recordFamilyAddressKeyCheck } from "@repo/payments/settings";
 import { copyLastSeasonCatalog } from "@repo/stores/catalog-rollover";
 import { lockFundedItems, sweepAllocations } from "@repo/wishlists/engine";
 import { closeUnfunded } from "@repo/wishlists/payup";
@@ -82,6 +85,9 @@ export async function GET(request: Request): Promise<Response> {
       return { status: "rejected", reason };
     }
   };
+  // Address key check (owner 2026-12-15): leave this site's ONE-WAY key code for admin Settings to compare (never the
+  // key). First and tiny; nothing depends on it. A missing/malformed key fails here, loudly.
+  const addressKey = await settle(() => recordFamilyAddressKeyCheck());
   const split = await settle(() => runDonationSplit({ trigger: "cron" }));
   // Expired pay-later links off BEFORE the season end, so none is payable after points reset.
   const payLater = await settle(() => expirePayLaterLinks());
@@ -133,6 +139,8 @@ export async function GET(request: Request): Promise<Response> {
   // (paid AI fetches, capped per run). A hidden item is the job WORKING (the admin re-prices it on /shop), not a failure.
   const favorites = await settle(() => recheckFavorites());
   const result = {
+    // The 8-character one-way code (safe to log; see sealKeyFingerprint), so it can also be compared in Vercel logs.
+    addressKey: addressKey.status === "fulfilled" ? addressKey.value.code : "failed",
     split: split.status === "fulfilled" ? split.value : "failed",
     seasonEnd: seasonEnd.status === "fulfilled" ? seasonEnd.value : "failed",
     payLater: payLater.status === "fulfilled" ? payLater.value : "failed",
@@ -191,9 +199,9 @@ export async function GET(request: Request): Promise<Response> {
   // (gaveUp) is loud that day so an admin looks (Stripe dashboard, or "Retry failed receipts"). Rows already at the
   // cap are reported every day in the JSON (`stopped`) and on admin /donations, but don't fail the job again.
   const donorLookupsFailed = donorLookups.status === "fulfilled" && (donorLookups.value.failed > 0 || donorLookups.value.gaveUp > 0);
-  const failed = donorLookupsFailed || releasedReceiptsFailed || offersFailed || newsStuck || digestFailed || noticesFailed || closeFailed || lockFailed || photoFailed || parked || closingFailed || resetStuck || parentEmailsFailed || [split, seasonEnd, catalog, payLater, deedOffers, photoGifts, wishLists, storeOrders, familyNotices, closing, addresses, snapPurge, digests, reminders, donorLookups, releasedReceipts, receipts, news, favorites].some((r) => r.status === "rejected");
+  const failed = donorLookupsFailed || releasedReceiptsFailed || offersFailed || newsStuck || digestFailed || noticesFailed || closeFailed || lockFailed || photoFailed || parked || closingFailed || resetStuck || parentEmailsFailed || [addressKey, split, seasonEnd, catalog, payLater, deedOffers, photoGifts, wishLists, storeOrders, familyNotices, closing, addresses, snapPurge, digests, reminders, donorLookups, releasedReceipts, receipts, news, favorites].some((r) => r.status === "rejected");
   if (failed) {
-    console.error("[cron] money job partly failed", JSON.stringify({ split: split.status, seasonEnd: seasonEnd.status, catalog: catalog.status, payLater: payLater.status, deedOffers: deedOffers.status, photoGifts: photoGifts.status, wishLists: wishLists.status, storeOrders: storeOrders.status, familyNotices: familyNotices.status, closing: closing.status, addresses: addresses.status, snapPurge: snapPurge.status, digests: digests.status, reminders: reminders.status, donorLookups: donorLookups.status, releasedReceipts: releasedReceipts.status, receipts: receipts.status, news: news.status, favorites: favorites.status, offersFailed, newsStuck, digestFailed, noticesFailed, closeFailed, lockFailed, photoFailed, parked, closingFailed, resetStuck, parentEmailsFailed, releasedReceiptsFailed, donorLookupsFailed }));
+    console.error("[cron] money job partly failed", JSON.stringify({ addressKey: addressKey.status, split: split.status, seasonEnd: seasonEnd.status, catalog: catalog.status, payLater: payLater.status, deedOffers: deedOffers.status, photoGifts: photoGifts.status, wishLists: wishLists.status, storeOrders: storeOrders.status, familyNotices: familyNotices.status, closing: closing.status, addresses: addresses.status, snapPurge: snapPurge.status, digests: digests.status, reminders: reminders.status, donorLookups: donorLookups.status, releasedReceipts: releasedReceipts.status, receipts: receipts.status, news: news.status, favorites: favorites.status, offersFailed, newsStuck, digestFailed, noticesFailed, closeFailed, lockFailed, photoFailed, parked, closingFailed, resetStuck, parentEmailsFailed, releasedReceiptsFailed, donorLookupsFailed }));
     return Response.json(result, { status: 500, headers: { "Cache-Control": "no-store" } });
   }
   console.info("[cron] donations", JSON.stringify(result)); // totals/counts only, no personal data

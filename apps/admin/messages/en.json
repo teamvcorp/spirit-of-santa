@@ -610,6 +610,12 @@
   },
   "Settings": {
     "title": "Settings",
+    "keyCheckTitle": "Address key check",
+    "keyCheckMatch": "Match: admin and the family website use the same address key, so admin can read the delivery addresses families save. (Family code recorded {at}.)",
+    "keyCheckMismatch": "No match: ADDRESS_ENCRYPTION_KEY is different in the admin and family projects, so admin can't read the delivery addresses families save. Make one new value, put it in BOTH projects in Vercel and redeploy both. Then run the family daily job (Vercel → family project → Settings → Cron Jobs → Run) and reload this page. Addresses saved before the change can't be read afterwards: those parents need to enter them again. (Family code recorded {at}.)",
+    "keyCheckWaiting": "Not checked yet: the family website's daily job records its code (every day at 8:00 UTC). To check now, run it in Vercel → family project → Settings → Cron Jobs → Run, then reload this page.",
+    "keyCheckAdminBroken": "ADDRESS_ENCRYPTION_KEY is missing or not valid in the admin project, so admin can't read any address. Put in the same value the family project has (or one new value in both), then redeploy.",
+    "keyCheckCodes": "Codes (one-way, never the key itself): admin {admin} · family {family}. If you just changed a key, run the family daily job again: its code updates then.",
     "donationsTitle": "Community donations",
     "donationsIntro": "Gifts on the public donation page are taken all year. \"Whole program\" gifts are unrestricted: never split, no fee. \"Kids near me\" gifts (and store gift-link gifts) are pooled and shared equally among registered children at the season freeze, after Spirit of Santa's fee, which donors see before they give. From the freeze on, new pooled gifts wait for next Christmas's share-out.",
     "fee": "Platform fee (%)",

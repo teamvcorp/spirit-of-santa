@@ -41,6 +41,16 @@ const platformSettingsSchema = new Schema(
      * parent opt-in shown. Turn on only after the lawyer signs off (docs/plans/photo-gifts.md). Admin Settings.
      */
     photoGiftsEnabled: { type: Boolean, default: false },
+    /**
+     * ADDRESS KEY CHECK (owner 2026-12-15): the family site's one-way code for its ADDRESS_ENCRYPTION_KEY
+     * (sealKeyFingerprint), written by its daily job. Admin Settings compares it with its own code: different codes =
+     * the two projects hold different keys and admin can't read the addresses families saved. Never the key itself.
+     * System-written (not an admin setting), so it isn't in the settings form or its audit.
+     */
+    addressKeyCheck: {
+      family: { type: String, match: /^[0-9a-f]{8}$/ },
+      at: { type: Date },
+    },
     updatedByUserId: objectId("User", false),
   },
   { timestamps: true, versionKey: false },

@@ -4,14 +4,14 @@
  */
 import type { Metadata } from "next";
 import { connection } from "next/server";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { requireRole } from "@repo/auth";
 import { receiptCounts } from "@repo/payments/receipts";
-import { getPlatformSettings } from "@repo/payments/settings";
+import { addressKeyCheck, getPlatformSettings } from "@repo/payments/settings";
 import { Alert } from "@repo/ui/alert";
 import { Card } from "@repo/ui/card";
-import { calendarDateIn, isoDay } from "@repo/lib/season";
+import { calendarDateIn, isoDay, SEASON_TIME_ZONE } from "@repo/lib/season";
 import { authOptions } from "@/auth";
 import { SettingsForm } from "./settings-form";
 import { SnapSwitch } from "./snap-switch";
@@ -24,7 +24,9 @@ export async function generateMetadata(): Promise<Metadata> {
 async function Content() {
   await connection();
   await requireRole(authOptions, "admin");
-  const [s, counts, t] = await Promise.all([getPlatformSettings(), receiptCounts(), getTranslations("Settings")]);
+  const [s, counts, keyCheck, t, locale] = await Promise.all([getPlatformSettings(), receiptCounts(), addressKeyCheck(), getTranslations("Settings"), getLocale()]);
+  // When the family job last recorded its code (Central Time, like the rest of the season dates).
+  const fmtAt = (d: Date) => new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: SEASON_TIME_ZONE }).format(d);
   return (
     <div className="flex flex-col gap-6">
       {s.donationFeeBps === null && <Alert tone="error">{t("feeMissing")}</Alert>}
@@ -51,6 +53,21 @@ async function Content() {
         <h2 className="mb-1 text-lg font-semibold">{t("snapTitle")}</h2>
         <p className="mb-4 text-sm text-muted">{t("snapIntro")}</p>
         <SnapSwitch on={s.photoGiftsEnabled} />
+      </Card>
+      {/* Address key check (owner 2026-12-15): compares one-way codes, never the key (packages/payments/src/settings.ts). */}
+      <Card>
+        <h2 className="mb-2 text-lg font-semibold">{t("keyCheckTitle")}</h2>
+        <div data-testid="address-key-check" data-state={keyCheck.state}>
+          {keyCheck.state === "match" && <Alert tone="info">{t("keyCheckMatch", { at: fmtAt(keyCheck.at) })}</Alert>}
+          {keyCheck.state === "mismatch" && <Alert tone="error">{t("keyCheckMismatch", { at: fmtAt(keyCheck.at) })}</Alert>}
+          {keyCheck.state === "notChecked" && <p className="text-sm">{t("keyCheckWaiting")}</p>}
+          {keyCheck.state === "adminKeyBroken" && <Alert tone="error">{t("keyCheckAdminBroken")}</Alert>}
+          {keyCheck.state !== "adminKeyBroken" && (
+            <p className="mt-2 text-sm text-muted">
+              {t("keyCheckCodes", { admin: keyCheck.admin, family: keyCheck.state === "notChecked" ? "–" : keyCheck.family })}
+            </p>
+          )}
+        </div>
       </Card>
       <Card>
         <h2 className="mb-2 text-lg font-semibold">{t("receiptsTitle")}</h2>

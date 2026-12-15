@@ -610,6 +610,12 @@
   },
   "Settings": {
     "title": "Ajustes",
+    "keyCheckTitle": "Comprobación de la clave de direcciones",
+    "keyCheckMatch": "Coinciden: admin y el sitio web de familias usan la misma clave de direcciones, así que admin puede leer las direcciones de entrega que guardan las familias. (Código de familias registrado el {at}.)",
+    "keyCheckMismatch": "No coinciden: ADDRESS_ENCRYPTION_KEY es distinta en los proyectos de admin y de familias, así que admin no puede leer las direcciones de entrega que guardan las familias. Crea un valor nuevo, ponlo en LOS DOS proyectos en Vercel y vuelve a desplegar ambos. Después ejecuta la tarea diaria de familias (Vercel → proyecto family → Settings → Cron Jobs → Run) y recarga esta página. Las direcciones guardadas antes del cambio ya no se podrán leer: esos padres tendrán que escribirlas de nuevo. (Código de familias registrado el {at}.)",
+    "keyCheckWaiting": "Aún no se ha comprobado: la tarea diaria del sitio web de familias registra su código (cada día a las 8:00 UTC). Para comprobarlo ahora, ejecútala en Vercel → proyecto family → Settings → Cron Jobs → Run y recarga esta página.",
+    "keyCheckAdminBroken": "ADDRESS_ENCRYPTION_KEY falta o no es válida en el proyecto de admin, así que admin no puede leer ninguna dirección. Pon el mismo valor que tiene el proyecto de familias (o un valor nuevo en los dos) y vuelve a desplegar.",
+    "keyCheckCodes": "Códigos (de un solo sentido, nunca la clave): admin {admin} · familias {family}. Si acabas de cambiar una clave, ejecuta otra vez la tarea diaria de familias: entonces se actualiza su código.",
     "donationsTitle": "Donaciones de la comunidad",
     "donationsIntro": "Las donaciones de la página pública se aceptan todo el año. Las de \"todo el programa\" son sin restricciones: nunca se reparten y no tienen comisión. Las de \"niños cerca de mí\" (y las del enlace de donación de una tienda) se juntan en un fondo y se reparten en partes iguales entre los niños registrados al congelar la temporada, después de la comisión de Spirit of Santa, que los donantes ven antes de donar. Desde la congelación, las donaciones nuevas para un fondo esperan el reparto de la próxima Navidad.",
     "fee": "Comisión de la plataforma (%)",

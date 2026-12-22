@@ -1,12 +1,13 @@
 /**
  * App icons + web manifest, shared by all three apps (each passes its own theme).
  *
- * User decision (2026-11-05): NO installable app / PWA. Just a home-screen icon that opens
- * the website. So:
+ * User decision (2026-11-05): no offline app. Just a home-screen icon. So:
  *  - Each app's `app/icon.tsx` and `app/apple-icon.tsx` render PNGs from this artwork at
  *    build time (Next file conventions, no image files to keep in sync).
- *  - `app/manifest.ts` uses `display: "browser"`: "Add to Home screen" makes a shortcut
- *    that opens a normal browser tab. No service worker, no offline mode, nothing to update.
+ *  - `app/manifest.ts`: store + admin keep `display: "browser"` ("Add to Home screen" = a shortcut that opens a
+ *    normal browser tab). The FAMILY app is `standalone` since 2026-12-21 (owner, good-deed reminders): iPhones only
+ *    allow web notifications for a Home Screen web app whose manifest says standalone or fullscreen
+ *    (docs/vendor/web-push.md §5). Its only service worker is the push-only /sw.js: still no offline mode or caching.
  *  - iPhone uses the apple-touch-icon (180px, square, no transparency; iOS rounds corners).
  *
  * Artwork (owner's simple badge, 2026-11-08): gift + bow, no lettering. The designer's rule: simple badge for
@@ -65,22 +66,28 @@ export function renderAppIcon(px: number, theme: AppIconTheme): ImageResponse {
   return new ImageResponse(<BadgeArt px={px} theme={theme} />, { width: px, height: px });
 }
 
-/** Web manifest for "Add to Home screen". `display: "browser"` = shortcut, not an app. */
+/**
+ * Web manifest for "Add to Home screen". `display: "browser"` (default) = shortcut, not an app; `"standalone"` = opens
+ * like an app with no browser bar (family only: needed for iPhone notifications; the page then shows its own Back
+ * button, apps/family/components/standalone-back.tsx).
+ */
 export function appManifest({
   name,
   shortName,
   theme,
+  display = "browser",
 }: {
   name: string;
   shortName: string;
   theme: AppIconTheme;
+  display?: "browser" | "standalone";
 }): MetadataRoute.Manifest {
   return {
     name,
     short_name: shortName,
     start_url: "/",
     scope: "/",
-    display: "browser",
+    display,
     background_color: "#ffffff",
     theme_color: theme.background,
     icons: [

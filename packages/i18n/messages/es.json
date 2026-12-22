@@ -124,5 +124,12 @@
       "notDonation": "Este es un pago comercial por unirse a Spirit of Santa como socio fundador. No es una donación y no es reembolsable.",
       "howToPay": "Paga con cheque, ACH o transferencia bancaria. Responde al correo de la factura para recibir los datos de pago e incluye el número de factura con tu pago."
     }
+  },
+  "Push": {
+    "title": "Spirit of Santa",
+    "approved": "{name}, ¡una nueva buena acción te espera! 🎄",
+    "reminder": "{name}, ¡no olvides tu buena acción! 🎄",
+    "lastDay": "{name}, ¡hoy es el último día para tu buena acción! 🎄",
+    "test": "Los recordatorios están activados en este teléfono. 🎄"
   }
 }

@@ -28,6 +28,7 @@ import { formatLongDate } from "@repo/lib/format";
 import { startOfDayInZone } from "@repo/lib/season";
 import { OfferRow } from "./offer-row";
 import { aliasShown } from "@repo/deeds/other-text";
+import { pushPublicKey } from "@repo/deeds/push-devices";
 
 /**
  * Which line the parent sees under their nickname. Uses THE public rule (aliasShown), so this page can never say
@@ -78,9 +79,16 @@ async function Content() {
           <Link href="/parent/helpers" className="rounded-lg border border-current px-4 py-2 font-semibold" data-testid="helpers-link">
             {offerT("helpersLink")}
           </Link>
+          {/* Good-deed reminders on the phone (2026-12-21): only once the push keys are set up (else hidden). */}
+          {pushPublicKey() && (
+            <Link href="/parent/reminders" className="rounded-lg border border-current px-4 py-2 font-semibold" data-testid="reminders-link">
+              {t("remindersLink")}
+            </Link>
+          )}
           <Link href="/parent/notifications" className="rounded-lg border border-current px-4 py-2 font-semibold">
             {t("emailSettings")}
           </Link>
+
           <Link href="/parent/pin/setup" className="rounded-lg border border-current px-4 py-2 font-semibold">
             {t("changePin")}
           </Link>

@@ -24,6 +24,11 @@ export type SecurityHeaderOptions = {
   https?: boolean;
   /** Vercel PREVIEW deployment: allow the Vercel toolbar/comments (never in production). */
   preview?: boolean;
+  /**
+   * The app registers our own push-only service worker /sw.js (family app, good-deed reminders, 2026-12-21):
+   * `worker-src 'self'` (workers only from our own origin) + /sw.js served `Cache-Control: no-cache`.
+   */
+  serviceWorker?: boolean;
 };
 
 // Official lists (copied in docs/vendor/security-headers.md):
@@ -45,7 +50,7 @@ const VERCEL_TOOLBAR = {
 };
 
 /** The CSP header value (one line). Exported for tests. */
-export function contentSecurityPolicy({ stripe = false, dev = false, https = false, preview = false }: SecurityHeaderOptions = {}): string {
+export function contentSecurityPolicy({ stripe = false, dev = false, https = false, preview = false, serviceWorker = false }: SecurityHeaderOptions = {}): string {
   const s = (list: string[]) => (stripe ? list : []);
   const v = (list: string[]) => (preview ? list : []);
   const frames = [...s(STRIPE.frame), ...v(VERCEL_TOOLBAR.frame)];
@@ -59,6 +64,8 @@ export function contentSecurityPolicy({ stripe = false, dev = false, https = fal
     ["font-src", ["'self'", ...v(VERCEL_TOOLBAR.font)]], // next/font serves our fonts from our own origin
     ["connect-src", ["'self'", ...s(STRIPE.connect), ...v(VERCEL_TOOLBAR.connect)]],
     ["frame-src", frames.length ? frames : ["'none'"]],
+    // Service workers / web workers: only our own scripts (the push-only /sw.js). Apps without one don't set it.
+    ...(serviceWorker ? ([["worker-src", ["'self'"]]] as [string, string[]][]) : []),
     ["object-src", ["'none'"]],
     ["base-uri", ["'self'"]],
     // Forms may only submit to us (Server Actions are same-origin; Stripe is embedded, not a form post).
@@ -98,13 +105,18 @@ export function securityHeaders(options: SecurityHeaderOptions = {}): { key: str
  * Environment detection lives here: NODE_ENV=development → dev; VERCEL=1 (set on every Vercel build/run) →
  * https; VERCEL_ENV=preview → preview toolbar allowed.
  */
-export async function nextSecurityHeaders(options: Pick<SecurityHeaderOptions, "stripe"> = {}) {
+export async function nextSecurityHeaders(options: Pick<SecurityHeaderOptions, "stripe" | "serviceWorker"> = {}) {
   const env = process.env;
   const headers = securityHeaders({
     stripe: options.stripe,
+    serviceWorker: options.serviceWorker,
     dev: env.NODE_ENV === "development",
     https: env.VERCEL === "1",
     preview: env.VERCEL_ENV === "preview",
   });
-  return [{ source: "/:path*", headers }];
+  const rules = [{ source: "/:path*", headers }];
+  // The browser checks /sw.js for updates; "no-cache" = always ask us first, so a fixed worker reaches phones on the
+  // next visit instead of after a CDN/browser cache expires (docs/vendor/web-push.md §8).
+  if (options.serviceWorker) rules.push({ source: "/sw.js", headers: [{ key: "Cache-Control", value: "no-cache" }] });
+  return rules;
 }

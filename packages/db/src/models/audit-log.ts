@@ -126,6 +126,13 @@ export const AUDIT_ACTIONS = [
   "helper.kids",
   /** H5 privacy: a helper switched off for FAMILY_HELPER_PURGE_DAYS was deleted by the daily job (details: days only). */
   "helper.purge",
+  /**
+   * Good-deed reminders (owner 2026-12-21): a parent turned reminders on for a phone / changed its children
+   * (details: kids count, kind, moved = the browser was saved by another family before) or removed it. Never the
+   * endpoint or keys.
+   */
+  "push_device.add",
+  "push_device.remove",
   "settings.update",
   "donations.split",
   /**
@@ -146,7 +153,7 @@ const auditLogSchema = new Schema(
     /** Who did it. Absent = the system (e.g. the daily job deleting addresses no gift needs). */
     actorUserId: objectId("User", false),
     action: { type: String, enum: AUDIT_ACTIONS, required: true },
-    targetType: { type: String, enum: ["store", "user", "item", "season", "deed_type", "kid", "family", "deed", "settings", "donation_split", "wish_list_item", "photo_gift_request", "deed_offer", "family_helper", "payment"], required: true },
+    targetType: { type: String, enum: ["store", "user", "item", "season", "deed_type", "kid", "family", "deed", "settings", "donation_split", "wish_list_item", "photo_gift_request", "deed_offer", "family_helper", "payment", "push_device"], required: true },
     targetId: { type: Schema.Types.ObjectId, required: true },
     /** Small JSON of what changed, e.g. { from: "pending", to: "approved", discountBps: 2000 }. */
     details: { type: Schema.Types.Mixed },

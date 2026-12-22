@@ -124,5 +124,12 @@
       "notDonation": "This is a business payment for joining Spirit of Santa as a founding partner. It is not a donation and it is non-refundable.",
       "howToPay": "Pay by check, ACH or wire transfer. Reply to the invoice email for payment details, and include the invoice number with your payment."
     }
+  },
+  "Push": {
+    "title": "Spirit of Santa",
+    "approved": "{name}, a new good deed is waiting for you! 🎄",
+    "reminder": "{name}, don't forget your good deed! 🎄",
+    "lastDay": "{name}, today is the last day for your good deed! 🎄",
+    "test": "Reminders are on for this phone. 🎄"
   }
 }

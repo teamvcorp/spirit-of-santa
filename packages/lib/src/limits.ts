@@ -247,3 +247,20 @@ export const HELPER_NAME_MAX = 40;
 export const REQUESTER_NAME_MAX = 60;
 /** Children one offer may name (a helper may pick several of the family's kids): at most a whole family. */
 export const DEED_OFFER_MAX_KIDS = MAX_KIDS_PER_FAMILY;
+
+// ── Good-deed reminders on the phone (web push, docs/plans/deed-reminders.md, owner 2026-12-21) ─────────────────────
+/** Phones/tablets one family may turn reminders on for (a few parents' phones + a child's tablet; abuse cap). */
+export const PUSH_DEVICES_PER_FAMILY = 10;
+/** After the approval notification: a reminder every this many days (owner: "every 2 days")... */
+export const DEED_REMINDER_EVERY_DAYS = 2;
+/** ...at most this many (owner: "at most 3 reminders"), plus one on the offer's last day. */
+export const DEED_REMINDERS_MAX = 3;
+/** How long a push service may hold a notification for a phone that is off (RFC 8030 TTL, seconds): 12 hours. */
+export const PUSH_TTL_SECONDS = 12 * 3600;
+/** A phone whose push service failed this many times IN A ROW is removed (404/410 = removed at once). */
+export const PUSH_FAIL_LIMIT = 5;
+/** "Send a test" presses per family per hour (each one makes a request to Apple/Google/...). */
+export const PUSH_TESTS_PER_HOUR = 5;
+/** Reminders are only sent between these hours, Central time (9 am – 8 pm): never at night, whatever the schedule. */
+export const REMINDER_DAY_START_HOUR = 9;
+export const REMINDER_DAY_END_HOUR = 20;

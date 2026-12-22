@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import mongoose from "mongoose";
-import { ActionToken, Deed, DeedOffer, FamilyHelper, Item, Kid, Store, Transaction, User, WishListItem } from "../src/index.ts";
+import { ActionToken, Deed, DeedOffer, FamilyHelper, Item, Kid, PushDevice, Store, Transaction, User, WishListItem } from "../src/index.ts";
 
 const id = () => new mongoose.Types.ObjectId();
 /** Paths that fail validation, e.g. ["priceCents"]. */
@@ -245,4 +245,18 @@ test("deed helpers H3: request confirm link (email + offerId), news source 'requ
   assert.ok(errorPaths(new ActionToken({ purpose: "deed_request_confirm", tokenHash: "a".repeat(64), expiresAt: new Date(), offerId: id() })).includes("email"), "the confirm link always goes to an address");
   assert.deepEqual(errorPaths(new ActionToken({ purpose: "news_confirm", tokenHash: "a".repeat(64), expiresAt: new Date(), email: "pat@example.com", newsSource: "requester" })), []);
   assert.ok(errorPaths(new DeedOffer({ newsConsentVersion: "x".repeat(41) })).includes("newsConsentVersion"));
+});
+
+test("PushDevice (deed reminders): keys never loaded by default, one row per endpoint, kinds + key sizes enforced", () => {
+  const base = { familyId: id(), kidIds: [id()], endpoint: "https://web.push.apple.com/abc", keys: { p256dh: "B".repeat(87), auth: "a".repeat(22) }, kind: "iphone" };
+  assert.deepEqual(errorPaths(new PushDevice(base)), []);
+  assert.equal(new PushDevice(base).failCount, 0);
+  assert.equal(PushDevice.schema.path("keys").options.select, false);
+  assert.ok(errorPaths(new PushDevice({ ...base, kind: "toaster" })).includes("kind"));
+  assert.ok(errorPaths(new PushDevice({ ...base, kidIds: [] })).includes("kidIds"));
+  assert.ok(errorPaths(new PushDevice({ ...base, endpoint: "javascript:alert(1)" })).includes("endpoint"));
+  assert.ok(errorPaths(new PushDevice({ ...base, keys: { p256dh: "B".repeat(86), auth: "a".repeat(22) } })).includes("keys.p256dh"));
+  assert.ok(errorPaths(new PushDevice({ ...base, keys: { p256dh: "B".repeat(87), auth: "a+a".padEnd(22, "a") } })).includes("keys.auth"));
+  const unique = PushDevice.schema.indexes().find(([k]) => JSON.stringify(k) === JSON.stringify({ endpoint: 1 }));
+  assert.equal(unique?.[1]?.unique, true);
 });

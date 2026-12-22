@@ -521,6 +521,8 @@
     "helper_on": "Helper switched back on",
     "helper_kids": "Helper's children changed",
     "helper_purge": "Switched-off helper deleted (privacy clean-up)",
+    "push_device_add": "Phone reminders turned on (or children changed)",
+    "push_device_remove": "Phone reminders removed from a phone",
     "kid_add": "Child added",
     "kid_update": "Child edited",
     "kid_delete": "Child deleted",

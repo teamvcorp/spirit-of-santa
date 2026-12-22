@@ -40,8 +40,12 @@ Node.js version: 24.x (Project → Settings → General).
 | `DEED_QR_KEY` | ✓ | – | – | NEW random value (same command as secrets). Key for kids' QR links; changing it voids unused QR codes |
 | `FAMILY_PROMO_CODE` | ✓ | – | – | Optional. Families who enter it pay the $5 child registration once (first child). Blank = promo off |
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER` | ✓ | – | – | Twilio console. Number in E.164 (`+1…`). Pay-later texts; without them no texts are sent |
+| `VAPID_PUBLIC_KEY` | ✓ | – | – | Good-deed reminders (web push, 2026-12-21). NOT secret. From `npm run push:keys` on your own computer (a NEW pair; never reuse one). All three VAPID values blank = reminders hidden. Production + Preview |
+| `VAPID_PRIVATE_KEY` | ✓ | – | – | SECRET (mark **Sensitive**). Same `npm run push:keys` output. Changing the pair later = every phone turns reminders on again |
+| `VAPID_SUBJECT` | ✓ | – | – | `mailto:` + the program's support address (Apple refuses pushes without a mailto:/https: contact) |
 
-Later (leave unset for now): `FCM_*` / `NEXT_PUBLIC_FCM_*` (push).
+Never set `SOS_FAKE_PUSH_ORIGIN` or `SOS_FAKE_VISION` in Vercel (dev/E2E only; refused in production anyway).
+
 
 **Vercel UI gotcha:** after saving, the list may not refresh. Retrying then fails with "already exists
 … on branch". Press Ctrl+F5 before re-adding anything; to change a value use ⋯ → Edit.
@@ -63,11 +67,15 @@ Generate a secret: `node -e "console.log(require('crypto').randomBytes(32).toStr
 - **Vercel Blob**: TWO public stores (owner 2026-12-15, docs/vendor/vercel-blob.md). The ORIGINAL store → connect to
   the **store** project (all environments; default `BLOB_*` names). The **MY_SANTA** store (Elf Shop pictures) →
   connect to **admin** and **family** with the prefix `MY_SANTA` (Production + Preview). Both stores must be PUBLIC.
-- **Vercel Cron** (2 jobs, the Vercel Hobby maximum):
+- **Vercel Cron** (3 jobs; Hobby allows 100 per project, each at most once a day and only "within the scheduled UTC
+  hour": docs/vendor/web-push.md §7, checked 2026-12-21):
   - store: `apps/store/vercel.json` → `/api/cron/purge-signups` (unconfirmed sign-ups).
   - family: `apps/family/vercel.json` → `/api/cron/money` 08:00 UTC (donation split, Jan 1 season end, pay-later link
     expiry, waiting tax receipts). Lives in the family app because it has the Stripe/Twilio/email secrets.
-  Both need `CRON_SECRET` (same long random value is fine) in their Vercel project.
+  - family: `/api/cron/reminders` 22:00 UTC (4–5 pm Central in winter): good-deed reminders on phones. Refuses to send
+    outside 9 am–8 pm Central whatever the schedule; does nothing without the VAPID keys.
+  All need `CRON_SECRET` (same long random value is fine) in their Vercel project.
+
 - **Twilio (family project):** `TWILIO_ACCOUNT_SID` (AC…), `TWILIO_AUTH_TOKEN` (or `TWILIO_API_KEY_SID` + `TWILIO_API_KEY_SECRET`),
   `TWILIO_PHONE_NUMBER` in E.164 (+1…) or `TWILIO_MESSAGING_SERVICE_SID`. Texts only go out once Toll-Free Verification
   is approved. See docs/vendor/twilio.md.

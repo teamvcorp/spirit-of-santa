@@ -9,8 +9,9 @@ const withNextIntl = createNextIntlPlugin("./i18n/request.ts");
 
 const nextConfig: NextConfig = {
   // CSP, HSTS and friends on every response (Phase 8). Why + Stripe origins: docs/vendor/security-headers.md
-  // stripe: true = this app embeds Stripe Checkout.
-  headers: () => nextSecurityHeaders({ stripe: true }),
+  // stripe: true = this app embeds Stripe Checkout. serviceWorker: true = the push-only /sw.js (good-deed reminders,
+  // docs/vendor/web-push.md): worker-src 'self' + /sw.js served no-cache.
+  headers: () => nextSecurityHeaders({ stripe: true, serviceWorker: true }),
   // next/image may only load photos from our own public Blob stores, exact hosts only: BLOB_STORE_ID (original store)
   // and MY_SANTA_STORE_ID (Elf Shop pictures) via blob-env.ts; why two stores: docs/vendor/vercel-blob.md.
   images: blobImagesConfig(blobStoreIds()),
@@ -20,6 +21,10 @@ const nextConfig: NextConfig = {
     // photo to ≤1568 px JPEG (usually well under 1 MB) and the server refuses anything over PHOTO_GIFT_MAX_BYTES (2 MB).
     serverActions: { bodySizeLimit: "2.5mb" },
   },
+  // `next dev` prints every Server Action call WITH its arguments by default. Here those arguments can be a phone's push
+  // address + encryption keys (good-deed reminders), a home address or a child's name, so we turn that printing off:
+  // our own code logs outcomes by kind only (docs/vendor/web-push.md "Logging").
+  logging: { serverFunctions: false },
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {

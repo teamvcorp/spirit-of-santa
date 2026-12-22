@@ -17,7 +17,8 @@
     "./offer-notify": "./src/offer-notify.ts",
     "./helpers": "./src/helpers.ts",
     "./requests": "./src/requests.ts",
-    "./request-notify": "./src/request-notify.ts"
+    "./request-notify": "./src/request-notify.ts",
+    "./push-devices": "./src/push-devices.ts"
   },
   "scripts": {
     "lint": "eslint . --max-warnings 0",
@@ -32,6 +33,7 @@
     "@repo/i18n": "*",
     "@repo/lib": "*",
     "@repo/payments": "*",
+    "@repo/push": "*",
     "@repo/sms": "*",
     "@repo/stores": "*",
     "mongoose": "9.11.4",

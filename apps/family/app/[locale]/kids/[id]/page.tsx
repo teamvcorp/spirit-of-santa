@@ -16,6 +16,7 @@ import { kidTally } from "@repo/families/votes";
 import { localized } from "@repo/deeds/catalog";
 import { listKidDeeds } from "@repo/deeds/deeds";
 import { listKidBoard } from "@repo/deeds/offers";
+import { pushPublicKey } from "@repo/deeds/push-devices";
 import { startOfDayInZone } from "@repo/lib/season";
 import { formatLongDate } from "@repo/lib/format";
 import { ShareLinkButton } from "@/components/share-link-button";
@@ -94,9 +95,16 @@ async function Content({ params }: { params: PageProps<"/[locale]/kids/[id]">["p
               </li>
             ))}
           </ul>
+          {/* Good-deed reminders (2026-12-21): a grown-up turns them on behind the parent PIN. Hidden without push keys. */}
+          {pushPublicKey() && (
+            <Link href="/parent/reminders" className="mt-3 inline-block text-sm underline underline-offset-4" data-testid="kid-reminders-link">
+              {tb("remindersLink")}
+            </Link>
+          )}
         </Card>
       )}
       {donate && (
+
         <Card className="mb-6">
           <h2 className="mb-1 text-lg font-semibold">{t("donateTitle")}</h2>
           <p className="mb-3 text-sm text-muted">{t("donateIntro")}</p>

@@ -60,3 +60,12 @@ test("nextSecurityHeaders reads the environment (Vercel → https, preview → t
     }
   }
 });
+
+test("service worker app (family): worker-src 'self' and /sw.js never cached; other apps unchanged", async () => {
+  assert.equal(directive(contentSecurityPolicy({ ...PROD, serviceWorker: true }), "worker-src"), "worker-src 'self'");
+  assert.equal(directive(contentSecurityPolicy(PROD), "worker-src"), "", "no worker-src for store/admin");
+  const rules = await nextSecurityHeaders({ stripe: true, serviceWorker: true });
+  const sw = rules.find((r) => r.source === "/sw.js");
+  assert.deepEqual(sw?.headers, [{ key: "Cache-Control", value: "no-cache" }]);
+  assert.equal((await nextSecurityHeaders({})).length, 1);
+});

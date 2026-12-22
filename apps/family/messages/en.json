@@ -205,7 +205,8 @@
     "addressLink": "Add a delivery address",
     "emailSettings": "Email settings",
     "deleteAccount": "Delete our family account",
-    "ourData": "See what we store about your family"
+    "ourData": "See what we store about your family",
+    "remindersLink": "Phone reminders"
   },
   "Register": {
     "title": "Register your children",
@@ -998,7 +999,8 @@
     "howLink": "How it works",
     "themeLabel": "Site look",
     "themeWinter": "Winter Magic",
-    "themeFestive": "Festive"
+    "themeFestive": "Festive",
+    "back": "Back"
   },
   "News": {
     "title": "Get Spirit of Santa news",
@@ -1149,7 +1151,8 @@
       "copy": "Copy link",
       "copied": "Link copied!",
       "shareTitle": "Spirit of Santa",
-      "shareText": "Help {name} make Christmas magic! Send a thank-you tip, or ask for a good deed (a parent approves every request)."
+      "shareText": "Help {name} make Christmas magic! Send a thank-you tip, or ask for a good deed (a parent approves every request).",
+      "remindersLink": "Ask a grown-up to turn on reminders on this phone"
     },
     "sharing": {
       "title": "Sharing and good-deed requests",
@@ -1361,6 +1364,58 @@
       "thanksHelp": "Open the deed's page to say thank you, and tip if you like. Tips are never required. The page works once: if the child's QR code was already used, it will say so.",
       "thanksButton": "Say thanks / Tip",
       "thanksUsed": "This good deed was already thanked (or its page expired). Thank you for your help!"
+    }
+  },
+  "Reminders": {
+    "title": "Phone reminders",
+    "back": "Back to the parent area",
+    "intro": "This phone can get a notification when you say Yes to a good deed, then a reminder every {every} days (at most {max}) and one on its last day, until it's done. Notifications show only your child's public display name: never the deed, who asked, or where.",
+    "turnOnTitle": "Turn on reminders on this phone",
+    "pickKids": "Which of your children should this phone remind?",
+    "pickKidsHint": "Is it your child's own tablet? Tick only that child.",
+    "noKids": "Register a child first: reminders are for registered children.",
+    "turnOn": "Turn on reminders",
+    "saveKids": "Save children",
+    "onHere": "Reminders are on for this phone.",
+    "checking": "Checking this phone…",
+    "unsupported": "This browser can't show notifications. Try Chrome, Edge, Firefox or Safari, or on an iPhone, the Home Screen app.",
+    "denied": "Notifications are blocked for this site. Allow them in your phone's or browser's settings, then come back here.",
+    "ios": {
+      "title": "On iPhone or iPad: add Spirit of Santa to your Home Screen first",
+      "intro": "Apple shows reminders only from the Spirit of Santa icon on your Home Screen (iOS 16.4 or later).",
+      "step1": "In Safari, tap the Share button (the square with an arrow).",
+      "step2": "Tap the option to add it to your Home Screen, then tap Add.",
+      "step3": "Open Spirit of Santa from the new icon, sign in, and come back here: Parent area → Phone reminders."
+    },
+    "listTitle": "Phones with reminders",
+    "none": "No phones yet.",
+    "thisPhone": "This phone",
+    "kind": {
+      "iphone": "iPhone",
+      "ipad": "iPad",
+      "android": "Android phone or tablet",
+      "computer": "Computer",
+      "other": "Other device"
+    },
+    "kidsLine": "Reminds: {names}",
+    "added": "Added {date}",
+    "lastSent": "Last notification {date}",
+    "test": "Send a test",
+    "testSent": "Test sent. It should arrive in a few seconds.",
+    "remove": "Remove",
+    "removed": "Removed. That phone won't get reminders any more.",
+    "limit": "You can have up to {max} phones with reminders. Remove one to add another.",
+    "errors": {
+      "locked": "The parent area locked itself (15 minutes). Enter your PIN again.",
+      "notFound": "We couldn't find that phone. Refresh the page.",
+      "invalid": "This phone's notification service can't be used. Try another browser.",
+      "kids": "Pick at least one of your registered children.",
+      "tooMany": "You can have up to {max} phones with reminders. Remove one to add another.",
+      "off": "Phone reminders aren't available right now.",
+      "rateLimited": "That's a lot of tests. Please try again in an hour.",
+      "gone": "That phone stopped accepting notifications, so we removed it. Turn reminders on again from that phone.",
+      "failed": "The notification service didn't answer. Please try again later.",
+      "subscribe": "This phone didn't turn on notifications. Try again, or check its settings."
     }
   }
 }

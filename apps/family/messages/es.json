@@ -205,7 +205,8 @@
     "addressLink": "Agregar dirección de entrega",
     "emailSettings": "Correos que recibes",
     "deleteAccount": "Eliminar nuestra cuenta familiar",
-    "ourData": "Ver lo que guardamos sobre tu familia"
+    "ourData": "Ver lo que guardamos sobre tu familia",
+    "remindersLink": "Recordatorios en el teléfono"
   },
   "Register": {
     "title": "Registra a tus hijos",
@@ -998,7 +999,8 @@
     "howLink": "Cómo funciona",
     "themeLabel": "Estilo del sitio",
     "themeWinter": "Magia de invierno",
-    "themeFestive": "Festivo"
+    "themeFestive": "Festivo",
+    "back": "Volver"
   },
   "News": {
     "title": "Recibe noticias de Spirit of Santa",
@@ -1149,7 +1151,8 @@
       "copy": "Copiar enlace",
       "copied": "¡Enlace copiado!",
       "shareTitle": "Spirit of Santa",
-      "shareText": "¡Ayuda a {name} a crear Magia Navideña! Deja una propina de agradecimiento o pide una buena acción (los padres aprueban cada solicitud)."
+      "shareText": "¡Ayuda a {name} a crear Magia Navideña! Deja una propina de agradecimiento o pide una buena acción (los padres aprueban cada solicitud).",
+      "remindersLink": "Pídele a un adulto que active los recordatorios en este teléfono"
     },
     "sharing": {
       "title": "Compartir y solicitudes de buenas acciones",
@@ -1361,6 +1364,58 @@
       "thanksHelp": "Abre la página de la acción para dar las gracias y, si quieres, dejar una propina. Las propinas nunca son obligatorias. La página funciona una sola vez: si el código QR del niño ya se usó, lo dirá.",
       "thanksButton": "Dar las gracias / Dejar propina",
       "thanksUsed": "Ya se dieron las gracias por esta buena acción (o su página venció). ¡Gracias por tu ayuda!"
+    }
+  },
+  "Reminders": {
+    "title": "Recordatorios en el teléfono",
+    "back": "Volver al área de padres",
+    "intro": "Este teléfono puede recibir una notificación cuando digas que sí a una buena acción, y después un recordatorio cada {every} días (como máximo {max}) y otro en su último día, hasta que esté hecha. Las notificaciones solo muestran el nombre público de tu hijo o hija: nunca la buena acción, quién la pidió ni dónde.",
+    "turnOnTitle": "Activa los recordatorios en este teléfono",
+    "pickKids": "¿A cuáles de tus hijos debe recordarles este teléfono?",
+    "pickKidsHint": "¿Es la tableta de tu hijo o hija? Marca solo a ese niño.",
+    "noKids": "Primero registra a un niño: los recordatorios son para niños registrados.",
+    "turnOn": "Activar recordatorios",
+    "saveKids": "Guardar niños",
+    "onHere": "Los recordatorios están activados en este teléfono.",
+    "checking": "Revisando este teléfono…",
+    "unsupported": "Este navegador no puede mostrar notificaciones. Prueba con Chrome, Edge, Firefox o Safari, o en un iPhone, con la app de la pantalla de inicio.",
+    "denied": "Las notificaciones están bloqueadas para este sitio. Permítelas en la configuración del teléfono o del navegador y después vuelve aquí.",
+    "ios": {
+      "title": "En iPhone o iPad: primero agrega Spirit of Santa a tu pantalla de inicio",
+      "intro": "Apple solo muestra recordatorios desde el ícono de Spirit of Santa en tu pantalla de inicio (iOS 16.4 o posterior).",
+      "step1": "En Safari, toca el botón Compartir (el cuadrado con una flecha).",
+      "step2": "Toca la opción para agregarlo a tu pantalla de inicio y después toca Agregar.",
+      "step3": "Abre Spirit of Santa desde el nuevo ícono, inicia sesión y vuelve aquí: Área de padres → Recordatorios en el teléfono."
+    },
+    "listTitle": "Teléfonos con recordatorios",
+    "none": "Todavía no hay teléfonos.",
+    "thisPhone": "Este teléfono",
+    "kind": {
+      "iphone": "iPhone",
+      "ipad": "iPad",
+      "android": "Teléfono o tableta Android",
+      "computer": "Computadora",
+      "other": "Otro dispositivo"
+    },
+    "kidsLine": "Recuerda a: {names}",
+    "added": "Agregado el {date}",
+    "lastSent": "Última notificación: {date}",
+    "test": "Enviar una prueba",
+    "testSent": "Prueba enviada. Debería llegar en unos segundos.",
+    "remove": "Quitar",
+    "removed": "Quitado. Ese teléfono ya no recibirá recordatorios.",
+    "limit": "Puedes tener hasta {max} teléfonos con recordatorios. Quita uno para agregar otro.",
+    "errors": {
+      "locked": "El área de padres se bloqueó (15 minutos). Escribe tu PIN otra vez.",
+      "notFound": "No encontramos ese teléfono. Actualiza la página.",
+      "invalid": "No podemos usar el servicio de notificaciones de este teléfono. Prueba con otro navegador.",
+      "kids": "Elige al menos a uno de tus hijos registrados.",
+      "tooMany": "Puedes tener hasta {max} teléfonos con recordatorios. Quita uno para agregar otro.",
+      "off": "Los recordatorios en el teléfono no están disponibles en este momento.",
+      "rateLimited": "Son muchas pruebas. Inténtalo otra vez en una hora.",
+      "gone": "Ese teléfono dejó de aceptar notificaciones, así que lo quitamos. Vuelve a activar los recordatorios desde ese teléfono.",
+      "failed": "El servicio de notificaciones no respondió. Inténtalo otra vez más tarde.",
+      "subscribe": "Este teléfono no activó las notificaciones. Inténtalo otra vez o revisa su configuración."
     }
   }
 }

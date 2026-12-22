@@ -7,7 +7,7 @@
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 import { PARENT_CONSENT_VERSION, PRIVACY_VERSION } from "@repo/lib/family";
-import { DEED_OFFER_PURGE_DAYS, DEED_REQUEST_CONFIRM_HOURS, FAMILY_HELPER_PURGE_DAYS, PHOTO_GIFT_FAVORITE_MIN_COUNT, PHOTO_GIFT_RETENTION_DAYS } from "@repo/lib/limits";
+import { DEED_OFFER_PURGE_DAYS, DEED_REMINDER_EVERY_DAYS, DEED_REMINDERS_MAX, DEED_REQUEST_CONFIRM_HOURS, FAMILY_HELPER_PURGE_DAYS, PHOTO_GIFT_FAVORITE_MIN_COUNT, PHOTO_GIFT_RETENTION_DAYS, PUSH_FAIL_LIMIT } from "@repo/lib/limits";
 import { Card } from "@repo/ui/card";
 import { LegalSections } from "../../../components/legal-sections";
 
@@ -18,7 +18,10 @@ import { LegalSections } from "../../../components/legal-sections";
 // "helpers" (2026-12-09, deed helpers H5): trusted helpers (display names only, parent approves, switch off), public
 // "Ask for a good deed" requests (confirmed email, 18+, parent-only contact details + place), default-on sharing, the
 // pre-ticked news box, the only text = pay-later, retention. WORDING PENDING LAWYER REVIEW (lawyer-packet.md §5d).
-const SECTIONS = ["collect", "public", "share", "snap", "helpers", "visitors", "texts", "news", "consent", "rights", "keep", "contact"] as const;
+// "reminders" (2026-12-21, good-deed reminders on the phone): parent opt-in per phone + per child, words = display name
+// only (lock screen), when, what we keep per phone, who delivers (the phone's push service, encrypted), how long.
+// "share" names the push services. WORDING PENDING LAWYER REVIEW (lawyer-packet.md §5e).
+const SECTIONS = ["collect", "public", "share", "snap", "helpers", "reminders", "visitors", "texts", "news", "consent", "rights", "keep", "contact"] as const;
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("Privacy");
@@ -37,7 +40,7 @@ export default async function PrivacyPage() {
         <LegalSections
           namespace="Privacy"
           keys={SECTIONS}
-          values={{ days: PHOTO_GIFT_RETENTION_DAYS, min: PHOTO_GIFT_FAVORITE_MIN_COUNT, purgeDays: DEED_OFFER_PURGE_DAYS, helperDays: FAMILY_HELPER_PURGE_DAYS, confirmHours: DEED_REQUEST_CONFIRM_HOURS }}
+          values={{ days: PHOTO_GIFT_RETENTION_DAYS, min: PHOTO_GIFT_FAVORITE_MIN_COUNT, purgeDays: DEED_OFFER_PURGE_DAYS, helperDays: FAMILY_HELPER_PURGE_DAYS, confirmHours: DEED_REQUEST_CONFIRM_HOURS, every: DEED_REMINDER_EVERY_DAYS, max: DEED_REMINDERS_MAX, failLimit: PUSH_FAIL_LIMIT }}
         />
       </Card>
     </main>

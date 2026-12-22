@@ -61,7 +61,9 @@
 - **Parent PIN lock-state changes = full page load (2026-11-06):** set PIN / unlock return `{ to }` and the form does
   `window.location.replace` (the client router otherwise replayed a cached "/parent → /parent/pin" redirect, so the
   first correct PIN "failed"). Lock = server redirect home. E2E kids test clicks links like a user (20 checks).
-- **No PWA (2026-11-05):** home-screen icon only (`display: "browser"` manifest, no service worker).
+- **No PWA (2026-11-05), changed 2026-12-21:** no offline app/cache, but the FAMILY manifest is now `display: "standalone"`
+  (opens as an app from the Home Screen: Apple needs that for notifications) and a push-only `/sw.js` exists (no fetch
+  handler, no cache). Store/admin stay `browser`. See "Good-deed reminders on the phone" below.
 - **TS source packages:** no build step; Next transpiles them. Relative imports use `.ts` extensions
   (Node type-stripping for tests). Mongoose must be default-imported (CJS) in packages/db.
 
@@ -665,6 +667,8 @@ Order: 1 admin MFA (DONE, 531ebe3 + review fixes) → 2 season controls (DONE, c
   **PHASE 6 COMPLETE (2026-11-06).**
 
 ## Phase 7 (notifications): EMAIL only, parents only (user 2026-11-06; no web push/SMS)
+
+(Later, owner 2026-12-21: web push for children's good-deed reminders, see "Good-deed reminders on the phone".)
 
 - **Slice 7.1 foundations (2026-11-06).** `@repo/email`: `sendEmailBatch` (Resend batch, 100/request, idempotency key
   per chunk, failed chunks reported) + `optOutLinks` on any send (footer "Stop emails like this" + "Choose which emails
@@ -2077,6 +2081,46 @@ approves every one before a child sees it; the place (`where`) and a requester's
   sort AK/AK/TX×2/unreadable/missing, full address, audit 4 rows (none for the no-address family) not repeated on
   reload, ES copy, /fulfilment in-transit uses the ref). browser-snap-buying 44/44 (+2: old code kept, "Address not
   given yet"), browser-admin-fulfilment 16/16, browser-family-address 20/20; turbo lint/check-types/test 47/47.
+
+## Good-deed reminders on the phone (owner 2026-12-21, plan docs/plans/deed-reminders.md; spec notes docs/vendor/web-push.md; branch deed-reminders)
+
+- **What:** a parent turns on notifications on a phone (parent area → Phone reminders, PIN) and ticks children. Then:
+  a push right after the parent's Yes to an offer, and the daily job: every 2 days (max 3) + one on the last day,
+  only 9 am – 8 pm Central. Words = the child's DISPLAY NAME only (lock screen): never the deed, helper, requester or
+  place. Without VAPID env vars the whole feature hides itself (links hidden, page says "not available", job "off").
+- **`@repo/push`** (no deps, node:crypto only): `vapid.ts` (`vapidFromEnv` memoized + pair check, ES256 JWT with
+  `dsaEncoding: "ieee-p1363"`, `vapidAuthorization` cached ~11 h: Apple allows ≤ 1 refresh/hour), `encrypt.ts`
+  (RFC 8291 aes128gcm, RFC 8188 header, Appendix A vector tested), `hosts.ts` (**the SSRF allow-list**: exact
+  `fcm.googleapis.com` / `updates.push.services.mozilla.com`, dot-suffix `push.apple.com` / `notify.windows.com`,
+  https + default port + no credentials; dev-only `SOS_FAKE_PUSH_ORIGIN` refused when NODE_ENV=production or VERCEL),
+  `send.ts` (`sendPush`: re-checks host, `redirect: "manual"`, timeout, 404/410 = gone), `receiver.ts` (TESTS only:
+  decrypt like a phone), `scripts/keys.ts` (`npm run push:keys` prints a NEW pair).
+- **Rules (pure, client-safe) `@repo/lib/reminders`:** `dueReminder` (Central calendar days; once a day; lastDay =
+  day of expiresAt − 1 ms), `isReminderDaytime`, `pushDeviceInputSchema` (strict Zod), `reminderTopic` ("d"+kidId),
+  `reminderPath`, `pushDevicesLock`. Limits in `@repo/lib/limits` (`PUSH_*`, `DEED_REMINDER*`).
+- **Model `PushDevice`:** familyId, kidIds (1..), endpoint (unique), keys (**select:false**), kind enum, locale,
+  lastSentAt, failCount. DeedOffer gained `remindersSent` / `lastReminderAt` / `expiryReminderAt`.
+- **`@repo/deeds/push-devices`:** save (Zod + host check + family/kids re-checked INSIDE the txn under
+  `pushDevicesLock`, cap 10, same endpoint = same row, moved from another family = audited), list (endpoint only as a
+  SHA-256 tag, so the page can mark "This phone"), remove, `sendTestPush` (5/hour/family), `notifyKids` (one push per
+  phone+child, phones in parallel, stops a phone at its first failure), bookkeeping: 404/410 → row deleted; 5 failures
+  in a row → deleted (audit `push_device.remove` by system). Words from `@repo/i18n` `Push.*` JSON (not next-intl: also
+  runs in the cron). **`@repo/deeds/reminders`:** `notifyOfferApproved` (called by `parentDecideOffer` after commit,
+  never throws) and `runDeedReminders` (night refusal; claim by compare-and-set BEFORE send; offers whose children have
+  no phone stay unclaimed; one push per child per run; invalid keys THROW = loud).
+- **Family app:** `/parent/reminders` (page + client panel + actions; PIN via `requireUnlockedPage`), `public/sw.js`
+  (push + notificationclick ONLY, same-origin path check, always shows a notification), `components/standalone-back.tsx`
+  (Back button only when opened as an app), `lib/cron-auth.ts` (constant-time CRON_SECRET check, also used by the
+  money job), `/api/cron/reminders` (vercel.json `0 22 * * *`). `next.config.ts`: `serviceWorker: true` (worker-src
+  'self' + sw.js no-cache) and `logging.serverFunctions: false` (dev logs never print push keys).
+- **Vercel Hobby cron:** 100 jobs per project, once a day, "within the scheduled UTC hour" (docs/vendor/web-push.md §7),
+  so the family app has two crons (money + reminders) and the store keeps purge-signups.
+- **Compliance:** privacy section `reminders` + `share` names push services (PRIVACY_VERSION + PARENT_CONSENT_VERSION
+  2026-12-21, lawyer-packet §5e PENDING); data export `reminderPhones` (never endpoint/keys) + "Our data" card;
+  erase child = `$pull` + delete empty phones under the phone lock; erase family = all phones (both final txns).
+- **Tests:** `packages/push/test/push.test.ts` 11, `packages/lib/test/reminders.test.ts` 5,
+  `packages/deeds/test/push-devices.test.ts` 3, db model test. E2E `scripts/e2e/browser-deed-reminders.ts` 63/63
+  (fake push service decrypts; why the browser's PushManager is stubbed: header). Page audit includes /parent/reminders.
 
 ## Open items / TODO
 

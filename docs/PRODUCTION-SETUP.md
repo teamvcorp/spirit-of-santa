@@ -145,6 +145,17 @@ the MY_SANTA Blob store connected to family + admin (`MY_SANTA_READ_WRITE_TOKEN`
 spend limit + web search, `npm run db:sync-indexes` then `npm run db:seed-house-store`, lawyer + Spanish review, the
 offline eval, and the admin kill switch LAST.
 
+## 8b. Good-deed reminders on the phone (built, off until the keys are set)
+
+1. `npm run push:keys` on your own computer prints a NEW key pair: paste `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and
+   `VAPID_SUBJECT` (a `mailto:` address you read) into Vercel **family** (Production + Preview), then redeploy. Without
+   them the feature hides itself. Never set `SOS_FAKE_PUSH_ORIGIN` in Vercel (test-only; production refuses it anyway).
+2. `npm run db:sync-indexes` with the production URI (section 4) for the new `pushdevices` indexes.
+3. On an iPhone: open the site in Safari → Share → **Add to Home Screen** → open it from the new icon → sign in →
+   Parent area → Phone reminders → tick children → Turn on reminders → Send a test. (An icon added before this
+   release opens the browser: delete it and add it again.) Android/computers work from the browser too.
+4. Lawyer review of the privacy section (lawyer-packet §5e) before announcing it.
+
 ## 9. Rolling back a deployment (Vercel "Instant Rollback")
 
 - **Family app, December 1 to December 31: do NOT roll back past the "Donations open all year" change** (commit

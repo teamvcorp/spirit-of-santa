@@ -1,6 +1,9 @@
 # Good-deed reminders on the phone (web push), owner 2026-12-21
 
-**Status:** planned. Branch `deed-reminders` (local). Slices R1 → R3, each built, tested and reviewed before the next.
+**Status:** R1 + R2 + R3 built 2026-12-21 on the local branch `deed-reminders` (not pushed, not merged). E2E
+`scripts/e2e/browser-deed-reminders.ts` 63/63. Cron decision: Vercel Hobby allows 100 cron jobs per project (once a
+day each), so the family app got a second cron (`/api/cron/reminders`, `0 22 * * *`); the store cron stays.
+Privacy + parent consent versions 2026-12-21: wording PENDING LAWYER REVIEW (lawyer-packet §5e).
 
 ## What the owner asked
 "Notification on the phone that has the app added to the home page, when a deed is requested and approved by parents,
@@ -78,5 +81,6 @@ removes it from every device; deleting the family deletes its devices.
 ## Owner steps after deploy
 1. `npm run push:keys` locally → paste the three values into Vercel **family** (Production + Preview) → redeploy.
 2. On a phone: open spiritofsanta.com, Share → **Add to Home Screen**, open it from the icon, parent area →
-   Reminders → turn on → "Send a test".
-3. `npm run db:sync-indexes` (with `MONGODB_DB=spiritofsanta`) for the new PushDevice indexes.
+   Phone reminders → tick children → Turn on reminders → "Send a test". (An icon added BEFORE this deploy opens the
+   browser, not the app: remove it and add it again so iPhone notifications work.)
+3. `npm run db:sync-indexes` with the production URI (docs/PRODUCTION-SETUP.md section 4) for the new PushDevice indexes.

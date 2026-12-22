@@ -27,7 +27,11 @@
 // parent-only, sharing a child's link is ON by default, retention). It is about children, so this notice changes.
 // PENDING LAWYER REVIEW (lawyer-packet §5d). Still NO forced re-accept (§1.4): new families record this version.
 // Families that accepted an older version keep that record (re-consent: Phase 8).
-export const PARENT_CONSENT_VERSION = "2026-12-09";
+// 2026-12-21 (good-deed reminders): new /privacy section "Reminders on the phone" (a parent turns them on per phone and
+// per child; the notification shows only the child's display name, possibly on a lock screen; delivered encrypted by
+// the phone's own push service; what is kept per phone and for how long). PENDING LAWYER REVIEW (lawyer-packet §5e).
+// Still NO forced re-accept (§1.4): the feature itself is off until a parent turns it on for a phone.
+export const PARENT_CONSENT_VERSION = "2026-12-21";
 
 /**
  * Version of the WHOLE /privacy page (bump with any change). Separate from PARENT_CONSENT_VERSION
@@ -46,7 +50,10 @@ export const PARENT_CONSENT_VERSION = "2026-12-09";
 // j (2026-12-12, year-round /donate): the visitors section says the donation page may SUGGEST a ZIP code (family
 // account, or approximate location from our hosting provider's IP lookup) and only uses it if the donor keeps it for a
 // "kids near me" gift. Not about children, so PARENT_CONSENT_VERSION is unchanged. PENDING LAWYER REVIEW (§4b).
-export const PRIVACY_VERSION = "2026-12-12";
+// k (2026-12-21, good-deed reminders on the phone): "Reminders on the phone" section + "share" names the phone's push
+// service (Apple/Google/Mozilla/Microsoft, encrypted). About children (their display name on a lock screen), so
+// PARENT_CONSENT_VERSION changes too. PENDING LAWYER REVIEW (lawyer-packet §5e).
+export const PRIVACY_VERSION = "2026-12-21";
 
 /** Terms of Service version shown on /terms (bump with any change). */
 export const TERMS_VERSION = "2026-12-12"; // 2026-12-12: "Community donations" now taken all year in two kinds (whole program = unrestricted, no fee; kids near me = that ZIP, as before); ZIP gifts from the freeze date on are kept for NEXT Christmas's share-out (owner; PENDING LAWYER REVIEW §4b; display-only version, no re-accept) · 2026-12-09: "Good-deed helpers and requests" section (18+, safe public places, never contact a child, no background checks; PENDING LAWYER REVIEW §5d) · 2026-11-06b: "Christmas Magic" · 2026-11-07: season section · 2026-11-07b: DRAFT label removed, Spanish fixes · 2026-11-08: what the rate covers + surprise gift payments · 2026-12-05: "Snap a Gift" section (banned categories, SoS buys + holds, substitutes, no cash refunds; PENDING LAWYER REVIEW)

@@ -234,6 +234,29 @@ Questions:
   *Open: invited helpers who never accept stay until the parent switches them off or deletes the account. Should we
   delete them automatically after a set time? Should unconfirmed requests be deleted sooner than 90 days?*
 
+## 5e. Good-deed reminders on the phone (new 2026-12-21, built on a branch, NOT yet live; plan docs/plans/deed-reminders.md)
+- **What it is.** A parent can turn on notifications ("web push") on a phone or tablet from the parent area (PIN) and
+  ticks which of their children that phone reminds. Nothing is on by default. On iPhone it works only from the Home
+  Screen app (Apple's rule).
+- **What a notification says.** Only the child's public display name and a fixed line, e.g. "Mia, a new good deed is
+  waiting for you! 🎄". Never the deed, the helper or person who asked, or the place. It can show on a lock screen.
+  *Is the display name on a lock screen acceptable with the parent's per-phone opt-in and this notice?*
+- **When.** Right away when a parent says yes to a good deed (any time of day: the parent just tapped Yes), then every
+  2 days at about 4 pm Central (at most 3) and one on the deed's last day; the daily reminders are never sent outside
+  9 am - 8 pm Central.
+- **What we keep per phone.** The push address the browser got from the phone's push service, two encryption keys
+  (never shown, never logged), the kind of device (iPhone/iPad/Android/Computer/Other), language, which children,
+  dates. No phone number, no device identifiers.
+- **Who else is involved.** The phone's own push service (Apple, Google, Mozilla or Microsoft) passes each message on.
+  Messages are end-to-end encrypted (RFC 8291), so the service can't read the child's name. *Does naming them in
+  "Who we share information with" suffice, or do they need to be listed as service providers elsewhere?*
+- **Retention.** Until the parent removes the phone, the push service reports it gone (404/410, e.g. notifications
+  turned off), 5 failed deliveries in a row, or the account is deleted. Deleting a child takes the child off every
+  phone (a phone left with no child is deleted). The data download lists the phones (kind, language, children, dates;
+  never the push address or keys).
+- **Versions.** Privacy and the parent consent are now `2026-12-21` (new "Reminders on the phone" section; "share"
+  names the push services), PENDING your review, no forced re-accept (§1.4).
+
 ## 6. Store agreement
 
 Stores accept the agreement at sign-up. New in this version: held items are kept for the child and shipped to

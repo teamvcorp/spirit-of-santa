@@ -23,14 +23,17 @@
  *    and off every helper's list of children. Deleting the FAMILY deletes all its helpers, offers and requests and
  *    their links. A helper's or requester's own NEWS consent is theirs, not the family's: it stays (see
  *    eraseFamilyHelpersInSession).
+ *  - Good-deed reminder phones (2026-12-21): deleting a CHILD takes the child off every phone and deletes a phone left
+ *    reminding nobody; deleting the FAMILY deletes all its phones (with the push address and keys).
  *  - Ledger (append-only) and Payment rows: kept; their kidId/familyId now point at nothing (anonymised).
  *  - Family (name, alias, address, PIN, consent record) and the parent's User + their email tokens: deleted.
  *  - AuditLog: kept (ids only, never names); one "kid.delete" / "family.delete" row records the deletion.
  * Tips arriving later for a deleted child are never credited: the webhook flags them for admin review.
  */
 import "server-only";
-import { ActionToken, AuditLog, connectDb, Deed, DeedOffer, ensureLock, Family, FamilyHelper, Item, Kid, KidVote, PayLaterRequest, PendingFileDelete, PhotoGiftRequest, takeLock, Transaction, trusted, User, WishListItem, withTransaction, type DbSession } from "@repo/db";
+import { ActionToken, AuditLog, connectDb, Deed, DeedOffer, ensureLock, Family, FamilyHelper, Item, Kid, KidVote, PayLaterRequest, PendingFileDelete, PhotoGiftRequest, PushDevice, takeLock, Transaction, trusted, User, WishListItem, withTransaction, type DbSession } from "@repo/db";
 import { DEED_HELPER_LOCKS } from "@repo/lib/deed-offers";
+import { pushDevicesLock } from "@repo/lib/reminders";
 import { normalizeObjectId } from "@repo/lib/ids";
 import { getSeasonYear, startOfDayInZone } from "@repo/lib/season";
 import { sendEmail } from "@repo/email";
@@ -71,6 +74,7 @@ async function closeKidPayLater(kidId: string): Promise<void> {
  */
 async function prepareKidOfferLocks(kidId: string, familyId: string): Promise<string[]> {
   await ensureLock(DEED_HELPER_LOCKS.kidRequests(kidId));
+  await ensureLock(pushDevicesLock(familyId)); // good-deed reminders: see erasePhonesForKidInSession
   const helperIds = (await FamilyHelper.distinct("_id", { familyId, kidIds: kidId })).map(String);
   for (const h of helperIds) await ensureLock(DEED_HELPER_LOCKS.helperOffers(h));
   return helperIds;
@@ -97,6 +101,19 @@ async function eraseKidOffersInSession(kidId: string, familyId: string, session:
   const changed = await DeedOffer.updateMany({ familyId, kidIds: kidId }, { $pull: { kidIds: kidId } }, { session });
   const helpers = await FamilyHelper.updateMany({ familyId, kidIds: kidId }, { $pull: { kidIds: kidId } }, { session });
   return { offersDeleted: only.length, offersChanged: changed.modifiedCount, helpersChanged: helpers.modifiedCount };
+}
+
+/**
+ * Good-deed reminders (2026-12-21): take this child off every phone of the family, and delete a phone left reminding
+ * nobody (a phone row only exists to remind children). Under the family's phone lock (created by
+ * prepareKidOfferLocks), the same lock savePushDevice holds while it re-checks the ticked children: a phone saved for
+ * this child at this moment either commits first (and is cleaned here) or runs after and finds the child gone.
+ */
+async function erasePhonesForKidInSession(kidId: string, familyId: string, session: DbSession): Promise<{ phonesChanged: number; phonesDeleted: number }> {
+  await takeLock(pushDevicesLock(familyId), session);
+  const changed = await PushDevice.updateMany({ familyId, kidIds: kidId }, { $pull: { kidIds: kidId } }, { session });
+  const deleted = await PushDevice.deleteMany({ familyId, kidIds: trusted({ $size: 0 }) }, { session });
+  return { phonesChanged: changed.modifiedCount, phonesDeleted: deleted.deletedCount ?? 0 };
 }
 
 /**
@@ -185,9 +202,10 @@ async function eraseKidInSession(kidId: string, familyId: string, actorUserId: s
   for (const n of notes) pendingFiles.push(n._id);
   // Deed helpers H5: offers/requests naming this child, and the helpers' lists of children (counts go in the audit row).
   const offers = await eraseKidOffersInSession(kidId, familyId, session);
+  const phones = await erasePhonesForKidInSession(kidId, familyId, session);
   await Kid.deleteOne({ _id: kidId, familyId }, { session });
   // Only non-zero counts are written (ids and numbers, never names or places), like the other optional details.
-  const offerDetails = Object.fromEntries(Object.entries(offers).filter(([, n]) => n > 0));
+  const offerDetails = Object.fromEntries(Object.entries({ ...offers, ...phones }).filter(([, n]) => n > 0));
   await AuditLog.create([{ actorUserId, action: "kid.delete", targetType: "kid", targetId: kidId, details: { forfeitedCentipoints: magic, giftsReleased: open.length, ...(unused.length ? { privateItemsDeleted: unused.length } : {}), ...offerDetails, ...(escrowLeftCentipoints > 0 ? { escrowLeftCentipoints } : {}), ...(shortfallCentipoints > 0 ? { shortfallCentipoints } : {}) } }], { session });
   return true;
 }
@@ -220,7 +238,7 @@ async function eraseKidTx(kidId: string, familyId: string, actorUserId: string, 
  * doesn't withdraw it (and deleting it would also drop our proof that they agreed). They keep the one-click unsubscribe
  * in every news email. (The PARENT's own address does leave the list: markNewsForDeletion below.)
  */
-async function eraseFamilyHelpersInSession(fid: string, helperIds: string[], session: DbSession): Promise<{ helpersDeleted: number; offersDeleted: number }> {
+async function eraseFamilyHelpersInSession(fid: string, helperIds: string[], session: DbSession): Promise<{ helpersDeleted: number; offersDeleted: number; phonesDeleted: number }> {
   await takeLock(DEED_HELPER_LOCKS.familyHelpers(fid), session);
   for (const h of helperIds) await takeLock(DEED_HELPER_LOCKS.helperOffers(h), session);
   const helpers = (await FamilyHelper.distinct("_id", { familyId: fid }).session(session)).map(String);
@@ -229,12 +247,18 @@ async function eraseFamilyHelpersInSession(fid: string, helperIds: string[], ses
   if (offers.length) await ActionToken.deleteMany({ purpose: "deed_request_confirm", offerId: trusted({ $in: offers }) }, { session });
   const offersDeleted = (await DeedOffer.deleteMany({ familyId: fid }, { session })).deletedCount ?? 0;
   const helpersDeleted = (await FamilyHelper.deleteMany({ familyId: fid }, { session })).deletedCount ?? 0;
-  return { helpersDeleted, offersDeleted };
+  // Good-deed reminders (2026-12-21): every phone of the family, under the phone lock (no phone can be saved for a
+  // family being deleted: savePushDevice re-checks the family inside the same lock). Normally already gone: erasing the
+  // last child deletes a phone left reminding nobody.
+  await takeLock(pushDevicesLock(fid), session);
+  const phonesDeleted = (await PushDevice.deleteMany({ familyId: fid }, { session })).deletedCount ?? 0;
+  return { helpersDeleted, offersDeleted, phonesDeleted };
 }
 
 /** The lock rows eraseFamilyHelpersInSession takes, made OUTSIDE the transaction. Returns the helper ids to lock. */
 async function prepareFamilyHelperLocks(fid: string): Promise<string[]> {
   await ensureLock(DEED_HELPER_LOCKS.familyHelpers(fid));
+  await ensureLock(pushDevicesLock(fid));
   const ids = (await FamilyHelper.distinct("_id", { familyId: fid })).map(String);
   for (const h of ids) await ensureLock(DEED_HELPER_LOCKS.helperOffers(h));
   return ids;

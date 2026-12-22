@@ -36,7 +36,7 @@ function Row({ label, value }: { label: string; value: string }) {
 async function Content() {
   await connection();
   const parent = await requireUnlockedPage("/parent/our-data");
-  const [locale, t, tOffers] = await Promise.all([getLocale(), getTranslations("OurData"), getTranslations("DeedOffers.parent")]);
+  const [locale, t, tOffers, tPhones] = await Promise.all([getLocale(), getTranslations("OurData"), getTranslations("DeedOffers.parent"), getTranslations("Reminders")]);
   // Part of the day in the parent's words (the same labels the parent queue uses; unknown values shown as stored).
   const tParts = (p: string) => (["morning", "afternoon", "evening", "any"].includes(p) ? tOffers(`parts.${p}` as never) : p);
   const data = await familyDataExport(parent, locale);
@@ -160,6 +160,25 @@ async function Content() {
           )}
           {data.unconfirmedRequests > 0 && <p className="mt-2 text-sm text-muted">{t("unconfirmed", { count: data.unconfirmedRequests })}</p>}
           <p className="mt-2 text-sm text-muted">{t("offersNote", { days: DEED_OFFER_PURGE_DAYS, helperDays: FAMILY_HELPER_PURGE_DAYS })}</p>
+        </Card>
+      )}
+      {/* Good-deed reminders (2026-12-21): the phones reminders are on for. Never the push address or keys (data-export.ts). */}
+      {data.reminderPhones.length > 0 && (
+        <Card data-testid="phones-data">
+          <h2 className="mb-2 text-lg font-semibold">{t("phonesTitle", { count: data.reminderPhones.length })}</h2>
+          <ul className="list-disc pl-5 text-sm">
+            {data.reminderPhones.map((d, i) => (
+              <li key={i}>
+                {t("phoneLine", {
+                  kind: tPhones(`kind.${d.kind}` as never),
+                  children: d.children.join(", ") || "—",
+                  date: day(d.addedAt),
+                  last: d.lastNotifiedAt ? day(d.lastNotifiedAt) : t("none"),
+                })}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 text-sm text-muted">{t("phonesNote")}</p>
         </Card>
       )}
       {data.children.map((k) => (

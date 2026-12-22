@@ -183,7 +183,10 @@ async function deliverToDevice(d: DeviceDoc, kidById: Map<string, { id: string; 
     const message = await pushMessage(kind, locale, child);
     const r = await sendPush({ endpoint: d.endpoint, p256dh: d.keys.p256dh, auth: d.keys.auth }, message, { ttlSeconds: PUSH_TTL_SECONDS, urgency: "normal", topic: message.tag, ...(timeoutMs ? { timeoutMs } : {}) }, keys);
     await settle(d, r, now, counts);
-    if (!r.ok && r.kind !== "failed") return; // the phone row is gone: nothing more to send to it
+    // Any failure ends this phone's turn: a removed row has nothing left to send to, and a push service that just failed
+    // or timed out would most likely fail again (a parent waiting on their Yes must not wait for every child in turn;
+    // one failure per phone per run also makes PUSH_FAIL_LIMIT mean "that many runs in a row").
+    if (!r.ok) return;
   }
 }
 

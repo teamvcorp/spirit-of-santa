@@ -15,7 +15,7 @@
 import "server-only";
 import { ownFamilyId, type Parent } from "@repo/auth/family-owner";
 import { unsealJson } from "@repo/auth/sealed";
-import { Deed, DeedOffer, DeedType, Family, FamilyHelper, Item, Kid, KidVote, NewsSubscription, Payment, PhotoGiftRequest, Transaction, trusted, User, WishListItem } from "@repo/db";
+import { Deed, DeedOffer, DeedType, Family, FamilyHelper, Item, Kid, KidVote, NewsSubscription, Payment, PhotoGiftRequest, PushDevice, Transaction, trusted, User, WishListItem } from "@repo/db";
 import { publicAsksOn } from "@repo/lib/deed-offers";
 import { FAMILY_HELPER_PURGE_DAYS } from "@repo/lib/limits";
 import { DAY_MS } from "@repo/lib/time";
@@ -135,6 +135,22 @@ export type FamilyExport = {
    * nobody proved never reaches a family), so their contents and contacts are not handed out here either.
    */
   unconfirmedRequests: number;
+  /**
+   * Good-deed reminders on the phone (2026-12-21): the phones a parent turned reminders on for. NOT the push address
+   * or the encryption keys: with those, anyone could send this phone notifications, and they mean nothing to a person
+   * (the privacy policy says what is stored; this lists what it is FOR).
+   */
+  reminderPhones: PhoneExport[];
+};
+
+export type PhoneExport = {
+  /** iphone | ipad | android | computer | other (picked by the browser's own code, never typed). */
+  kind: string;
+  language: string;
+  /** Children this phone reminds (first names: the parent's own copy). */
+  children: string[];
+  addedAt: Date | null;
+  lastNotifiedAt: Date | null;
 };
 
 export type HelperExport = {
@@ -266,7 +282,7 @@ export async function familyDataExport(parent: Parent, locale = "en"): Promise<F
   // a child's link can create those (no per-child cap until the confirm click), so loading them here would let a
   // stranger swell this page's memory and output, and would read unproven strangers' details for nothing. The filter
   // is offerReachedParent's rule as a query (sanitizeFilter walks into $or: every operator is wrapped in trusted()).
-  const [helperRows, offerRows, unconfirmedRequests] = await Promise.all([
+  const [helperRows, offerRows, unconfirmedRequests, phoneRows] = await Promise.all([
     FamilyHelper.find({ familyId: fid })
       .select("displayName email status invitedBy kidIds createdAt acceptedAt offAt")
       .sort({ createdAt: 1 })
@@ -277,6 +293,11 @@ export async function familyDataExport(parent: Parent, locale = "en"): Promise<F
       .lean<OfferDoc[]>(),
     // `emailConfirmedAt: null` also matches a missing field (never confirmed).
     DeedOffer.countDocuments({ familyId: fid, source: "public", emailConfirmedAt: null }),
+    // Reminder phones: never `+keys` (select:false) and never the endpoint, see PhoneExport.
+    PushDevice.find({ familyId: fid })
+      .select("kind locale kidIds createdAt lastSentAt")
+      .sort({ createdAt: 1 })
+      .lean<{ kind: string; locale?: string; kidIds?: unknown[]; createdAt?: Date; lastSentAt?: Date | null }[]>(),
   ]);
   // Belt and braces: the same rule in code (pure, unit-tested), in case the query above is ever loosened.
   const shownOffers = offerRows.filter(offerReachedParent);
@@ -409,5 +430,12 @@ export async function familyDataExport(parent: Parent, locale = "en"): Promise<F
     })),
     goodDeedOffers: shownOffers.map((o) => offerForExport(o, { kid: nameOf, helper: helperName, deed: deedTitle })),
     unconfirmedRequests,
+    reminderPhones: phoneRows.map((d) => ({
+      kind: d.kind,
+      language: d.locale ?? "en",
+      children: (d.kidIds ?? []).map((id) => nameOf.get(String(id)) ?? "").filter(Boolean),
+      addedAt: d.createdAt ?? null,
+      lastNotifiedAt: d.lastSentAt ?? null,
+    })),
   };
 }

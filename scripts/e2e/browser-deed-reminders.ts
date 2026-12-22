@@ -27,6 +27,8 @@
  * clock (+2/+4/+6 days, max 3, the last day once, never twice a day, never at night, nothing after expiry); two
  * overlapping runs send once; a child without a phone stays unclaimed; 410 deletes a phone, 5 failures in a row delete
  * it; the cron route needs CRON_SECRET.
+ * (R3, compliance): the data download + 'Our data' list the phones (never the push address or keys); deleting a child
+ * takes it off every phone (a phone left reminding nobody is deleted); deleting a family deletes its phones.
  *
  * *_dev database only. Creates and removes all its own data.
  */
@@ -38,6 +40,8 @@ import { hashSecret } from "@repo/auth/password";
 import { createHelperOffer, parentDecideOffer } from "@repo/deeds/offers";
 import { notifyKids, savePushDevice } from "@repo/deeds/push-devices";
 import { runDeedReminders } from "@repo/deeds/reminders";
+import { familyDataExport } from "@repo/families/data-export";
+import { eraseFamily, eraseKid } from "@repo/families/erase";
 import { calendarDateIn, isoDay } from "@repo/lib/season";
 import { DAY_MS } from "@repo/lib/time";
 import { decryptPayload, makeTestSubscriptionKeys } from "@repo/push/receiver";
@@ -534,6 +538,41 @@ try {
     const body = (await res.json()) as { status?: string };
     check("cron: the right secret → 200 with counts only ('ran' by day / 'night' outside 9 am – 8 pm Central)", res.status === 200 && (body.status === "ran" || body.status === "night") && !JSON.stringify(body).includes(tag), JSON.stringify(body));
   } else console.log("(CRON_SECRET not set in apps/family/.env.local: the authorized cron call was skipped)");
+
+  // ══ R3: data download + deletion ═════════════════════════════════════════════════════════════════════════════════════
+  const phoneX = testSub("phoneX");
+  const phoneY = testSub("phoneY");
+  const bPhone2 = testSub("bphone2");
+  answer.clear();
+  const sx = await savePushDevice(A.parent, { endpoint: phoneX.endpoint, keys: { p256dh: phoneX.p256dh, auth: phoneX.auth }, kidIds: [miaId, leoId], ...kinds });
+  const sy = await savePushDevice(A.parent, { endpoint: phoneY.endpoint, keys: { p256dh: phoneY.p256dh, auth: phoneY.auth }, kidIds: [leoId], kind: "iphone", locale: "es" });
+  await PushDevice.collection.deleteMany({ familyId: B.fam._id });
+  const sb = await savePushDevice(B.parent, { endpoint: bPhone2.endpoint, keys: { p256dh: bPhone2.p256dh, auth: bPhone2.auth }, kidIds: [bkidId], ...kinds });
+  check("R3 fixture phones saved", sx.ok && sy.ok && sb.ok);
+  // ── 16. Data download: lists the phones (kind, language, children, dates), never the push address or the keys ─────
+  const exp = await familyDataExport(A.parent, "en");
+  const expText = JSON.stringify(exp);
+  const phonesOut = exp?.reminderPhones ?? [];
+  check("data download lists both phones: kind, language, children's first names, dates", phonesOut.length === 2 && phonesOut.some((d) => d.kind === "android" && d.language === "en" && d.children.sort().join() === [`Leofirst${tag}`, `Miafirst${tag}`].sort().join() && !!d.addedAt) && phonesOut.some((d) => d.kind === "iphone" && d.language === "es" && d.children.join() === `Leofirst${tag}`));
+  check("data download never holds a push address or a key", !expText.includes("/push/phone") && !expText.includes(phoneX.p256dh) && !expText.includes(phoneX.auth) && !expText.includes(phoneY.p256dh));
+  await pA.goto(`${base}/parent/our-data`);
+  await pA.locator('main:visible [name="pin"], main:visible [data-testid="phones-data"]').first().waitFor({ timeout: 90_000 });
+  if ((await pA.locator('main:visible [name="pin"]').count()) > 0) {
+    await hydrated(pA);
+    await pA.fill('main:visible [name="pin"]', PIN);
+    await pA.click("main:visible button[type=submit]");
+  }
+  await pA.locator('main:visible [data-testid="phones-data"]').waitFor({ timeout: 90_000 });
+  const phonesCard = await pA.locator('main:visible [data-testid="phones-data"]').innerText();
+  check("'Our data' page: '2 phones with reminders', each with its children, no address/keys", phonesCard.includes("2 phones with reminders") && phonesCard.includes("Android phone or tablet") && phonesCard.includes("iPhone") && phonesCard.includes(`Miafirst${tag}`) && !phonesCard.includes("127.0.0.1"));
+  // ── 17. Deleting a child: off every phone; a phone left reminding nobody is deleted. Deleting a family: all phones ──
+  const yRow = await PushDevice.findOne({ endpoint: phoneY.endpoint }).lean();
+  const erasedLeo = await eraseKid(A.parent, leoId);
+  const xAfter = await PushDevice.findOne({ endpoint: phoneX.endpoint }).lean();
+  check("delete Leo: phoneX now reminds Mia only; phoneY (Leo only) is deleted", erasedLeo.ok && xAfter?.kidIds.map(String).join() === miaId && !(await PushDevice.exists({ endpoint: phoneY.endpoint })) && !!yRow);
+  check("…the child's deletion audit row counts phones (numbers only)", (await AuditLog.countDocuments({ action: "kid.delete", targetId: leoId, "details.phonesChanged": 2, "details.phonesDeleted": 1 } as never)) === 1);
+  const erasedB = await eraseFamily(B.parent, { mode: "now" });
+  check("delete family B (now): its phone is deleted too", erasedB.ok && (await PushDevice.countDocuments({ familyId: B.fam._id })) === 0);
 
   check("no page errors", pageErrors.length === 0, pageErrors.slice(0, 3).join(" | "));
 } finally {

@@ -36,9 +36,11 @@
  *     90 s budget; open season + switch on only). Hides (flags) an item whose price no longer covers the retailer's or
  *     that is gone; never changes a price; never touches wish-list rows. Runs after the catalog copy: never crowds out the rest.
  * Called by Vercel Cron (apps/family/vercel.json) with `Authorization: Bearer <CRON_SECRET>`;
- * anyone else gets 401. (Vercel Hobby allows 2 cron jobs: this + the store's purge-signups.)
+ * anyone else gets 401 (one shared check: lib/cron-auth.ts). Vercel Hobby: up to 100 cron jobs per project, each at
+ * most once a day, run "within the scheduled UTC hour" (docs/vendor/web-push.md §7). The family app has two: this one
+ * and /api/cron/reminders (good-deed reminders, ~4 pm Central); the store keeps its purge-signups job.
  */
-import { timingSafeEqual } from "node:crypto";
+import { cronAuthorized } from "@/lib/cron-auth";
 import { refillDonorDetails, sendPendingReceipts } from "@repo/payments/receipts";
 import { backfillWantedReceipts } from "@repo/payments/donation-review";
 import { finalizeClosingFamilies } from "@repo/families/erase";
@@ -64,13 +66,9 @@ import { purgeUnneededAddresses, sendFamilyNotices, sendStoreDigests } from "@re
 export const maxDuration = 300;
 
 export async function GET(request: Request): Promise<Response> {
-  const secret = process.env.CRON_SECRET;
-  const given = Buffer.from(request.headers.get("authorization") ?? "");
-  const expected = Buffer.from(`Bearer ${secret ?? ""}`);
-  // Constant-time compare; refuse entirely if no secret is configured.
-  if (!secret || secret.length < 16 || given.length !== expected.length || !timingSafeEqual(given, expected)) {
-    return new Response("Unauthorized", { status: 401 });
-  }
+  // Constant-time compare; refuse entirely if no secret is configured (lib/cron-auth.ts).
+  if (!cronAuthorized(request)) return new Response("Unauthorized", { status: 401 });
+
   // IN ORDER (review 2026-11-06): the split first, because it also finishes any interrupted run;
   // only then the season end (which refuses while a split is still crediting kids). One failing
   // must not skip the others.

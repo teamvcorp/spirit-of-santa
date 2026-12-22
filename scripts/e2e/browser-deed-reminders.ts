@@ -18,16 +18,29 @@
  * VAPID header, the HTTP delivery and the bookkeeping. The real /sw.js is registered by the page and its `push` handler
  * is exercised through the browser's DevTools protocol (ServiceWorker.deliverPushMessage).
  *
+ * Covers (R1, the parent's opt-in): sw.js / CSP / manifest; signed-out and no-PIN visitors refused; ticked REGISTERED
+ * children only; "Send a test" decrypted + VAPID JWT verified; another family's child, an unregistered child and a
+ * non-push endpoint refused (Server Action request rewritten in flight); PIN expired before the tap; same phone = same
+ * row; iPhone Safari tab → Add to Home Screen help; Spanish; remove (this phone also unsubscribes).
+ * (R2, when it sends): the parent's Yes in the browser → exactly ONE push, to the phone ticked for that child, words =
+ * display name only; one push per (phone, child), each phone in its language; No → nothing; the daily job on a simulated
+ * clock (+2/+4/+6 days, max 3, the last day once, never twice a day, never at night, nothing after expiry); two
+ * overlapping runs send once; a child without a phone stays unclaimed; 410 deletes a phone, 5 failures in a row delete
+ * it; the cron route needs CRON_SECRET.
+ *
  * *_dev database only. Creates and removes all its own data.
  */
 import { createServer, type IncomingMessage } from "node:http";
-import { randomBytes, verify } from "node:crypto";
+import { createPublicKey, randomBytes, verify } from "node:crypto";
 import { chromium, type BrowserContext, type Page } from "playwright-core";
-import { AuditLog, connectDb, Family, Kid, Lock, PushDevice, RateLimit, User } from "@repo/db";
+import { AuditLog, connectDb, DeedOffer, Family, FamilyHelper, Kid, Lock, PushDevice, RateLimit, User } from "@repo/db";
 import { hashSecret } from "@repo/auth/password";
-import { savePushDevice } from "@repo/deeds/push-devices";
+import { createHelperOffer, parentDecideOffer } from "@repo/deeds/offers";
+import { notifyKids, savePushDevice } from "@repo/deeds/push-devices";
+import { runDeedReminders } from "@repo/deeds/reminders";
+import { calendarDateIn, isoDay } from "@repo/lib/season";
+import { DAY_MS } from "@repo/lib/time";
 import { decryptPayload, makeTestSubscriptionKeys } from "@repo/push/receiver";
-import { createPublicKey } from "node:crypto";
 import { makeChecks } from "./lib.ts";
 
 const [base] = process.argv.slice(2);
@@ -37,6 +50,7 @@ const VAPID_PUBLIC = process.env.VAPID_PUBLIC_KEY;
 if (!FAKE || !VAPID_PUBLIC || !process.env.VAPID_PRIVATE_KEY) throw new Error("needs VAPID_* and SOS_FAKE_PUSH_ORIGIN (see the header)");
 const { check, report } = makeChecks();
 const tag = randomBytes(4).toString("hex");
+const startedAt = new Date();
 const mongoose = await connectDb();
 if (!mongoose.connection.name.endsWith("_dev")) throw new Error("refusing: not a *_dev database");
 
@@ -372,6 +386,155 @@ try {
   check("remove: audit push_device.remove by parent", (await AuditLog.countDocuments({ action: "push_device.remove", targetId: String(phoneRow!._id), "details.by": "parent" } as never)) === 1);
   check("remove of THIS phone also ended the browser's subscription", (await pA.evaluate(() => localStorage.getItem("e2e-fake-sub"))) === null);
 
+  // ══ R2: the approval notification + the daily reminders ══════════════════════════════════════════════════════════════
+  // Phones now: tablet (Leo, Spanish, saved above). Add phoneM (Mia + Leo, English) and family B's phone (B's child).
+  const phoneM = testSub("phoneM");
+  const bPhone = testSub("bphone");
+  const kinds = { kind: "android" as const, locale: "en" as const };
+  const saveM = await savePushDevice(A.parent, { endpoint: phoneM.endpoint, keys: { p256dh: phoneM.p256dh, auth: phoneM.auth }, kidIds: [miaId, leoId], ...kinds });
+  const saveB = await savePushDevice(B.parent, { endpoint: bPhone.endpoint, keys: { p256dh: bPhone.p256dh, auth: bPhone.auth }, kidIds: [bkidId], ...kinds });
+  check("fixture phones saved (phoneM: Mia + Leo; family B: its child)", saveM.ok && saveB.ok);
+  const helper = await FamilyHelper.create({ familyId: A.fam._id, displayName: `Rose${tag}`, email: `e2e-remind-rose-${tag}@spiritofsanta.test`, status: "active", kidIds: [mia._id, leo._id], acceptedAt: new Date() });
+  const rose = { id: String(helper._id), familyId: A.parent.familyId, kidIds: [miaId, leoId], linkVersion: 1 };
+  const SECRET_DEED = `Secret deed ${tag}`;
+  const PLACE = `SECRET-PLACE-${tag}`;
+  const tomorrow = isoDay(calendarDateIn(new Date(Date.now() + DAY_MS)));
+  const mkOffer = async (kidIds: string[]) => {
+    const r = await createHelperOffer(rose, { kidIds, deed: { other: SECRET_DEED }, when: { day: tomorrow, part: "any" }, where: PLACE });
+    if (!r.ok) throw new Error(`fixture offer failed: ${JSON.stringify(r)}`);
+    return r.offerId;
+  };
+  /** Wait until the fake push service got `n` requests in total (then a moment more, to catch any extra). */
+  const settleHits = async (n: number) => {
+    for (let i = 0; i < 60 && hits.length < n; i++) await new Promise((r) => setTimeout(r, 250));
+    await new Promise((r) => setTimeout(r, 750));
+  };
+  const words = (h: Hit, s: TestSub) => open(h, s);
+  const noSecretsIn = (text: string) => ![SECRET_DEED, PLACE, `Rose${tag}`, `Miafirst${tag}`, `Leofirst${tag}`, `Remind`].some((s) => text.includes(s));
+  const miaName = mia.displayName;
+  const leoName = leo.displayName;
+
+  // ── 11. Parent says Yes in the browser → exactly one push, to the phone ticked for that child ───────────────────────
+  hits.length = 0;
+  const offer1 = await mkOffer([miaId]);
+  await pA.goto(`${base}/parent`);
+  await pA.locator('main:visible [name="pin"], main:visible [data-testid="deed-offers"]').first().waitFor({ timeout: 90_000 });
+  if ((await pA.locator('main:visible [name="pin"]').count()) > 0) {
+    await hydrated(pA);
+    await pA.fill('main:visible [name="pin"]', PIN);
+    await pA.click("main:visible button[type=submit]");
+  }
+  const row = pA.locator(`main:visible [data-testid="deed-offer"][data-id="${offer1}"]`);
+  await row.waitFor({ timeout: 90_000 });
+  await hydrated(pA);
+  await row.locator('[data-testid="offer-yes"]').click();
+  for (let i = 0; i < 120 && (await DeedOffer.findById(offer1).lean())?.status !== "approved"; i++) await new Promise((r) => setTimeout(r, 250));
+  await settleHits(1);
+  const yesM = hitsFor(phoneM);
+  const yesMsg = yesM.length === 1 ? words(yesM[0]!, phoneM) : null;
+  check("Yes in the browser: exactly ONE push in total, to phoneM (Mia's phone); not Leo's tablet, not family B", hits.length === 1 && yesM.length === 1 && hitsFor(tablet).length === 0 && hitsFor(bPhone).length === 0, `hits=${hits.length}`);
+  check("approval push decrypts to the child's DISPLAY NAME only: 'Mia…, a new good deed is waiting for you! 🎄'", yesMsg?.body === `${miaName}, a new good deed is waiting for you! 🎄` && yesMsg.title === "Spirit of Santa");
+  check("approval push: opens the child's page, tag = the child, and nothing else in it (no deed, place, helper, first name)", !!yesMsg && yesMsg.url === `/kids/${miaId}` && yesMsg.tag === `d${miaId}` && Object.keys(yesMsg).sort().join() === "body,tag,title,url" && noSecretsIn(JSON.stringify(yesMsg)));
+  check("approval push headers: Topic = the child, TTL 12 h, VAPID verifies", yesM[0]?.headers.topic === `d${miaId}` && yesM[0]?.headers.ttl === "43200" && vapidOk(yesM[0]!));
+  check("phone's last-notified date set after a delivery", !!(await PushDevice.findOne({ endpoint: phoneM.endpoint }).lean())?.lastSentAt);
+
+  // ── 12. An offer for BOTH children (service call) → one push per (phone, child), each phone in its own language ─────
+  hits.length = 0;
+  const offer2 = await mkOffer([miaId, leoId]);
+  const dec2 = await parentDecideOffer(A.parent, offer2, "yes");
+  await settleHits(3);
+  const m2 = hitsFor(phoneM).map((h) => words(h, phoneM));
+  const t2 = hitsFor(tablet).map((h) => words(h, tablet));
+  check("Yes for Mia + Leo: phoneM gets 2 (one per child), the tablet (Leo only) gets 1, family B none", dec2.ok && m2.length === 2 && t2.length === 1 && hitsFor(bPhone).length === 0 && hits.length === 3);
+  check("…phoneM: one for each name", m2.map((m) => m.body).sort().join("|") === [`${leoName}, a new good deed is waiting for you! 🎄`, `${miaName}, a new good deed is waiting for you! 🎄`].sort().join("|"));
+  check("…tablet in Spanish, Leo only, opens /es/kids/<Leo>", t2[0]?.body === `${leoName}, ¡una nueva buena acción te espera! 🎄` && t2[0]?.url === `/es/kids/${leoId}`);
+  const decNo = await parentDecideOffer(A.parent, await mkOffer([miaId]), "no");
+  await settleHits(0);
+  check("No → no push at all", decNo.ok && hits.length === 3);
+  // Offer 2 out of the way for the schedule below (only offer 1 is followed).
+  await DeedOffer.collection.updateOne({ _id: new mongoose.Types.ObjectId(offer2) }, { $set: { status: "cancelled" } });
+
+  // ── 13. The daily schedule (offer 1, Mia): every 2 days, at most 3, then the last day; never at night; once a day ────
+  // Simulated clock: approved 2027-01-05 7 pm Central, last day Jan 19 (expires Jan 20 0:00). Winter = UTC-6.
+  const at = (day: string, hh: number) => new Date(`${day}T${String(hh).padStart(2, "0")}:00:00-06:00`);
+  await DeedOffer.collection.updateOne({ _id: new mongoose.Types.ObjectId(offer1) }, { $set: { decidedAt: at("2027-01-05", 19), expiresAt: at("2027-01-20", 0) } });
+  const run = async (when: Date) => {
+    hits.length = 0;
+    const r = await runDeedReminders(when, { timeoutMs: 3000 });
+    await settleHits(0);
+    return { r, mine: hitsFor(phoneM).map((h) => words(h, phoneM)), all: hits.length };
+  };
+  const sched: string[] = [];
+  const step = async (label: string, when: Date, want: "none" | "reminder" | "lastDay") => {
+    const { r, mine, all } = await run(when);
+    const body = want === "reminder" ? `${miaName}, don't forget your good deed! 🎄` : `${miaName}, today is the last day for your good deed! 🎄`;
+    const ok = want === "none" ? all === 0 : all === 1 && mine.length === 1 && mine[0]!.body === body && mine[0]!.url === `/kids/${miaId}`;
+    sched.push(`${label}:${ok ? "ok" : `BAD(${JSON.stringify(r)} hits=${all})`}`);
+    return ok;
+  };
+  const okSched = [
+    await step("Jan 6 (1 day)", at("2027-01-06", 16), "none"),
+    await step("Jan 7 (2 days)", at("2027-01-07", 16), "reminder"),
+    await step("Jan 7 again", at("2027-01-07", 18), "none"),
+    await step("Jan 8", at("2027-01-08", 16), "none"),
+    await step("Jan 9", at("2027-01-09", 16), "reminder"),
+    await step("Jan 11", at("2027-01-11", 16), "reminder"),
+    await step("Jan 13 (max 3 reached)", at("2027-01-13", 16), "none"),
+    await step("Jan 17", at("2027-01-17", 16), "none"),
+    await step("Jan 19 (last day)", at("2027-01-19", 16), "lastDay"),
+    await step("Jan 19 again", at("2027-01-19", 18), "none"),
+    await step("Jan 20 (expired)", at("2027-01-20", 16), "none"),
+  ].every(Boolean);
+  check("schedule: +2, +4, +6 days (max 3), the last day once, never twice a day, nothing after it expires", okSched, sched.join(" "));
+  const o1 = await DeedOffer.findById(offer1).lean();
+  check("offer's reminder fields: remindersSent 3, lastReminderAt Jan 11, expiryReminderAt Jan 19", o1?.remindersSent === 3 && o1.lastReminderAt?.getTime() === at("2027-01-11", 16).getTime() && o1.expiryReminderAt?.getTime() === at("2027-01-19", 16).getTime());
+  // Night: same offer reset to "due", run at 3 am → refused, nothing claimed.
+  await DeedOffer.collection.updateOne({ _id: new mongoose.Types.ObjectId(offer1) }, { $unset: { remindersSent: "", lastReminderAt: "", expiryReminderAt: "" } });
+  const night = await run(at("2027-01-08", 3));
+  const evening = await run(at("2027-01-08", 20));
+  check("night (3 am) and 8 pm Central: the job refuses ('night'), sends nothing, claims nothing", night.r.status === "night" && evening.r.status === "night" && night.all + evening.all === 0 && (await DeedOffer.findById(offer1).lean())?.remindersSent == null);
+  // Two runs at the same moment (a retry overlapping the cron): the compare-and-set lets only one send.
+  hits.length = 0;
+  const [ra, rb] = await Promise.all([runDeedReminders(at("2027-01-08", 16), { timeoutMs: 3000 }), runDeedReminders(at("2027-01-08", 16), { timeoutMs: 3000 })]);
+  await settleHits(1);
+  const claimed = (ra.status === "ran" ? ra.claimed : 0) + (rb.status === "ran" ? rb.claimed : 0);
+  check("two overlapping runs: ONE claim, ONE push", claimed === 1 && hits.length === 1 && hitsFor(phoneM).length === 1, `claimed=${claimed} hits=${hits.length}`);
+  // A child with no phone: the due offer is NOT claimed (a phone turned on later still gets the next reminder).
+  const offerB = await createHelperOffer(rose, { kidIds: [leoId], deed: { other: SECRET_DEED }, when: { day: tomorrow, part: "any" }, where: PLACE });
+  await PushDevice.collection.updateMany({ familyId: A.fam._id }, { $set: { kidIds: [mia._id] } });
+  if (offerB.ok) {
+    await DeedOffer.collection.updateOne({ _id: new mongoose.Types.ObjectId(offerB.offerId) }, { $set: { status: "approved", decidedAt: at("2027-01-05", 19), expiresAt: at("2027-01-20", 0) } });
+    await run(at("2027-01-12", 16));
+    check("an offer whose child has no phone is left unclaimed", (await DeedOffer.findById(offerB.offerId).lean())?.remindersSent == null);
+    await DeedOffer.collection.updateOne({ _id: new mongoose.Types.ObjectId(offerB.offerId) }, { $set: { status: "cancelled" } });
+  } else check("fixture offer B", false);
+  await PushDevice.collection.updateOne({ endpoint: phoneM.endpoint }, { $set: { kidIds: [mia._id, leo._id] } });
+  await PushDevice.collection.updateOne({ endpoint: tablet.endpoint }, { $set: { kidIds: [leo._id] } });
+
+  // ── 14. 410 Gone deletes the phone; 5 failures in a row delete it ──────────────────────────────────────────────────
+  hits.length = 0;
+  answer.set(tablet.path, 410);
+  const tabletRow = await PushDevice.findOne({ endpoint: tablet.endpoint }).lean();
+  await parentDecideOffer(A.parent, await mkOffer([leoId]), "yes");
+  await settleHits(2);
+  check("410 from the push service: the tablet row is deleted (audit by system, reason gone); phoneM still got Leo's", !(await PushDevice.exists({ endpoint: tablet.endpoint })) && (await AuditLog.countDocuments({ action: "push_device.remove", targetId: String(tabletRow!._id), "details.by": "system", "details.reason": "gone" } as never)) === 1 && hitsFor(phoneM).length === 1);
+  answer.set(phoneM.path, 500);
+  const mRow = await PushDevice.findOne({ endpoint: phoneM.endpoint }).lean();
+  for (let i = 1; i <= 4; i++) await notifyKids(A.parent.familyId, [miaId], "reminder", { timeoutMs: 3000 });
+  const after4 = await PushDevice.findOne({ endpoint: phoneM.endpoint }).lean();
+  await notifyKids(A.parent.familyId, [miaId], "reminder", { timeoutMs: 3000 });
+  check("500s: the phone stays after 4 failures (failCount 4), is deleted at the 5th (audit reason failures)", after4?.failCount === 4 && !(await PushDevice.exists({ endpoint: phoneM.endpoint })) && (await AuditLog.countDocuments({ action: "push_device.remove", targetId: String(mRow!._id), "details.reason": "failures" } as never)) === 1);
+
+  // ── 15. The cron route: only Vercel Cron's secret gets in ────────────────────────────────────────────────────────────
+  check("cron: no Authorization → 401", (await fetch(`${base}/api/cron/reminders`)).status === 401);
+  check("cron: wrong secret → 401", (await fetch(`${base}/api/cron/reminders`, { headers: { authorization: "Bearer not-the-secret-not-the-secret" } })).status === 401);
+  const secret = process.env.CRON_SECRET;
+  if (secret && secret.length >= 16) {
+    const res = await fetch(`${base}/api/cron/reminders`, { headers: { authorization: `Bearer ${secret}` } });
+    const body = (await res.json()) as { status?: string };
+    check("cron: the right secret → 200 with counts only ('ran' by day / 'night' outside 9 am – 8 pm Central)", res.status === 200 && (body.status === "ran" || body.status === "night") && !JSON.stringify(body).includes(tag), JSON.stringify(body));
+  } else console.log("(CRON_SECRET not set in apps/family/.env.local: the authorized cron call was skipped)");
+
   check("no page errors", pageErrors.length === 0, pageErrors.slice(0, 3).join(" | "));
 } finally {
   for (const c of ctxs) await c.close().catch(() => undefined);
@@ -379,7 +542,12 @@ try {
   fake.close();
   const fams = [A.fam._id, B.fam._id];
   const devIds = (await PushDevice.collection.find({ familyId: { $in: fams } }, { projection: { _id: 1 } }).toArray()).map((d) => d._id);
-  await AuditLog.collection.deleteMany({ $or: [{ targetId: { $in: [...devIds, ...devIds.map(String)] } }, { actorUserId: { $in: [A.user._id, B.user._id] } }] } as never);
+  const offerIds = (await DeedOffer.collection.find({ familyId: { $in: fams } }, { projection: { _id: 1 } }).toArray()).map((d) => d._id);
+  // Phones removed by the job (410 / failures) are gone from PushDevice: their audit rows carry this run's device ids.
+  const removedIds = (await AuditLog.collection.find({ action: "push_device.remove", "details.by": "system", targetType: "push_device", createdAt: { $gte: startedAt } }).toArray()).map((a) => a.targetId);
+  await AuditLog.collection.deleteMany({ $or: [{ targetId: { $in: [...devIds, ...offerIds, ...removedIds] } }, { actorUserId: { $in: [A.user._id, B.user._id] } }] } as never);
+  await DeedOffer.collection.deleteMany({ familyId: { $in: fams } });
+  await FamilyHelper.collection.deleteMany({ familyId: { $in: fams } });
   await PushDevice.collection.deleteMany({ familyId: { $in: fams } });
   await RateLimit.collection.deleteMany({ key: { $in: [`push-test:${A.parent.familyId}`, `push-test:${B.parent.familyId}`] } } as never);
   await Lock.collection.deleteMany({ _id: { $in: fams.map((f) => `push-devices:${String(f)}`) } } as never);

@@ -18,7 +18,8 @@
     "./helpers": "./src/helpers.ts",
     "./requests": "./src/requests.ts",
     "./request-notify": "./src/request-notify.ts",
-    "./push-devices": "./src/push-devices.ts"
+    "./push-devices": "./src/push-devices.ts",
+    "./reminders": "./src/reminders.ts"
   },
   "scripts": {
     "lint": "eslint . --max-warnings 0",

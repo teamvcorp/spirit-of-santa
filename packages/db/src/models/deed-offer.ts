@@ -108,6 +108,15 @@ const deedOfferSchema = new Schema(
     /** The parent's Yes/No. */
     decidedAt: Date,
     decidedByUserId: objectId("User", false),
+    /**
+     * Good-deed reminders on the phone (docs/plans/deed-reminders.md, owner 2026-12-21), approved offers only. The daily
+     * job claims a reminder by a compare-and-set on these three fields BEFORE sending, so two runs can never send the
+     * same reminder twice. remindersSent counts the "every 2 days" ones (at most DEED_REMINDERS_MAX); the "last day"
+     * one is separate (expiryReminderAt). Missing = none sent yet.
+     */
+    remindersSent: { type: Number, min: 0, max: 20 },
+    lastReminderAt: Date,
+    expiryReminderAt: Date,
     /** "done": the Deed the parent recorded from this offer (H4, linkOfferToDeed). */
     deedId: objectId("Deed", false),
     /** Open offers stop here (30 days after their day, or the season close): see offerExpiresAt. */

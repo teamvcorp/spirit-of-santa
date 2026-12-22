@@ -47,6 +47,7 @@ import { calendarDateIn, isoDay, startOfDayInZone, type SeasonState } from "@rep
 import { getSeasonState } from "@repo/stores/season";
 import { localized } from "./catalog.ts";
 import { kidForDonationToken } from "./donate.ts";
+import { notifyOfferApproved } from "./reminders.ts";
 import { notifyRequesterDecision } from "./request-notify.ts";
 
 /** Most rows one read returns (queues are short: a parent answers them; the board shows what's coming). */
@@ -335,21 +336,26 @@ export async function parentDecideOffer(parent: Parent, rawOfferId: string, rawD
   const fid = await ownFamilyId(parent);
   if (!id || !fid) return { ok: false, error: "notFound" };
   const to: DeedOfferStatus = decision.data === "yes" ? "approved" : "declined";
-  const source = await withTransaction(async (session) => {
+  const decided = await withTransaction(async (session) => {
     const before = await DeedOffer.findOneAndUpdate(
       decideOfferFilter(id, fid, now),
       { $set: { status: to, decidedAt: now, decidedByUserId: parent.id, ...(to === "declined" ? { closedAt: now, purgeAt: offerPurgeAt(now) } : {}) } },
-      { session, runValidators: true, returnDocument: "before", projection: { source: 1 } },
-    ).lean<{ source: DeedOfferSource }>();
+      { session, runValidators: true, returnDocument: "before", projection: { source: 1, kidIds: 1 } },
+    ).lean<{ source: DeedOfferSource; kidIds: unknown[] }>();
     if (!before) return null;
     await AuditLog.create([{ actorUserId: parent.id, action: "deed_offer.decide", targetType: "deed_offer", targetId: id, details: { from: "pending_parent", to, source: before.source } }], { session });
-    return before.source;
+    return before;
   });
-  if (!source) return { ok: false, error: "notFound" };
+  if (!decided) return { ok: false, error: "notFound" };
+  const source = decided.source;
   // H3: tell a PUBLIC requester the answer (after the commit; best-effort, never throws; idempotent per offer). Only
   // "yes, a parent will contact you" or "not this time": never the family, the children or the place.
   if (source === "public") await notifyRequesterDecision(id, to === "approved" ? "yes" : "no");
+  // Good-deed reminders (owner 2026-12-21): "a new good deed is waiting for you!" on the phones the parent ticked for
+  // these children, right away. After the commit, best-effort (never throws); nothing when reminders aren't set up.
+  if (to === "approved") await notifyOfferApproved(fid, decided.kidIds.map(String));
   return { ok: true, outcome: to as "approved" | "declined", source };
+
 }
 
 // ── Reads ───────────────────────────────────────────────────────────────────────────────────────────────────────────

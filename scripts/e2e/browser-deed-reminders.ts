@@ -25,8 +25,12 @@
  * (R2, when it sends): the parent's Yes in the browser → exactly ONE push, to the phone ticked for that child, words =
  * display name only; one push per (phone, child), each phone in its language; No → nothing; the daily job on a simulated
  * clock (+2/+4/+6 days, max 3, the last day once, never twice a day, never at night, nothing after expiry); two
- * overlapping runs send once; a child without a phone stays unclaimed; 410 deletes a phone, 5 failures in a row delete
- * it; the cron route needs CRON_SECRET.
+ * overlapping runs send once; a child without a phone stays unclaimed; 410 deletes a phone at once; other failures count
+ * at most once per Central day and delete only after 5 different days with no success between (a success resets the
+ * count); 401/403 (our keys) never count; the cron route needs CRON_SECRET.
+ * (Review fixes): the Topic header / notification tag is an HMAC of the child's id (pushTopic), never the id; the
+ * parent's Yes sends the push in `after()` (service calls send it with notifyOfferApproved); a phone moved to another
+ * family gets a NEW row (new id and date), the old row is deleted.
  * (R3, compliance): the data download + 'Our data' list the phones (never the push address or keys); deleting a child
  * takes it off every phone (a phone left reminding nobody is deleted); deleting a family deletes its phones.
  *
@@ -38,8 +42,8 @@ import { chromium, type BrowserContext, type Page } from "playwright-core";
 import { AuditLog, connectDb, DeedOffer, Family, FamilyHelper, Kid, Lock, PushDevice, RateLimit, User } from "@repo/db";
 import { hashSecret } from "@repo/auth/password";
 import { createHelperOffer, parentDecideOffer } from "@repo/deeds/offers";
-import { notifyKids, savePushDevice } from "@repo/deeds/push-devices";
-import { runDeedReminders } from "@repo/deeds/reminders";
+import { notifyKids, pushTopic, savePushDevice } from "@repo/deeds/push-devices";
+import { notifyOfferApproved, runDeedReminders } from "@repo/deeds/reminders";
 import { familyDataExport } from "@repo/families/data-export";
 import { eraseFamily, eraseKid } from "@repo/families/erase";
 import { calendarDateIn, isoDay } from "@repo/lib/season";
@@ -120,6 +124,8 @@ const leo = await kid(A.fam._id, "Leofirst", `Leo${tag}`.slice(0, 20));
 const unreg = await kid(A.fam._id, "Newfirst", `New${tag}`.slice(0, 20), false);
 const bkid = await kid(B.fam._id, "Bfirst", `Bee${tag}`.slice(0, 20));
 const [miaId, leoId, unregId, bkidId] = [mia, leo, unreg, bkid].map((k) => String(k._id));
+/** Mia's Topic header / notification tag: an HMAC of her id (needs NEXTAUTH_SECRET from apps/family/.env.local). */
+const miaTopic = pushTopic(miaId);
 
 const browser = await chromium.launch({ channel: "msedge", headless: true });
 const pageErrors: string[] = [];
@@ -295,10 +301,10 @@ try {
         return (await r.getNotifications()).map((n) => ({ title: n.title, body: n.body, tag: n.tag, url: (n.data as { url?: string } | null)?.url }));
       });
     if (reg) {
-      await deliver(JSON.stringify({ title: "Spirit of Santa", body: "Mia, a new good deed is waiting for you! 🎄", url: `/kids/${miaId}`, tag: `d${miaId}` }));
+      await deliver(JSON.stringify({ title: "Spirit of Santa", body: "Mia, a new good deed is waiting for you! 🎄", url: `/kids/${miaId}`, tag: miaTopic }));
       await pA.waitForTimeout(1500);
       const n1 = await shown();
-      check("sw.js shows the notification (title, body, tag, same-origin path)", n1.some((n) => n.title === "Spirit of Santa" && n.body.startsWith("Mia,") && n.tag === `d${miaId}` && n.url === `/kids/${miaId}`), JSON.stringify(n1));
+      check("sw.js shows the notification (title, body, tag, same-origin path)", n1.some((n) => n.title === "Spirit of Santa" && n.body.startsWith("Mia,") && n.tag === miaTopic && n.url === `/kids/${miaId}`), JSON.stringify(n1));
       await deliver(JSON.stringify({ title: "x", body: "y", url: "https://evil.example/steal", tag: "evil" }));
       await deliver(JSON.stringify({ title: "x", body: "y", url: "//evil.example/steal", tag: "evil2" }));
       await deliver("not json at all");
@@ -438,14 +444,18 @@ try {
   const yesMsg = yesM.length === 1 ? words(yesM[0]!, phoneM) : null;
   check("Yes in the browser: exactly ONE push in total, to phoneM (Mia's phone); not Leo's tablet, not family B", hits.length === 1 && yesM.length === 1 && hitsFor(tablet).length === 0 && hitsFor(bPhone).length === 0, `hits=${hits.length}`);
   check("approval push decrypts to the child's DISPLAY NAME only: 'Mia…, a new good deed is waiting for you! 🎄'", yesMsg?.body === `${miaName}, a new good deed is waiting for you! 🎄` && yesMsg.title === "Spirit of Santa");
-  check("approval push: opens the child's page, tag = the child, and nothing else in it (no deed, place, helper, first name)", !!yesMsg && yesMsg.url === `/kids/${miaId}` && yesMsg.tag === `d${miaId}` && Object.keys(yesMsg).sort().join() === "body,tag,title,url" && noSecretsIn(JSON.stringify(yesMsg)));
-  check("approval push headers: Topic = the child, TTL 12 h, VAPID verifies", yesM[0]?.headers.topic === `d${miaId}` && yesM[0]?.headers.ttl === "43200" && vapidOk(yesM[0]!));
+  check("approval push: opens the child's page, tag = the child's topic, and nothing else in it (no deed, place, helper, first name)", !!yesMsg && yesMsg.url === `/kids/${miaId}` && yesMsg.tag === miaTopic && Object.keys(yesMsg).sort().join() === "body,tag,title,url" && noSecretsIn(JSON.stringify(yesMsg)));
+  check("approval push headers: Topic = HMAC of the child (32 chars, not the id), TTL 12 h, VAPID verifies", yesM[0]?.headers.topic === miaTopic && /^[A-Za-z0-9_-]{32}$/.test(miaTopic) && !String(yesM[0]?.headers.topic).includes(miaId) && yesM[0]?.headers.ttl === "43200" && vapidOk(yesM[0]!));
   check("phone's last-notified date set after a delivery", !!(await PushDevice.findOne({ endpoint: phoneM.endpoint }).lean())?.lastSentAt);
 
   // ── 12. An offer for BOTH children (service call) → one push per (phone, child), each phone in its own language ─────
   hits.length = 0;
   const offer2 = await mkOffer([miaId, leoId]);
   const dec2 = await parentDecideOffer(A.parent, offer2, "yes");
+  // parentDecideOffer no longer sends: it returns who to tell, and the caller sends (the server action in `after()`).
+  const sentInside = hits.length;
+  check("parentDecideOffer itself sends nothing; it returns approvedFor = this family + both children", sentInside === 0 && dec2.ok && dec2.approvedFor?.familyId === A.parent.familyId && [...(dec2.approvedFor?.kidIds ?? [])].sort().join() === [miaId, leoId].sort().join());
+  if (dec2.ok && dec2.approvedFor) await notifyOfferApproved(dec2.approvedFor.familyId, dec2.approvedFor.kidIds);
   await settleHits(3);
   const m2 = hitsFor(phoneM).map((h) => words(h, phoneM));
   const t2 = hitsFor(tablet).map((h) => words(h, tablet));
@@ -454,7 +464,7 @@ try {
   check("…tablet in Spanish, Leo only, opens /es/kids/<Leo>", t2[0]?.body === `${leoName}, ¡una nueva buena acción te espera! 🎄` && t2[0]?.url === `/es/kids/${leoId}`);
   const decNo = await parentDecideOffer(A.parent, await mkOffer([miaId]), "no");
   await settleHits(0);
-  check("No → no push at all", decNo.ok && hits.length === 3);
+  check("No → no push at all (approvedFor null)", decNo.ok && decNo.approvedFor === null && hits.length === 3);
   // Offer 2 out of the way for the schedule below (only offer 1 is followed).
   await DeedOffer.collection.updateOne({ _id: new mongoose.Types.ObjectId(offer2) }, { $set: { status: "cancelled" } });
 
@@ -503,6 +513,15 @@ try {
   await settleHits(1);
   const claimed = (ra.status === "ran" ? ra.claimed : 0) + (rb.status === "ran" ? rb.claimed : 0);
   check("two overlapping runs: ONE claim, ONE push", claimed === 1 && hits.length === 1 && hitsFor(phoneM).length === 1, `claimed=${claimed} hits=${hits.length}`);
+  // The time budget: out of time before the first page → `incomplete`, nothing claimed or sent (tomorrow carries on).
+  hits.length = 0;
+  const outOfTime = await runDeedReminders(at("2027-01-10", 16), { budgetMs: -1, timeoutMs: 3000 });
+  await settleHits(0);
+  check("time budget used up: incomplete, nothing claimed, nothing sent, the offer untouched", outOfTime.status === "ran" && outOfTime.incomplete && outOfTime.claimed === 0 && hits.length === 0 && (await DeedOffer.findById(offer1).lean())?.remindersSent === 1, JSON.stringify(outOfTime));
+  // Paging: one family per page still finds Mia's due reminder (the job walks the families WITH phones).
+  const paged = await runDeedReminders(at("2027-01-10", 16), { familiesPerPage: 1, timeoutMs: 3000 });
+  await settleHits(1);
+  check("one family per page: Mia's reminder still found, claimed and sent once, run complete", paged.status === "ran" && !paged.incomplete && paged.claimed === 1 && paged.families >= 2 && hitsFor(phoneM).length === 1, JSON.stringify(paged));
   // A child with no phone: the due offer is NOT claimed (a phone turned on later still gets the next reminder).
   const offerB = await createHelperOffer(rose, { kidIds: [leoId], deed: { other: SECRET_DEED }, when: { day: tomorrow, part: "any" }, where: PLACE });
   await PushDevice.collection.updateMany({ familyId: A.fam._id }, { $set: { kidIds: [mia._id] } });
@@ -515,19 +534,46 @@ try {
   await PushDevice.collection.updateOne({ endpoint: phoneM.endpoint }, { $set: { kidIds: [mia._id, leo._id] } });
   await PushDevice.collection.updateOne({ endpoint: tablet.endpoint }, { $set: { kidIds: [leo._id] } });
 
-  // ── 14. 410 Gone deletes the phone; 5 failures in a row delete it ──────────────────────────────────────────────────
+  // ── 14. 410 Gone deletes the phone at once; other failures only after 5 different days without a success ─────────
   hits.length = 0;
   answer.set(tablet.path, 410);
   const tabletRow = await PushDevice.findOne({ endpoint: tablet.endpoint }).lean();
-  await parentDecideOffer(A.parent, await mkOffer([leoId]), "yes");
+  const dec14 = await parentDecideOffer(A.parent, await mkOffer([leoId]), "yes");
+  if (dec14.ok && dec14.approvedFor) await notifyOfferApproved(dec14.approvedFor.familyId, dec14.approvedFor.kidIds);
   await settleHits(2);
   check("410 from the push service: the tablet row is deleted (audit by system, reason gone); phoneM still got Leo's", !(await PushDevice.exists({ endpoint: tablet.endpoint })) && (await AuditLog.countDocuments({ action: "push_device.remove", targetId: String(tabletRow!._id), "details.by": "system", "details.reason": "gone" } as never)) === 1 && hitsFor(phoneM).length === 1);
-  answer.set(phoneM.path, 500);
   const mRow = await PushDevice.findOne({ endpoint: phoneM.endpoint }).lean();
-  for (let i = 1; i <= 4; i++) await notifyKids(A.parent.familyId, [miaId], "reminder", { timeoutMs: 3000 });
-  const after4 = await PushDevice.findOne({ endpoint: phoneM.endpoint }).lean();
-  await notifyKids(A.parent.familyId, [miaId], "reminder", { timeoutMs: 3000 });
-  check("500s: the phone stays after 4 failures (failCount 4), is deleted at the 5th (audit reason failures)", after4?.failCount === 4 && !(await PushDevice.exists({ endpoint: phoneM.endpoint })) && (await AuditLog.countDocuments({ action: "push_device.remove", targetId: String(mRow!._id), "details.reason": "failures" } as never)) === 1);
+  /** One reminder to Mia's phone at `when`, the push service answering `status`. */
+  const sendAt = async (status: number, when: Date) => {
+    answer.set(phoneM.path, status);
+    return notifyKids(A.parent.familyId, [miaId], "reminder", { now: when, timeoutMs: 3000 });
+  };
+  const mState = async () => PushDevice.findOne({ endpoint: phoneM.endpoint }).select("failCount lastFailDay").lean();
+  // Day 1 twice (10 am, 3 pm Central): a 500 then a 503 the same day count ONCE.
+  await sendAt(500, at("2027-02-01", 10));
+  await sendAt(503, at("2027-02-01", 15));
+  const d1 = await mState();
+  check("500 + 503 on the same Central day: counted once (failCount 1, lastFailDay 2027-02-01)", d1?.failCount === 1 && d1.lastFailDay === "2027-02-01", JSON.stringify(d1));
+  // 401 / 403 = OUR keys are wrong: never counted, never deleted (5 different days of them).
+  const cfgCounts: Awaited<ReturnType<typeof sendAt>>[] = [];
+  for (const [i, st] of [401, 403, 401, 403, 401].entries()) cfgCounts.push(await sendAt(st, at(`2027-02-0${2 + i}`, 16)));
+  const afterCfg = await mState();
+  check("401/403 on 5 different days: not counted, phone kept, reported as config", afterCfg?.failCount === 1 && cfgCounts.every((c) => c?.config === 1 && c.failed === 0 && c.removed === 0));
+  // 429 / 500 on days 2–4 of failures → 4, still there; then a SUCCESS resets.
+  await sendAt(429, at("2027-02-10", 16));
+  await sendAt(500, at("2027-02-12", 16));
+  await sendAt(502, at("2027-02-14", 16));
+  const f4 = await mState();
+  check("failures on 4 different days (429 counts like a 5xx): failCount 4, phone kept", f4?.failCount === 4 && (await PushDevice.exists({ endpoint: phoneM.endpoint })) !== null);
+  await sendAt(201, at("2027-02-16", 16));
+  const reset = await mState();
+  check("a success resets the count (failCount 0, lastFailDay cleared)", reset?.failCount === 0 && reset.lastFailDay === undefined, JSON.stringify(reset));
+  for (const day of ["2027-02-18", "2027-02-20", "2027-02-22", "2027-02-24"]) await sendAt(500, at(day, 16));
+  const again4 = await mState();
+  await sendAt(500, at("2027-02-24", 18)); // same day as the 4th: still 4
+  const sameDay = await mState();
+  await sendAt(500, at("2027-02-26", 16)); // 5th different day → deleted
+  check("after the reset: 4 days → 4 (a second failure that day changes nothing), the 5th different day deletes it (audit reason failures)", again4?.failCount === 4 && sameDay?.failCount === 4 && !(await PushDevice.exists({ endpoint: phoneM.endpoint })) && (await AuditLog.countDocuments({ action: "push_device.remove", targetId: String(mRow!._id), "details.reason": "failures" } as never)) === 1);
 
   // ── 15. The cron route: only Vercel Cron's secret gets in ────────────────────────────────────────────────────────────
   check("cron: no Authorization → 401", (await fetch(`${base}/api/cron/reminders`)).status === 401);
@@ -546,6 +592,14 @@ try {
   answer.clear();
   const sx = await savePushDevice(A.parent, { endpoint: phoneX.endpoint, keys: { p256dh: phoneX.p256dh, auth: phoneX.auth }, kidIds: [miaId, leoId], ...kinds });
   const sy = await savePushDevice(A.parent, { endpoint: phoneY.endpoint, keys: { p256dh: phoneY.p256dh, auth: phoneY.auth }, kidIds: [leoId], kind: "iphone", locale: "es" });
+  // A phone moved to ANOTHER family (family B's phone, now signed in to family A): a NEW row (new id, new date), the
+  // old row deleted with a system audit row; family B keeps nothing.
+  const bOld = await PushDevice.findOne({ endpoint: bPhone.endpoint }).lean();
+  await new Promise((r) => setTimeout(r, 20)); // so "a new date" is visible
+  const moved = await savePushDevice(A.parent, { endpoint: bPhone.endpoint, keys: { p256dh: bPhone.p256dh, auth: bPhone.auth }, kidIds: [miaId], ...kinds });
+  const bNew = await PushDevice.findOne({ endpoint: bPhone.endpoint }).lean();
+  check("phone moved from family B to A: new row id + newer createdAt, family A, old row gone (audit reason moved)", moved.ok && !!bOld && !!bNew && String(bNew._id) !== String(bOld._id) && String(bNew.familyId) === A.parent.familyId && bNew.createdAt.getTime() > bOld.createdAt.getTime() && !(await PushDevice.exists({ _id: bOld._id })) && (await AuditLog.countDocuments({ action: "push_device.remove", targetId: String(bOld._id), "details.reason": "moved" } as never)) === 1);
+  await PushDevice.collection.deleteOne({ endpoint: bPhone.endpoint }); // back to 2 phones in family A for the checks below
   await PushDevice.collection.deleteMany({ familyId: B.fam._id });
   const sb = await savePushDevice(B.parent, { endpoint: bPhone2.endpoint, keys: { p256dh: bPhone2.p256dh, auth: bPhone2.auth }, kidIds: [bkidId], ...kinds });
   check("R3 fixture phones saved", sx.ok && sy.ok && sb.ok);

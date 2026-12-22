@@ -1384,6 +1384,7 @@
     "turnOn": "Activar recordatorios",
     "saveKids": "Guardar niños",
     "onHere": "Los recordatorios están activados en este teléfono.",
+    "stopped": "Si un teléfono deja de recibir recordatorios, abre esta página en ese teléfono y vuelve a activar los recordatorios.",
     "checking": "Revisando este teléfono…",
     "unsupported": "Este navegador no puede mostrar notificaciones. Prueba con Chrome, Edge, Firefox o Safari, o en un iPhone, con la app de la pantalla de inicio.",
     "denied": "Las notificaciones están bloqueadas para este sitio. Permítelas en la configuración del teléfono o del navegador y después vuelve aquí.",

@@ -4,7 +4,8 @@
  * 32 bytes. A key derived for one purpose is useless for any other, so the root secret (e.g. the
  * session-signing NEXTAUTH_SECRET) is never used directly. Byte-identical to the earlier copies:
  * existing PIN-unlock cookies, view counters and recovery codes keep working.
- * Labels in use: sos/parent-pin-unlock/v1, sos/item-view/v1, sos/unsubscribe/v1, sos/mfa-recovery/v1.
+ * Labels in use: sos/parent-pin-unlock/v1, sos/item-view/v1, sos/unsubscribe/v1, sos/mfa-recovery/v1,
+ * sos/push-topic/v1 (good-deed reminders: a child's push Topic, @repo/deeds/push-devices).
  */
 import "server-only";
 import { hkdfSync } from "node:crypto";

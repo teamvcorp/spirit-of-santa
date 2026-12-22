@@ -99,8 +99,7 @@ export default async function LocaleLayout({ children }: LayoutProps<"/[locale]"
               <>
                 {/* Home Screen app mode only (no browser bar there): good-deed reminders, owner 2026-12-21. */}
                 <StandaloneBack label={nav("back")} />
-                <Link href="/#how"
- className="font-semibold underline-offset-4 hover:underline">
+                <Link href="/#how" className="font-semibold underline-offset-4 hover:underline">
                   {nav("howLink")}
                 </Link>
                 {/* Public "Our stores" page: every company we invited (owner 2026-11-18). */}

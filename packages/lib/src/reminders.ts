@@ -25,8 +25,9 @@ export type PushDeviceKind = (typeof PUSH_DEVICE_KINDS)[number];
 export const PUSH_MESSAGE_KINDS = ["approved", "reminder", "lastDay", "test"] as const;
 export type PushMessageKind = (typeof PUSH_MESSAGE_KINDS)[number];
 
-/** "YYYY-MM-DD" of an instant in the season time zone (Central). */
-const dayOf = (d: Date) => isoDay(calendarDateIn(d));
+/** "YYYY-MM-DD" of an instant in the season time zone (Central): reminder days and a phone's failure days. */
+export const reminderDay = (d: Date) => isoDay(calendarDateIn(d));
+const dayOf = reminderDay;
 
 const hourFmt = new Intl.DateTimeFormat("en-US", { timeZone: SEASON_TIME_ZONE, hour: "numeric", hourCycle: "h23" });
 /** The hour (0–23) on a Central clock. */
@@ -104,12 +105,6 @@ export type PushDeviceInput = z.infer<typeof pushDeviceInputSchema>;
 
 /** A device row id from a form (Remove / Send a test). */
 export const pushDeviceIdSchema = z.string().trim().toLowerCase().regex(OBJECT_ID_RE);
-
-/**
- * The Topic header for a child (RFC 8030: ≤ 32 chars of [A-Za-z0-9_-]): "d" + the 24-hex kid id. A newer reminder for
- * the same child replaces an unread older one on the push service.
- */
-export const reminderTopic = (kidId: string) => `d${kidId}`;
 
 /**
  * The path a notification opens: the child's own page (where the "Good deeds you can do" board is), in the device's

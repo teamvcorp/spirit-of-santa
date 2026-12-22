@@ -16,7 +16,6 @@
     "seed:dev": "node --conditions=react-server --env-file=apps/family/.env.local packages/auth/scripts/seed-dev.ts",
     "admin:check": "node --conditions=react-server packages/auth/scripts/check-admin.ts",
     "push:keys": "node --conditions=react-server packages/push/scripts/keys.ts"
-
   },
   "devDependencies": {
     "axe-core": "4.14.0",

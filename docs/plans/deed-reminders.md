@@ -4,6 +4,11 @@
 `scripts/e2e/browser-deed-reminders.ts` 63/63. Cron decision: Vercel Hobby allows 100 cron jobs per project (once a
 day each), so the family app got a second cron (`/api/cron/reminders`, `0 22 * * *`); the store cron stays.
 Privacy + parent consent versions 2026-12-21: wording PENDING LAWYER REVIEW (lawyer-packet §5e).
+Independent review fixes 2026-12-21 (one fix commit): PIN `?next=` allow-list regression fixed + unit test; failure
+rules never delete a working phone (below); the job walks families WITH phones (cursor, pages, time budget,
+`incomplete`); `renotify`; the approval push runs in `after()`; a moved phone gets a new row; Topic/tag = HMAC of the
+child id; duplicate-key never logged; "turn reminders on again" help instead of `pushsubscriptionchange`; the tap
+subscribes first (Safari gesture). E2E `browser-deed-reminders.ts` 71/71.
 
 ## What the owner asked
 "Notification on the phone that has the app added to the home page, when a deed is requested and approved by parents,
@@ -54,8 +59,8 @@ Lists this family's phones (label + children + "Remove"). "Send a test" button. 
 Home Screen: step-by-step "Add to Home Screen first" help. Linked from the parent dashboard and the kid's deed board.
 
 **When a notification goes out:**
-- `parentDecideOffer` Yes → right after the transaction commits, push to every device ticked for that child (never
-  blocks or fails the approval).
+- `parentDecideOffer` Yes → it returns `approvedFor` (family + children); the server action sends the push in
+  `after()` (next/server), so the parent's tap never waits for a push service (never blocks or fails the approval).
 - Reminder job (new): approved offers not done yet → every 2 days after approval at ~4 pm Central, max 3, plus one
   the day before the offer expires. Stops when done/expired/cancelled. Idempotent (offer fields `remindersSent`,
   `lastReminderAt`, `expiryReminderAt`; compare-and-set).
@@ -63,8 +68,10 @@ Home Screen: step-by-step "Add to Home Screen first" help. Linked from the paren
   for this plan from the docs (saved locally); if a third cron is not allowed, the store's `purge-signups` moves into
   the family money job to free the slot.
 
-**Delivery rules:** TTL 12 h, `Urgency: normal`, `Topic` per child (a newer reminder replaces an unread older one).
-404/410 → delete the device. Other errors → failCount; 5 failures in a row → delete. Never logs endpoint or keys.
+**Delivery rules:** TTL 12 h, `Urgency: normal`, `Topic` per child = HMAC of the child's id, never the id (a newer
+reminder replaces an unread older one; `renotify` so it still alerts). 404/410 → delete the device. 401/403 (our
+keys/config) → loud error log, never counted or deleted. 429/5xx/timeouts/network → counted at most once per Central
+day; deleted after failures on 5 different days with no success between; a success resets. Never logs endpoint or keys.
 
 **Privacy/legal:** Privacy page "Phone reminders" section EN+ES (what's stored, how to turn off); lawyer packet line
 (notifications that a child sees, set up by the parent). Data export lists phones (label + date); deleting a child

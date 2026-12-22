@@ -99,15 +99,27 @@ export function RemindersPanel({ publicKey, kids, devices, max }: { publicKey: s
     setBusy(true);
     try {
       const key = bytesOf(publicKey);
+      // userVisibleOnly: every push shows a notification (Safari requires it; our sw.js always shows one).
+      const options = { userVisibleOnly: true, applicationServerKey: key };
       let s = sub.current;
-      // A subscription made with an OLD key (keys rotated) can't receive our messages: replace it.
-      if (s && !sameBytes(s.options.applicationServerKey, key)) {
-        await s.unsubscribe().catch(() => false);
-        s = null;
+      // A subscription made with an OLD key (our keys were rotated) can't receive our messages: it must be replaced.
+      const stale = !!s && !sameBytes(s.options.applicationServerKey, key);
+      if (!s || stale) {
+        try {
+          // The FIRST await in this tap handler. Teaching note: Safari only lets a page subscribe (and ask permission)
+          // while it is still handling the user's tap, and every `await` before it risks losing that "user gesture".
+          // So we never wait for anything else first, not even unsubscribing the old subscription.
+          s = await reg.current.pushManager.subscribe(options);
+        } catch (e) {
+          if (!stale) throw e;
+          // Keys rotated: browsers refuse a second key while the old subscription exists (InvalidStateError). Chrome,
+          // Edge and Firefox don't need the gesture once permission is granted, so drop the old one and try again. If
+          // this second try fails too (Safari), the old one is gone now, so the parent's next tap subscribes fresh.
+          await sub.current?.unsubscribe().catch(() => false);
+          sub.current = null;
+          s = await reg.current.pushManager.subscribe(options);
+        }
       }
-      // The first await in this tap handler (Apple: subscribe straight from the user's gesture). userVisibleOnly: every
-      // push shows a notification (Safari requires it; our sw.js always shows one).
-      if (!s) s = await reg.current.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
       sub.current = s;
       const json = s.toJSON();
       const r = await saveDeviceAction({ endpoint: json.endpoint, keys: { p256dh: json.keys?.p256dh, auth: json.keys?.auth }, kidIds: chosen, kind: deviceKind(), locale });

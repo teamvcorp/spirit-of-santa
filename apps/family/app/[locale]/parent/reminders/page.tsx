@@ -54,6 +54,11 @@ export default async function RemindersPage() {
         <Suspense fallback={null}>
           <Content />
         </Suspense>
+        {/* A browser can quietly replace a phone's subscription (pushsubscriptionchange). Saving the new one needs the
+            parent's PIN, which a background service worker doesn't have, so we say how to fix it instead. */}
+        <p className="mt-6 text-sm text-muted" data-testid="reminders-stopped-help">
+          {t("stopped")}
+        </p>
       </Card>
     </main>
   );

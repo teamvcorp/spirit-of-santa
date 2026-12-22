@@ -264,8 +264,12 @@ export const PUSH_TESTS_PER_HOUR = 5;
 /** Reminders are only sent between these hours, Central time (9 am – 8 pm): never at night, whatever the schedule. */
 export const REMINDER_DAY_START_HOUR = 9;
 export const REMINDER_DAY_END_HOUR = 20;
-/** Approved offers the daily reminder job looks at per run (oldest first; the rest wait for tomorrow) and its time budget. */
-export const DEED_REMINDER_OFFERS_PER_RUN = 500;
+/**
+ * The daily reminder job walks the FAMILIES THAT HAVE A PHONE (never every open offer: a big pile of offers for children
+ * without phones must not crowd out the ones with phones), this many families per page, starting at a random family
+ * each run so no family is always last. It stops at the time budget and says `incomplete`; the rest wait for tomorrow.
+ */
+export const DEED_REMINDER_FAMILIES_PER_PAGE = 100;
 export const DEED_REMINDER_BUDGET_MS = 60_000;
 /** Per push request in the daily job / right after a parent's Yes (a slow push service never holds the parent's page). */
 export const PUSH_SEND_TIMEOUT_MS = 5_000;

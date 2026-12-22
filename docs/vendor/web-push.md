@@ -19,11 +19,20 @@ summaries of what the page says. If a browser/push service starts refusing our r
 - `Urgency`: one of `very-low | low | normal | high`. We use `normal`.
 - `Topic`: "the Topic header field MUST be restricted to no more than 32 characters from the URL and a filename-safe
   Base 64 alphabet". "A push message with a topic replaces any outstanding push message with an identical topic."
-  We use one topic per child (`d` + the 24-hex kid id = 25 chars), so an unread older reminder is replaced.
+  We use one topic per child, so an unread older reminder is replaced. The topic is NOT the child's id (push services
+  see it): `pushTopic(kidId)` = base64url(HMAC-SHA256(purpose key "sos/push-topic/v1", kidId)) cut to 32 chars, the
+  purpose key derived from NEXTAUTH_SECRET by `@repo/auth/purpose-key` (no new env var). The notification `tag` in
+  the payload is the same value, so the phone also replaces the older notification.
 - Status codes: 201 Created = accepted. "A push service MUST return a 404 (Not Found) status code if an application
   server attempts to send a push message to an expired push message subscription." 410 (Gone) is the push service
   giving up on a message; Apple uses 410 for "The device token has expired" (§5). We delete the device on 404 or 410.
   413 payload too large, 429 too many requests.
+- **Our failure rules (review fix 2026-12-21; `packages/push/src/send.ts` + `settle` in `packages/deeds/src/push-devices.ts`):**
+  the mistake to avoid is deleting a WORKING phone. 404/410 (`gone`) → delete at once. 401/403 and other 4xx we built
+  wrong (`config`) → logged loudly as an error, never counted, never deleted: the fix is ours (VAPID keys, code).
+  429, 5xx, 3xx, timeouts, network errors (`failed`) → counted at most ONCE per phone per Central calendar day
+  (`lastFailDay`); deleted only after failures on 5 different days with no success in between (reminders go every 2
+  days, so "in a row" means 5 sending days, not 5 calendar days). A success resets the count.
 
 ## 2. VAPID (RFC 8292, https://www.rfc-editor.org/rfc/rfc8292)
 
@@ -170,10 +179,25 @@ https://developer.mozilla.org/en-US/docs/Web/API/Clients/openWindow)
 - Our sw.js has NO `fetch` handler (no offline cache: pages always come fresh, nothing personal is stored on the
   phone) and opens only a same-origin path from the payload (checked in the worker).
 - sw.js is served with `Cache-Control: no-cache` so an update is picked up on the next visit.
+- `renotify` (Notifications API option, MDN showNotification): by default a notification that REPLACES one with the
+  same `tag` arrives silently; `renotify: true` makes the phone alert again. It may only be set together with a tag
+  (otherwise showNotification throws a TypeError), so sw.js sets `renotify: tag !== undefined`.
+- `pushsubscriptionchange` (MDN, ServiceWorkerGlobalScope): fired when the browser changes or drops a subscription on
+  its own. We do NOT handle it: saving a phone needs a signed-in, PIN-unlocked parent (Server Action), which a
+  background worker never has, and an unauthenticated "save my new subscription" endpoint would let anyone attach a
+  phone to a child. Instead the parent page says "If a phone stops getting reminders, open this page on that phone and
+  turn reminders on again." (`Reminders.stopped`, EN+ES). The old endpoint then answers 404/410 and is deleted.
+- User gesture (Safari): a page may only subscribe (and ask permission) while handling the user's tap, so
+  `pushManager.subscribe()` is the FIRST await of the tap handler (`reminders-panel.tsx`). When our keys were rotated,
+  the old subscription's key differs and browsers refuse a second key (InvalidStateError): only then do we unsubscribe
+  and subscribe again (Chrome/Edge/Firefox allow it once permission is granted); if that second try fails, the old one
+  is gone, so the next tap subscribes fresh inside the gesture.
 
 ## 9. Logging
-- Our code logs a failed delivery by KIND only (`[push] not delivered: gone|refused|failed <reason> <status>`): never
-  an endpoint, a key, a child's name or a family id.
+- Our code logs a failed delivery by KIND only (`[push] not delivered: gone|failed <reason> <status>`; our own
+  configuration problems as an ERROR `[push] NOT SENT, our configuration needs fixing (phone kept): <reason> <status>`):
+  never an endpoint, a key, a child's name or a family id. A duplicate-key race when saving a phone (Mongo code 11000)
+  is retried once and never reaches a log (its message would contain the endpoint).
 - `next dev` prints every Server Action call with its arguments by default (Next 16 `logging.serverFunctions`,
   default `true`, "If false, Server Function invocation logging is disabled." in `next/dist/server/config-shared.d.ts`).
   The reminders action's argument is the phone's endpoint + keys, so the family app sets

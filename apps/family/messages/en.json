@@ -1384,6 +1384,7 @@
     "turnOn": "Turn on reminders",
     "saveKids": "Save children",
     "onHere": "Reminders are on for this phone.",
+    "stopped": "If a phone stops getting reminders, open this page on that phone and turn reminders on again.",
     "checking": "Checking this phone…",
     "unsupported": "This browser can't show notifications. Try Chrome, Edge, Firefox or Safari, or on an iPhone, the Home Screen app.",
     "denied": "Notifications are blocked for this site. Allow them in your phone's or browser's settings, then come back here.",

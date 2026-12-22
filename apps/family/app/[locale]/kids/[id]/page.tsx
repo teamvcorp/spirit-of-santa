@@ -104,7 +104,6 @@ async function Content({ params }: { params: PageProps<"/[locale]/kids/[id]">["p
         </Card>
       )}
       {donate && (
-
         <Card className="mb-6">
           <h2 className="mb-1 text-lg font-semibold">{t("donateTitle")}</h2>
           <p className="mb-3 text-sm text-muted">{t("donateIntro")}</p>

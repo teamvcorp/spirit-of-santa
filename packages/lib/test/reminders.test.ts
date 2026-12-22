@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DEED_REMINDERS_MAX } from "../src/limits.ts";
-import { centralHour, dueReminder, isReminderDaytime, pushDeviceInputSchema, reminderPath, reminderTopic, type ReminderState } from "../src/reminders.ts";
+import { centralHour, dueReminder, isReminderDaytime, pushDeviceInputSchema, reminderDay, reminderPath, type ReminderState } from "../src/reminders.ts";
 
 /** A Central WINTER clock time (UTC-6). January dates only below, so daylight saving never shifts them. */
 const ct = (day: string, hh: number, mm = 0) => new Date(`${day}T${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}:00-06:00`);
@@ -50,9 +50,10 @@ test("schedule edges: last day wins over a regular one; an approval ON the last 
   assert.equal(dueReminder({ decidedAt: ct("2026-01-10", 9), expiresAt: exp, remindersSent: 1, lastReminderAt: ct("2026-01-19", 10) }, ct("2026-01-19", 16)), null);
 });
 
-test("topic + path: a valid RFC 8030 Topic and a same-origin path in the phone's language", () => {
+test("path + day: a same-origin path in the phone's language; the Central calendar day", () => {
   const kid = "6b29e09245da2dc7d7506438";
-  assert.match(reminderTopic(kid), /^[A-Za-z0-9_-]{1,32}$/);
+  assert.equal(reminderDay(new Date("2026-12-22T05:59:00Z")), "2026-12-21"); // 11:59 pm Central
+  assert.equal(reminderDay(new Date("2026-12-22T06:00:00Z")), "2026-12-22");
   assert.equal(reminderPath(kid, "en"), `/kids/${kid}`);
   assert.equal(reminderPath(kid, "es"), `/es/kids/${kid}`);
 });

@@ -128,13 +128,16 @@ try {
   await ready(page);
   await main(page).getByRole("button", { name: "Lock (back to kids)" }).click();
   await page.waitForURL((u) => !u.pathname.startsWith("/parent"), { timeout: 60_000 });
-  await page.goto(`${base}/parent`);
+  // Straight to the delete page while locked: the PIN page must send the parent BACK to it (safeNext allow-list;
+  // a review once caught a stray line break in that pattern that silently dropped "/parent/delete-account").
+  await page.goto(`${base}/parent/delete-account`);
   await page.waitForURL((u) => u.pathname.endsWith("/parent/pin"), { timeout: 60_000 });
-  check("Lock relocks the parent area (PIN asked again)", true);
+  check("Lock relocks the parent area (PIN asked again)", new URL(page.url()).searchParams.get("next") === "/parent/delete-account", page.url().replace(base, ""));
   await ready(page);
   await page.fill('[name="pin"]', PIN);
   await page.click("main:visible button[type=submit]");
-  await page.waitForURL((u) => u.pathname.endsWith("/parent"), { timeout: 60_000 });
+  await page.waitForURL((u) => u.pathname.endsWith("/parent/delete-account") || u.pathname.endsWith("/parent"), { timeout: 60_000 });
+  check("the PIN returns the parent to /parent/delete-account (not just /parent)", new URL(page.url()).pathname.endsWith("/parent/delete-account"), page.url().replace(base, ""));
 
   // ── 2. Delete the WHOLE family.
   await page.goto(`${base}/parent`);

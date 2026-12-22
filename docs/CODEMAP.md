@@ -2096,20 +2096,27 @@ approves every one before a child sees it; the place (`where`) and a requester's
   `send.ts` (`sendPush`: re-checks host, `redirect: "manual"`, timeout, 404/410 = gone), `receiver.ts` (TESTS only:
   decrypt like a phone), `scripts/keys.ts` (`npm run push:keys` prints a NEW pair).
 - **Rules (pure, client-safe) `@repo/lib/reminders`:** `dueReminder` (Central calendar days; once a day; lastDay =
-  day of expiresAt − 1 ms), `isReminderDaytime`, `pushDeviceInputSchema` (strict Zod), `reminderTopic` ("d"+kidId),
-  `reminderPath`, `pushDevicesLock`. Limits in `@repo/lib/limits` (`PUSH_*`, `DEED_REMINDER*`).
+  day of expiresAt − 1 ms), `isReminderDaytime`, `pushDeviceInputSchema` (strict Zod), `reminderDay` (Central day,
+  for the once-a-day failure count), `reminderPath`, `pushDevicesLock`. Limits in `@repo/lib/limits` (`PUSH_*`, `DEED_REMINDER*`).
 - **Model `PushDevice`:** familyId, kidIds (1..), endpoint (unique), keys (**select:false**), kind enum, locale,
-  lastSentAt, failCount. DeedOffer gained `remindersSent` / `lastReminderAt` / `expiryReminderAt`.
+  lastSentAt, failCount, lastFailDay (YYYY-MM-DD Central). DeedOffer gained `remindersSent` / `lastReminderAt` / `expiryReminderAt`.
 - **`@repo/deeds/push-devices`:** save (Zod + host check + family/kids re-checked INSIDE the txn under
-  `pushDevicesLock`, cap 10, same endpoint = same row, moved from another family = audited), list (endpoint only as a
+  `pushDevicesLock`, cap 10, same endpoint = same row, moved from another family = old row deleted + NEW row, both
+  audited; duplicate-key 11000 retried once, never logged), `pushTopic` (HMAC of the kid id via purpose key
+  "sos/push-topic/v1" = Topic header + notification tag), list (endpoint only as a
   SHA-256 tag, so the page can mark "This phone"), remove, `sendTestPush` (5/hour/family), `notifyKids` (one push per
-  phone+child, phones in parallel, stops a phone at its first failure), bookkeeping: 404/410 → row deleted; 5 failures
-  in a row → deleted (audit `push_device.remove` by system). Words from `@repo/i18n` `Push.*` JSON (not next-intl: also
-  runs in the cron). **`@repo/deeds/reminders`:** `notifyOfferApproved` (called by `parentDecideOffer` after commit,
-  never throws) and `runDeedReminders` (night refusal; claim by compare-and-set BEFORE send; offers whose children have
-  no phone stay unclaimed; one push per child per run; invalid keys THROW = loud).
-- **Family app:** `/parent/reminders` (page + client panel + actions; PIN via `requireUnlockedPage`), `public/sw.js`
-  (push + notificationclick ONLY, same-origin path check, always shows a notification), `components/standalone-back.tsx`
+  phone+child, phones in parallel, stops a phone at its first failure), bookkeeping (`settle`): 404/410 → row deleted;
+  401/403/our 4xx = `config` → loud error, never counted; 429/5xx/timeout/network → counted once per Central day, deleted
+  after 5 different days with no success between (audit `push_device.remove` by system); a success resets. Words from `@repo/i18n` `Push.*` JSON (not next-intl: also
+  runs in the cron). **`@repo/deeds/reminders`:** `notifyOfferApproved` (never throws; `parentDecideOffer` only RETURNS
+  `approvedFor`, the server action `offer-actions.ts` sends it in `after()`) and `runDeedReminders` (night refusal;
+  walks FAMILIES WITH PHONES by cursor from a random start, `DEED_REMINDER_FAMILIES_PER_PAGE` per page → their phone
+  children's approved open offers; time budget → `incomplete`; claim by compare-and-set BEFORE send; offers whose
+  children have no phone stay unclaimed; one push per child per run; invalid keys THROW = loud).
+- **Family app:** `/parent/reminders` (page + client panel + actions; PIN via `requireUnlockedPage`; "turn on again
+  if reminders stop" help, no `pushsubscriptionchange`; the tap's first await is subscribe), `public/sw.js`
+  (push + notificationclick ONLY, same-origin path check, always shows a notification, `renotify` with a tag),
+  `lib/safe-next.ts` (pure PIN `?next=` allow-list, unit-tested in `apps/family/test/`), `components/standalone-back.tsx`
   (Back button only when opened as an app), `lib/cron-auth.ts` (constant-time CRON_SECRET check, also used by the
   money job), `/api/cron/reminders` (vercel.json `0 22 * * *`). `next.config.ts`: `serviceWorker: true` (worker-src
   'self' + sw.js no-cache) and `logging.serverFunctions: false` (dev logs never print push keys).
@@ -2119,7 +2126,8 @@ approves every one before a child sees it; the place (`where`) and a requester's
   2026-12-21, lawyer-packet §5e PENDING); data export `reminderPhones` (never endpoint/keys) + "Our data" card;
   erase child = `$pull` + delete empty phones under the phone lock; erase family = all phones (both final txns).
 - **Tests:** `packages/push/test/push.test.ts` 11, `packages/lib/test/reminders.test.ts` 5,
-  `packages/deeds/test/push-devices.test.ts` 3, db model test. E2E `scripts/e2e/browser-deed-reminders.ts` 63/63
+  `packages/deeds/test/push-devices.test.ts` 5, db model test, `apps/family/test/` (safe-next 2 + sw.js in node:vm 4;
+  `npm test` in apps/family). E2E `scripts/e2e/browser-deed-reminders.ts` 71/71
   (fake push service decrypts; why the browser's PushManager is stubbed: header). Page audit includes /parent/reminders.
 
 ## Open items / TODO

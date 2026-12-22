@@ -47,7 +47,6 @@ import { calendarDateIn, isoDay, startOfDayInZone, type SeasonState } from "@rep
 import { getSeasonState } from "@repo/stores/season";
 import { localized } from "./catalog.ts";
 import { kidForDonationToken } from "./donate.ts";
-import { notifyOfferApproved } from "./reminders.ts";
 import { notifyRequesterDecision } from "./request-notify.ts";
 
 /** Most rows one read returns (queues are short: a parent answers them; the board shows what's coming). */
@@ -322,7 +321,14 @@ export function decideOfferFilter(offerId: string, familyId: string, now: Date) 
   return { _id: offerId, familyId, status: "pending_parent" as const, expiresAt: trusted({ $gt: now }) };
 }
 
-export type DecideResult = { ok: true; outcome: "approved" | "declined"; source: DeedOfferSource } | { ok: false; error: "invalid" | "notFound" };
+/**
+ * `approvedFor`: on a Yes, who to tell (the family and the offer's children) so the CALLER can send the phone
+ * notification with notifyOfferApproved (@repo/deeds/reminders) AFTER answering the parent. It is not sent in here:
+ * a slow push service must never make the parent's Yes wait (a server action uses `after()` from next/server).
+ */
+export type DecideResult =
+  | { ok: true; outcome: "approved" | "declined"; source: DeedOfferSource; approvedFor: { familyId: string; kidIds: string[] } | null }
+  | { ok: false; error: "invalid" | "notFound" };
 
 /**
  * The parent's Yes / No (PIN checked by the caller AND re-checked by the server action). Yes → approved: the child sees
@@ -352,10 +358,9 @@ export async function parentDecideOffer(parent: Parent, rawOfferId: string, rawD
   // "yes, a parent will contact you" or "not this time": never the family, the children or the place.
   if (source === "public") await notifyRequesterDecision(id, to === "approved" ? "yes" : "no");
   // Good-deed reminders (owner 2026-12-21): "a new good deed is waiting for you!" on the phones the parent ticked for
-  // these children, right away. After the commit, best-effort (never throws); nothing when reminders aren't set up.
-  if (to === "approved") await notifyOfferApproved(fid, decided.kidIds.map(String));
-  return { ok: true, outcome: to as "approved" | "declined", source };
-
+  // these children, right away. Only RETURNED here (see DecideResult): the caller sends it after the response.
+  const approvedFor = to === "approved" ? { familyId: fid, kidIds: decided.kidIds.map(String) } : null;
+  return { ok: true, outcome: to as "approved" | "declined", source, approvedFor };
 }
 
 // ── Reads ───────────────────────────────────────────────────────────────────────────────────────────────────────────

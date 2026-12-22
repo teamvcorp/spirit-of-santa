@@ -2,7 +2,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { deviceTag, notifyKids, pushMessage, pushPublicKey, savePushDevice } from "../src/push-devices.ts";
+import { deviceTag, notifyKids, pushMessage, pushPublicKey, pushTopic, savePushDevice, TEST_PUSH_TAG } from "../src/push-devices.ts";
+
+// pushTopic derives its key from NEXTAUTH_SECRET (a test value when the environment has none).
+process.env.NEXTAUTH_SECRET ??= "test-secret-test-secret-test-secret";
 
 const KID = { id: "0123456789abcdef01234567", displayName: "Mia" };
 
@@ -14,14 +17,22 @@ test("lock-screen words name ONLY the child's display name (EN + ES), open the c
       assert.ok(m.body.startsWith("Mia, "), `${locale}/${kind}: ${m.body}`);
       assert.ok(!/\{|\}/.test(m.body), "every placeholder filled");
       assert.equal(m.url, `${locale === "es" ? "/es" : ""}/kids/${KID.id}`);
-      assert.equal(m.tag, `d${KID.id}`);
-      assert.ok(m.tag.length <= 32);
+      assert.equal(m.tag, pushTopic(KID.id));
     }
   }
   assert.equal((await pushMessage("approved", "en", KID)).body, "Mia, a new good deed is waiting for you! 🎄");
   const t = await pushMessage("test", "es");
+  assert.equal(t.tag, TEST_PUSH_TAG);
   assert.equal(t.url, "/es/parent/reminders");
   assert.ok(!t.body.includes("Mia"));
+});
+
+test("push Topic: a keyed one-way code of the child's id (RFC 8030 alphabet, ≤ 32), stable, different per child", () => {
+  const a = pushTopic(KID.id);
+  assert.match(a, /^[A-Za-z0-9_-]{32}$/);
+  assert.equal(pushTopic(KID.id), a);
+  assert.notEqual(pushTopic("0123456789abcdef01234568"), a);
+  assert.ok(!a.includes(KID.id.slice(0, 8)), "never the id itself");
 });
 
 test("deviceTag = first 22 chars of base64url SHA-256 (the browser computes the same to mark 'This phone')", () => {

@@ -10,7 +10,10 @@
  *  - `keys` (p256dh + auth) are what we encrypt each message with. `select: false`: only the sending code asks for them
  *    by name ("+keys"), so a list page or an export can never load them by accident.
  *  - `kind` = iPhone / iPad / Android / computer / other (an enum chosen by the page's own code, shown translated).
- *  - `failCount` = push-service failures IN A ROW (PUSH_FAIL_LIMIT → the row is deleted). 404/410 = deleted at once.
+ *  - `failCount` = the number of DIFFERENT Central days with a failed delivery since the last success (`lastFailDay` =
+ *    the last such day, so a day counts once however many pushes failed). PUSH_FAIL_LIMIT days → the row is deleted.
+ *    A success resets both. 404/410 (the push service says the subscription is gone) = deleted at once. Problems on
+ *    OUR side (401/403, a request we built wrong) are never counted: they would otherwise delete every working phone.
  * Nothing here is shown on the lock screen except what @repo/deeds builds from the child's DISPLAY name.
  */
 // Default import: mongoose is CommonJS, so named runtime imports fail under plain Node ESM.
@@ -51,6 +54,7 @@ const pushDeviceSchema = new Schema(
     createdByUserId: objectId("User", false),
     lastSentAt: Date,
     failCount: { type: Number, default: 0, min: 0 },
+    lastFailDay: { type: String, match: /^\d{4}-\d{2}-\d{2}$/ },
   },
   { timestamps: true, versionKey: false },
 );

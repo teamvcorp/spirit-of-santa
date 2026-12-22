@@ -47,6 +47,9 @@ self.addEventListener("push", function (event) {
       body: text(data.body, "", 200),
       icon: "/icon/192",
       tag: tag,
+      // A newer reminder for the same child REPLACES the older notification (same tag). Without renotify the phone
+      // would swap it silently; with it, the child still hears/feels the new one. Only valid together with a tag.
+      renotify: tag !== undefined,
       data: { url: safePath(data.url) },
     }),
   );

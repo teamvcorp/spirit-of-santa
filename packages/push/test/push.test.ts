@@ -197,12 +197,12 @@ async function fakeService(answer: (req: IncomingMessage) => number | "hang" | {
   return { origin: `http://127.0.0.1:${port}`, hits, close: () => new Promise<void>((r) => server.close(() => r())) };
 }
 
-test("sendPush: correct headers + a body the subscription can decrypt; 201 ok, 410 gone, 3xx not followed, timeout, production refuses", async () => {
+test("sendPush: correct headers + a body the subscription can decrypt; 201 ok, 404/410 gone, 401/403/400 config, 429/5xx/3xx/timeout failed, production refuses", async () => {
   const pair = generateVapidKeys();
   const cfg = vapidFromEnv(envFor(pair));
   assert.ok(cfg.ok);
   if (!cfg.ok) return;
-  const statusFor: Record<string, number | "hang" | { redirect: string }> = { "/ok": 201, "/gone": 410, "/nf": 404, "/err": 500, "/hang": "hang" };
+  const statusFor: Record<string, number | "hang" | { redirect: string }> = { "/ok": 201, "/gone": 410, "/nf": 404, "/err": 500, "/busy": 429, "/unauth": 401, "/forbidden": 403, "/bad": 400, "/hang": "hang" };
   const svc = await fakeService((req) => statusFor[req.url ?? ""] ?? 418);
   statusFor["/redir"] = { redirect: `${svc.origin}/elsewhere` };
   const saved = { origin: process.env.SOS_FAKE_PUSH_ORIGIN, env: process.env.NODE_ENV };
@@ -223,16 +223,21 @@ test("sendPush: correct headers + a body the subscription can decrypt; 201 ok, 4
     assert.deepEqual(await sendPush(target("/gone"), msg, { ttlSeconds: 60 }, cfg.keys), { ok: false, kind: "gone", status: 410, reason: "gone" });
     assert.deepEqual(await sendPush(target("/nf"), msg, { ttlSeconds: 60 }, cfg.keys), { ok: false, kind: "gone", status: 404, reason: "gone" });
     assert.deepEqual(await sendPush(target("/err"), msg, { ttlSeconds: 60 }, cfg.keys), { ok: false, kind: "failed", status: 500, reason: "http" });
+    assert.deepEqual(await sendPush(target("/busy"), msg, { ttlSeconds: 60 }, cfg.keys), { ok: false, kind: "failed", status: 429, reason: "busy" });
+    // Our credentials / our request: every phone would fail the same way, so never held against the phone.
+    assert.deepEqual(await sendPush(target("/unauth"), msg, { ttlSeconds: 60 }, cfg.keys), { ok: false, kind: "config", status: 401, reason: "auth" });
+    assert.deepEqual(await sendPush(target("/forbidden"), msg, { ttlSeconds: 60 }, cfg.keys), { ok: false, kind: "config", status: 403, reason: "auth" });
+    assert.deepEqual(await sendPush(target("/bad"), msg, { ttlSeconds: 60 }, cfg.keys), { ok: false, kind: "config", status: 400, reason: "request" });
     const before = svc.hits.length;
     assert.deepEqual(await sendPush(target("/redir"), msg, { ttlSeconds: 60 }, cfg.keys), { ok: false, kind: "failed", status: 302, reason: "redirect" });
     assert.equal(svc.hits.length, before + 1, "the redirect target was never requested");
     assert.deepEqual(await sendPush(target("/hang"), msg, { ttlSeconds: 60, timeoutMs: 300 }, cfg.keys), { ok: false, kind: "failed", reason: "timeout" });
-    assert.deepEqual(await sendPush(target("/ok"), msg, { ttlSeconds: 60, topic: "has space" }, cfg.keys), { ok: false, kind: "failed", reason: "topic" });
-    assert.deepEqual(await sendPush({ ...target("/ok"), p256dh: "AAAA" }, msg, { ttlSeconds: 60 }, cfg.keys), { ok: false, kind: "refused", reason: "keys" });
+    assert.deepEqual(await sendPush(target("/ok"), msg, { ttlSeconds: 60, topic: "has space" }, cfg.keys), { ok: false, kind: "config", reason: "topic" });
+    assert.deepEqual(await sendPush({ ...target("/ok"), p256dh: "AAAA" }, msg, { ttlSeconds: 60 }, cfg.keys), { ok: false, kind: "failed", reason: "keys" });
     // Production: the fake host is refused BEFORE any request is made.
     const n = svc.hits.length;
     process.env.NODE_ENV = "production";
-    assert.deepEqual(await sendPush(target("/ok"), msg, { ttlSeconds: 60 }, cfg.keys), { ok: false, kind: "refused", reason: "endpoint" });
+    assert.deepEqual(await sendPush(target("/ok"), msg, { ttlSeconds: 60 }, cfg.keys), { ok: false, kind: "config", reason: "endpoint" });
     assert.equal(svc.hits.length, n);
   } finally {
     if (saved.origin === undefined) delete process.env.SOS_FAKE_PUSH_ORIGIN;

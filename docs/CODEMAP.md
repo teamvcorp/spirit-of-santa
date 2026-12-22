@@ -2171,6 +2171,29 @@ approves every one before a child sees it; the place (`where`) and a requester's
   SOS_FAKE_VISION=1; frozen for real in December, closed/open/Jan clocks simulated in *_dev and restored). Re-run:
   browser-snap-favorites 81/81, browser-snap-admin 86/86, store-catalog 12/12.
 - **Owner steps:** none (no index, no env). The first copy runs with the money cron on Jan 1.
+- **Review fixes (2026-12-22, fix commit on top of 28ae71f):**
+  - **M1 honest about WHEN families see an item.** Copies keep their old price check, so after Jan 1 they are out of
+    sight until the daily re-check (cap and budget UNCHANGED: paid fetches) or an admin re-price. `ShopRow.priceCheckDue`
+    (adminShopItems: shared + `isListingStale`, the same rule as kidsFavorites/favoriteGate); /shop shows
+    "Waiting for a price check: N" (`Shop.dueCount` + `dueNote`, testid `shop-due-count` data-count), a per-row marker
+    (`Shop.dueRow`, testid `shop-due`, `data-due`, re-price form opened) and sorts flagged → due → shared → unshared.
+    `addAnyTime` ({days} = PHOTO_GIFT_LISTING_DAYS) and `staysNote` reworded: no "as soon as the season opens".
+  - **L1 never "done" with an item missing:** bulkWrite `throwOnValidationError: true` AND a read-back after every batch
+    (each item meant to be copied must have its copy or its product listed) → throws before the marker.
+  - **L2** cron "partly failed" log carries `elfShop`.
+  - **L3** audit `shop.carry_over` details: `{ year, copiesInSeason (counted in the DB = whole year), lastRunCopied,
+    lastRunSkipped, manual }`.
+  - **L4** `itemIds` = LIMITED run: ignores and never sets the marker, no audit row; result has `marked`.
+  - **L6 missed Q1:** `copyElfShopCatalog(now, { manual: { adminId } })` skips the Q1 gate (audit actor = the admin);
+    `elfShopCarryPending(now)` → `{ year, pending }` (0 once marked). /shop `CarryOverPanel` (always mounted so "Done"
+    survives the refresh; renders only while items wait or to report) + `carryOverAction` (requireRole admin, no input).
+    Copy `Shop.carry*` EN + ES.
+  - **L7** `upsertsDespiteDuplicates` moved to the pure file + 2 unit tests; `batchSize` option (tests); E2E covers the
+    time-budget exit, paging (batch 2), a bad item → throws + not marked, limited runs, manual July copy, two full runs
+    at once. Unit 17 (stores 28 total), E2E 77/77; favorites 81/81, snap-admin 86/86, page audit 300/300 (incl. /shop).
+    The E2E's FULL runs copy the whole dev shop into next year; its `finally` deletes every copy made since it started.
+  - Left as is (owner/reviewer): re-sharing a product from a child's photo next year is an explicit tick; no scheduled
+    recall re-check (owner deciding).
 
 ## Open items / TODO
 

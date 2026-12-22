@@ -16,17 +16,19 @@ import { connection } from "next/server";
 import { getFormatter, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { requireRole } from "@repo/auth";
+import { PHOTO_GIFT_LISTING_DAYS } from "@repo/lib/limits";
 import { calendarDateIn, isoDay } from "@repo/lib/season";
 import { formatCents } from "@repo/lib/format";
 import { retailerName } from "@repo/lib/photo-gifts";
 import { photoGiftsSwitchOn } from "@repo/payments/settings";
+import { elfShopCarryPending } from "@repo/stores/catalog-rollover";
 import { shopAddSeason } from "@repo/stores/elf-shop-carry";
 import { getSeasonState } from "@repo/stores/season";
 import { Alert } from "@repo/ui/alert";
 import { Card } from "@repo/ui/card";
 import { adminShopItems, type ShopRow } from "@repo/wishlists/favorites";
 import { authOptions } from "@/auth";
-import { AddToShopTools, RepriceForm, ShareButton } from "./forms";
+import { AddToShopTools, CarryOverPanel, RepriceForm, ShareButton } from "./forms";
 import { ShopNav } from "./shop-nav";
 
 /** "Find it" can take a few minutes (web search, resumed up to 3 times): the Server Actions on this page need it. */
@@ -42,7 +44,10 @@ const STATUS: Record<ShopRow["share"], "active" | "hidden" | "archived"> = { sha
 async function Content() {
   await connection();
   await requireRole(authOptions, "admin");
-  const [rows, switchOn, season, t, format] = await Promise.all([adminShopItems(), photoGiftsSwitchOn(), getSeasonState(), getTranslations("Shop"), getFormatter()]);
+  const [rows, switchOn, season, carry, t, format] = await Promise.all([adminShopItems(), photoGiftsSwitchOn(), getSeasonState(), elfShopCarryPending(), getTranslations("Shop"), getFormatter()]);
+  // Shared items families can't see yet: the price check is older than the listing window (after the Jan 1 copy that
+  // is most of the shop, until the daily check has worked through it or the admin re-prices).
+  const due = rows.filter((r) => r.priceCheckDue).length;
   const today = isoDay(calendarDateIn(new Date()));
   return (
     <div className="flex flex-col gap-6">
@@ -51,7 +56,7 @@ async function Content() {
           is saved now and children can add it once the season opens (the wish-list engine enforces that, not this page). */}
       {!shopAddSeason(season).kidsCanAddNow && (
         <Alert>
-          <span data-testid="shop-season-note">{t("addAnyTime")}</span>
+          <span data-testid="shop-season-note">{t("addAnyTime", { days: PHOTO_GIFT_LISTING_DAYS })}</span>
         </Alert>
       )}
 
@@ -61,15 +66,26 @@ async function Content() {
         <AddToShopTools today={today} />
       </Card>
 
+      {/* Review 2026-12-22: the automatic copy runs Jan 1 – Mar 31 only; a person can always do it (same function).
+          Shows itself only while last season's items are waiting (or to report what a press just did). */}
+      <CarryOverPanel waiting={carry.pending} />
+
       <Card data-testid="shop-items">
         <h2 className="mb-1 text-lg font-semibold">{t("itemsTitle")}</h2>
         <p className="mb-3 text-sm text-muted" data-testid="shop-stays-note">{t("staysNote")}</p>
+        {due > 0 && (
+          <div className="mb-4">
+            <Alert>
+              <strong data-testid="shop-due-count" data-count={due}>{t("dueCount", { count: due })}</strong> {t("dueNote")}
+            </Alert>
+          </div>
+        )}
         {rows.length === 0 ? (
           <p className="text-muted">{t("none")}</p>
         ) : (
           <ul className="flex flex-col gap-6">
             {rows.map((r) => (
-              <li key={r.id} className="flex flex-col gap-2 border-t border-current/20 pt-4 first:border-0 first:pt-0" data-testid="shop-row" data-id={r.id} data-share={r.share}>
+              <li key={r.id} className="flex flex-col gap-2 border-t border-current/20 pt-4 first:border-0 first:pt-0" data-testid="shop-row" data-id={r.id} data-share={r.share} data-due={r.priceCheckDue ? "yes" : "no"}>
                 <p className="font-semibold">
                   {r.name}
                   {r.nameEs && <span className="font-normal text-muted"> · {r.nameEs}</span>}
@@ -82,6 +98,11 @@ async function Content() {
                   {t("kids", { count: r.kids })} · {r.ageGrade ? t(`ages.${r.ageGrade}` as "ages.unknown") : t("ages.unknown")} ·{" "}
                   {r.checkedAt ? t("checked", { date: format.dateTime(r.checkedAt, { dateStyle: "medium" }) }) : t("neverChecked")}
                 </p>
+                {r.priceCheckDue && (
+                  <p className="text-sm font-semibold" data-testid="shop-due">
+                    {t("dueRow")}
+                  </p>
+                )}
                 {r.flagReason && (
                   <Alert tone="error">
                     <span data-testid="shop-flag">{t(`flags.${r.flagReason}`, { seen: r.lastSeenCents ? formatCents(r.lastSeenCents) : "?" })}</span>
@@ -95,7 +116,7 @@ async function Content() {
                 )}
                 <div className="flex flex-wrap items-start gap-6">
                   <ShareButton id={r.id} status={STATUS[r.share]} />
-                  <details className="text-sm" open={r.share === "flagged"}>
+                  <details className="text-sm" open={r.share === "flagged" || r.priceCheckDue}>
                     <summary className="cursor-pointer font-semibold">{t("repriceTitle")}</summary>
                     <div className="mt-2">
                       <RepriceForm id={r.id} seenPriceCents={r.priceCents} today={today} />

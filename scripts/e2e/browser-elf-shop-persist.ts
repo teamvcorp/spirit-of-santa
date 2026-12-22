@@ -11,11 +11,14 @@
  *  3. The Jan 1 copy (copyElfShopCatalog with a Jan 2 clock of NEXT year): shared items arrive with price, names,
  *     age, picture (the same Blob file) and their price-check date; a hidden (flagged) one stays hidden; un-shared and
  *     PRIVATE one-child items are never copied; a product already added by hand on Jan 1 is not listed twice; running it
- *     again (with and without the "done" marker) makes no duplicates; an item un-shared in the new season does not
- *     come back (next run, or the year after); an old price check keeps a copy out of sight until the daily re-check
- *     confirms it (the freshness rule is NOT weakened); the year after, the items are carried on again.
- *  4. In the real family gift browser, season OPEN (dev DB): a carried-over item shows with its picture and a child can
- *     add it.
+ *     again makes no duplicates; an item un-shared in the new season does not come back (next run, or the year after);
+ *     an old price check keeps a copy out of sight until the daily re-check confirms it (the freshness rule is NOT
+ *     weakened); the year after, the items are carried on again. Review 2026-12-22: the time-budget exit, paging, a
+ *     LIMITED run (itemIds) never marks/audits, an item that can't be written makes the run THROW (year not marked),
+ *     the admin's manual copy outside Jan – Mar (marker + audit with the whole season's total), two runs at once.
+ *  4. /shop: the "Copy last season's Elf Shop items now" button; "Waiting for a price check: N" + the per-item marker.
+ *     In the real family gift browser, season OPEN (dev DB): a carried-over item shows with its picture and a child can
+ *     add it; an item whose price check is due is not shown.
  *
  *   family dev server on :3010 + admin on :3002, BOTH started with SOS_FAKE_VISION=1:
  *   node --conditions=react-server --env-file=apps/family/.env.local --env-file=apps/admin/.env.local \
@@ -38,7 +41,7 @@ import { calendarDateIn, getSeasonPhase, getSeasonYear, isoDay } from "@repo/lib
 import { DAY_MS } from "@repo/lib/time";
 import { blobStoreIds } from "@repo/storage/blob-env";
 import { blobPublicHost } from "@repo/storage/image-rules";
-import { copyElfShopCatalog } from "@repo/stores/catalog-rollover";
+import { copyElfShopCatalog, elfShopCarryPending } from "@repo/stores/catalog-rollover";
 import { ensureHouseStore, getHouseStoreId } from "@repo/stores/house-store";
 import { getSeasonState } from "@repo/stores/season";
 import { fakeVisionClient } from "@repo/vision";
@@ -188,6 +191,7 @@ try {
   await hydrated(adm);
   const note = adm.locator('main:visible [data-testid="shop-season-note"]');
   check("/shop frozen: says you can still add, and that it is ready when the season opens", (await note.count()) === 1 && (await note.innerText()).includes("You can still add to the shop"));
+  check("/shop frozen: no promise that an item shows 'as soon as the season opens'; it says families see it after a price check or a re-price", !(await note.innerText()).includes("as soon as the season opens") && (await note.innerText()).includes("after the automatic daily price check") && (await note.innerText()).includes("at once when you re-price it"));
   check("/shop frozen: the note is information (role=status), not an error", (await adm.locator('main:visible [role="status"]:has([data-testid="shop-season-note"])').count()) === 1);
   check("/shop says items stay year after year until you stop sharing", (await adm.locator('main:visible [data-testid="shop-stays-note"]').innerText()).includes("year after year"));
   check("/shop no longer shows the old 'nothing can be added to the shop' message", !(await adm.locator("main:visible").innerText()).includes("nothing can be added to the shop"));
@@ -269,9 +273,16 @@ try {
 
   // (Skipped when this script itself runs in January – March: then today IS inside the window.)
   if (calendarDateIn(started).month > 3) check("outside January – March (today's clock): the copy does nothing", (await copyElfShopCatalog(started, { itemIds: sources })).status === "notQ1");
+  // LIMITED runs (`itemIds`: only this run's items, on the shared dev DB): they never touch the whole-store marker and
+  // write no audit row. The marker and the audit row are proven further down with full runs.
   await setMarker(undefined);
-  const run1 = await copyElfShopCatalog(jan2, { itemIds: sources });
-  check("Jan 2: the copy ran: 6 copied (shared ×5 + hidden ×1), 1 skipped (already listed by hand)", run1.status === "done" && run1.year === next && run1.copied === 6 && run1.skipped === 1 && run1.finished, JSON.stringify(run1));
+  const markerNow = async () => (await Store.findById(houseId).lean<{ catalogCopiedYear?: number }>())?.catalogCopiedYear;
+  const carryAudits = (filter: Record<string, unknown> = {}) => AuditLog.find({ action: "shop.carry_over", targetId: houseId, createdAt: trusted({ $gte: started }), ...filter }).sort({ createdAt: -1 }).lean<{ actorUserId?: unknown; details: { year: number; copiesInSeason: number; lastRunCopied: number; lastRunSkipped: number; manual: boolean } }[]>();
+  const run0 = await copyElfShopCatalog(jan2, { itemIds: sources, timeBudgetMs: -1 });
+  check("time budget used up: the run stops unfinished, copies nothing, marks nothing", run0.status === "done" && !run0.finished && !run0.marked && run0.copied === 0 && (await copiesOf(S1)) === 0 && (await markerNow()) === undefined, JSON.stringify(run0));
+  const run1 = await copyElfShopCatalog(jan2, { itemIds: sources, batchSize: 2 }); // 7 sources in pages of 2
+  check("Jan 2: the copy ran (in pages of 2): 6 copied (shared ×5 + hidden ×1), 1 skipped (already listed by hand)", run1.status === "done" && run1.year === next && run1.copied === 6 && run1.skipped === 1 && run1.finished, JSON.stringify(run1));
+  check("a limited run does NOT mark the house store done and writes no audit row", run1.status === "done" && !run1.marked && (await markerNow()) === undefined && (await carryAudits()).length === 0);
   const c1copy = await copyOf(S1);
   const src1 = await itemOf(S1);
   check("a shared item is in the NEW season: name, Spanish name, price, age, retailer, link, key, Elf pick, shared",
@@ -290,8 +301,6 @@ try {
   check("a product already added by hand on Jan 1 is NOT listed twice (the hand-added one stays)", trains.length === 1 && String(trains[0]!._id) === R1 && trains[0]!.priceCents === 1650 && (await copiesOf(S5)) === 0, JSON.stringify(trains.map((t) => t._id)));
   check("items added while FROZEN (browser) and while CLOSED are in the new season", (await copyOf(A2))?.seasonYear === next && (await copyOf(C1))?.seasonYear === next);
   check("last season's items are untouched (still there, still this year)", (await itemOf(S1))?.seasonYear === year && (await itemOf(S1))?.status === "active" && (await itemOf(S2))?.status === "hidden");
-  const house = await Store.findById(houseId).lean<{ catalogCopiedYear?: number }>();
-  check("the house store is marked done for the new year, and the run is audited (counts only, no actor)", house?.catalogCopiedYear === next && !!(await AuditLog.findOne({ action: "shop.carry_over", targetId: houseId, actorUserId: null, "details.year": next, "details.copied": 6, createdAt: trusted({ $gte: started }) }).lean()));
 
   // Shown to families? (the gift browser's own query, with a Jan 2 clock)
   const shownAt = async (now: Date) => (await kidsFavorites(parseGiftQuery({ q: tag }), now)).map((f) => f.id);
@@ -310,27 +319,47 @@ try {
   } else check("Jan 2 could be opened in the dev DB for the re-check part", false, openJan2.phase);
 
   // Twice = no duplicates.
-  const run2 = await copyElfShopCatalog(jan2, { itemIds: sources });
-  check("the copy again the same day: already done (one small read)", run2.status === "alreadyDone");
-  await setMarker(undefined);
-  const run3 = await copyElfShopCatalog(jan2, { itemIds: sources });
   const oneEach = async () => (await Promise.all([S1, S2, S6, S7, C1, A2].map(copiesOf))).every((n) => n === 1);
-  check("the copy again WITHOUT the marker: nothing new, exactly one copy of each, still one Train", run3.status === "done" && run3.copied === 0 && run3.skipped === 7 && (await oneEach()) && (await publicIn(next, lego("train"))).length === 1, JSON.stringify(run3));
-  const both = await Promise.all([setMarker(undefined).then(() => copyElfShopCatalog(jan2, { itemIds: sources })), copyElfShopCatalog(jan2, { itemIds: sources })]);
-  check("two runs at the same moment: no duplicates, no crash", both.every((r) => r.status === "done" || r.status === "alreadyDone") && (await oneEach()), JSON.stringify(both));
+  const run3 = await copyElfShopCatalog(jan2, { itemIds: sources });
+  check("the copy again: nothing new, exactly one copy of each, still one Train", run3.status === "done" && run3.copied === 0 && run3.skipped === 7 && (await oneEach()) && (await publicIn(next, lego("train"))).length === 1, JSON.stringify(run3));
 
   // "Unless I delete": un-share the Kite's copy in the NEW season → it must not come back.
   const c6copy = await copyOf(S6);
   check("setup: un-share a carried-over item in the new season", (await setFavoriteShared(admin.id, String(c6copy?._id), false, "active", jan2)).ok);
-  await setMarker(undefined);
   const run4 = await copyElfShopCatalog(jan2, { itemIds: sources });
   const kites = await publicIn(next, lego("kite"));
   check("the copy runs again: the un-shared item does NOT come back (one row, still un-shared)", run4.status === "done" && run4.copied === 0 && kites.length === 1 && kites[0]!.status === "archived" && (await copiesOf(S6)) === 1, JSON.stringify(run4));
   check("…and families don't see it", !(await shownAt(jan2)).includes(String(c6copy?._id)));
+
+  // FULL runs (the whole dev shop; every copy made since this script started is removed in `finally`).
+  // (a) Bad hand-made data: a value that can't be stored. The run must FAIL loudly and must NOT mark the year done.
+  const B1 = oid();
+  await Item.collection.insertOne({ _id: B1, storeId: oid(houseId), seasonYear: year, name: `Broken ${tag}`, priceCents: 500, inventory: 1, status: "active", retailer: "lego", productUrl: lego("broken"), productKey: productKey(lego("broken")), favorite: { source: "shop", checkedAt: "not a date", failCount: 0 }, createdAt: new Date(), updatedAt: new Date() });
+  const thrown = await copyElfShopCatalog(jan2).then(() => null, (e: unknown) => (e instanceof Error ? e.name : "error"));
+  check("an item that can't be written: the run THROWS (not silently skipped) and the year is NOT marked done", thrown !== null && (await markerNow()) === undefined && (await copiesOf(String(B1))) === 0 && (await carryAudits()).length === 0, String(thrown));
+  await Item.collection.deleteOne({ _id: B1 });
+  // (b) A missed January – March: the automatic run does nothing in July, the admin's button does it.
+  const july = at(`${next}-07-01`);
+  check("July: the automatic run does nothing (outside Jan 1 – Mar 31)", (await copyElfShopCatalog(july)).status === "notQ1" && (await markerNow()) === undefined);
+  check("July: /shop would offer the copy (last season's items are waiting)", (await elfShopCarryPending(july)).pending >= 7);
+  const manual = await copyElfShopCatalog(july, { manual: { adminId: admin.id } });
+  const inNext = await Item.countDocuments({ storeId: houseId, seasonYear: next, copiedFromItemId: trusted({ $exists: true }) });
+  const [manAudit] = await carryAudits();
+  check("July: the admin's 'copy now' finishes the year and marks it done; our items are not copied twice", manual.status === "done" && manual.finished && manual.marked && (await markerNow()) === next && (await oneEach()), JSON.stringify(manual));
+  check("…audited with the admin as actor and the WHOLE season's total (counted in the database), this run's counters named as such",
+    !!manAudit && String(manAudit.actorUserId) === admin.id && manAudit.details.manual === true && manAudit.details.year === next && manAudit.details.copiesInSeason === inNext && inNext >= 6 &&
+      manual.status === "done" && manAudit.details.lastRunCopied === manual.copied && manAudit.details.lastRunSkipped === manual.skipped, JSON.stringify(manAudit?.details));
+  check("…then nothing is waiting, and pressing again does nothing", (await elfShopCarryPending(july)).pending === 0 && (await copyElfShopCatalog(july, { manual: { adminId: admin.id } })).status === "alreadyDone" && (await carryAudits()).length === 1);
+  check("the daily run after that: already done (one small read)", (await copyElfShopCatalog(jan2)).status === "alreadyDone");
   // A copy removed from the database by hand: the marker keeps the daily run from re-making it.
-  const c1cId = String((await copyOf(C1))?._id);
-  await Item.collection.deleteOne({ _id: oid(c1cId) });
-  check("a copy deleted by hand is not re-made by the next daily run (marker)", (await copyElfShopCatalog(jan2, { itemIds: sources })).status === "alreadyDone" && (await copiesOf(C1)) === 0);
+  await Item.collection.deleteOne({ _id: (await copyOf(C1))?._id as mongooseLib.Types.ObjectId });
+  check("a copy deleted by hand is not re-made by the next daily run (marker)", (await copyElfShopCatalog(jan2)).status === "alreadyDone" && (await copiesOf(C1)) === 0);
+  // (c) The automatic run in January (marker cleared): marks + audits with no actor; two at once are safe.
+  await setMarker(undefined);
+  const both = await Promise.all([copyElfShopCatalog(jan2), copyElfShopCatalog(jan2)]);
+  const autoAudits = await carryAudits({ actorUserId: null });
+  check("two automatic runs at the same moment: no duplicates, no crash, ONE of them marks the year and writes ONE audit row (no actor)",
+    both.every((r) => r.status === "done" || r.status === "alreadyDone") && both.filter((r) => r.status === "done" && r.marked).length === 1 && (await oneEach()) && (await markerNow()) === next && autoAudits.length === 1 && autoAudits[0]!.details.manual === false, JSON.stringify(both));
 
   // The year after: carried on again; the un-shared one is gone for good.
   const nextIds = (await Item.find({ seasonYear: next, productKey: trusted({ $regex: tag }) }).select("_id").lean()).map((r) => String(r._id));
@@ -338,20 +367,38 @@ try {
   const after1 = await publicIn(next + 1, lego("rocket"));
   const after2 = await publicIn(next + 1, lego("castle"));
   check("the year after: items are carried on again (Rocket with its picture, Castle still hidden, hand-added Train too)",
-    run5.status === "done" && run5.year === next + 1 && run5.copied === 5 && after1.length === 1 && after1[0]!.photo?.pathname === pic1.pathname && after1[0]!.status === "active" &&
+    run5.status === "done" && run5.year === next + 1 && run5.copied === 7 && after1.length === 1 && after1[0]!.photo?.pathname === pic1.pathname && after1[0]!.status === "active" &&
       after2.length === 1 && after2[0]!.status === "hidden" && after2[0]!.favorite?.flagReason === "over_price" && (await publicIn(next + 1, lego("train"))).length === 1, JSON.stringify(run5));
   check("the year after: the un-shared Kite and the un-shared Boat are NOT there", (await publicIn(next + 1, lego("kite"))).length === 0 && (await publicIn(next + 1, lego("boat"))).length === 0);
   check("no private item in any later season", (await Item.countDocuments({ seasonYear: trusted({ $gt: year }), privateForKidId: kidDoc._id })) === 0);
 
-  // ── 4. The family gift browser, season OPEN: a carried-over item with its picture; the child adds it ──────────
+  // ── 4. /shop "copy now" button + the family gift browser, season OPEN: a carried-over item with its picture ────
   const picL = picture("sleigh");
   const L1 = oid();
   await Item.collection.insertOne({ _id: L1, storeId: oid(houseId), seasonYear: year - 1, name: `Sleigh ${tag}`, nameEs: `Trineo ${tag}`, priceCents: 1100, inventory: 4, status: "active", retailer: "lego", productUrl: lego("sleigh"), productKey: productKey(lego("sleigh")), ageGrade: "6_8", photo: picL, favorite: { source: "shop", checkedAt: new Date(), listPriceCents: 1000, taxShipCents: 0, bufferBps: 1000, failCount: 0 }, stats: { views: 0 }, createdAt: new Date(Date.now() - 300 * DAY_MS), updatedAt: new Date() });
-  await setMarker(undefined);
-  const run6 = await copyElfShopCatalog(jan2This, { itemIds: [String(L1)] });
+  // The Drum (added with the Dec 28 clock) gets an OLD price check: shared, but families must not see it.
+  const DRUM = idOf(c2);
+  await Item.collection.updateOne({ _id: oid(DRUM) }, { $set: { "favorite.checkedAt": new Date(Date.now() - 20 * DAY_MS) } });
+  await setMarker(undefined); // "the January copy was missed": last season's Sleigh is waiting
+  await adm.goto(`${adminBase}/shop`);
+  await adm.locator('main:visible [data-testid="shop-carry"]').waitFor({ timeout: 60_000 });
+  await hydrated(adm);
+  check("/shop offers 'Copy last season's Elf Shop items now' while last season's items are waiting", (await adm.locator('main:visible [data-testid="shop-carry"]').innerText()).includes("not been copied into this season yet"));
+  const dueCount = adm.locator('main:visible [data-testid="shop-due-count"]');
+  check("/shop counts the shared items waiting for a price check and explains when families see them",
+    Number(await dueCount.getAttribute("data-count")) >= 1 && (await dueCount.innerText()).includes("Waiting for a price check:") && (await adm.locator('main:visible [data-testid="shop-items"]').innerText()).includes("after the automatic daily price check (a few each day) or at once when you re-price it"));
+  check("…and marks WHICH item is due (its re-price form is open); a freshly checked one is not marked",
+    (await shopRow(DRUM).getAttribute("data-due")) === "yes" && (await shopRow(DRUM).locator('[data-testid="shop-due"]').innerText()).includes("Price check due") && (await shopRow(DRUM).locator("details").getAttribute("open")) !== null &&
+      (await shopRow(C1).getAttribute("data-due")) === "no" && (await shopRow(C1).locator('[data-testid="shop-due"]').count()) === 0);
+  await adm.locator('main:visible [data-testid="carry-form"]').getByRole("button", { name: "Copy last season's Elf Shop items now" }).click();
+  await adm.locator("main:visible").getByText(/Done: \d+ copied/).waitFor({ timeout: 60_000 });
   const lCopy = await copyOf(String(L1));
   const LC = String(lCopy?._id ?? "");
-  check("a LAST-season item copied into the season the site is in now", run6.status === "done" && run6.copied === 1 && lCopy?.seasonYear === year && lCopy.photo?.url === picL.url, JSON.stringify(run6));
+  const pressAudit = await AuditLog.findOne({ action: "shop.carry_over", targetId: houseId, actorUserId: oid(admin.id), "details.year": year, "details.manual": true }).lean();
+  check("the button copied last season's item into THIS season, marked the year and is audited with the admin", lCopy?.seasonYear === year && lCopy.photo?.url === picL.url && (await markerNow()) === year && !!pressAudit);
+  await adm.goto(`${adminBase}/shop`);
+  await shopRow(LC).waitFor({ timeout: 60_000 });
+  check("…and the button is gone once the year is done", (await adm.locator('main:visible [data-testid="shop-carry"]').count()) === 0 && (await adm.getByRole("button", { name: "Copy last season's Elf Shop items now" }).count()) === 0);
   await seasonDoc({ freezeDate: inDays(20), forceFrozen: false }); // OPEN in the dev DB (like browser-snap-favorites)
   const sOpen = await getSeasonState();
   check("the season is open in the dev DB now", sOpen.phase === "open", sOpen.phase);
@@ -359,6 +406,7 @@ try {
   const ids = await favIds();
   check("gift browser (open season): the carried-over item is in Kids' favorites", ids.includes(LC), JSON.stringify(ids));
   check("…and so are the items the admin added during the freeze", ids.includes(S1) && ids.includes(A2));
+  check("…but NOT the shared item whose price check is due (the one /shop marked)", !ids.includes(DRUM));
   const card = famPage.locator(`main:visible [data-testid="favorites-grid"] li[data-gift-id="${LC}"]`);
   const imgSrc = (await card.locator("img").count()) > 0 ? `${await card.locator("img").first().getAttribute("src")} ${await card.locator("img").first().getAttribute("srcset")}` : "";
   check("…with its picture (the same file as last season's item)", decodeURIComponent(imgSrc).includes(picL.url));
@@ -377,7 +425,8 @@ try {
   await adm.goto(`${adminBase}/es/shop`);
   await adm.locator('main:visible [data-testid="shop-items"]').waitFor({ timeout: 60_000 });
   const es = await adm.locator("main:visible").innerText();
-  check("Spanish /shop: the add-any-time note and the year-to-year note", es.includes("Aun así puedes agregar a la Tienda de los duendes") && es.includes("año tras año") && es.includes("dejas de compartir"));
+  check("Spanish /shop: the add-any-time note and the year-to-year note", es.includes("Aun así puedes agregar a la Tienda de los duendes") && es.includes("año tras año") && es.includes("dejas de compartir") && !es.includes("en cuanto abra la temporada"));
+  check("Spanish /shop: the price-check count and the per-item marker", es.includes("Esperando una revisión de precio:") && es.includes("Revisión de precio pendiente"));
   check("no page errors in the browser", errors.length === 0, errors.join(" | "));
 } catch (e) {
   check("ran to the end", false, e instanceof Error ? e.message.split("\n")[0] : String(e));
@@ -389,6 +438,8 @@ try {
   await Transaction.collection.deleteMany({ kidId: kidDoc._id });
   await Payment.collection.deleteMany({ stripePaymentIntentId: pi });
   await Item.collection.deleteMany({ _id: { $in: itemIds } });
+  // The FULL runs copied the whole dev shop: remove every copy made since this script started (ours are gone already).
+  await Item.collection.deleteMany({ seasonYear: { $in: [year, next, next + 1] }, copiedFromItemId: { $exists: true }, createdAt: { $gte: started } });
   const adminOid = oid(admin.id);
   await AuditLog.collection.deleteMany({
     $or: [

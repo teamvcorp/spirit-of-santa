@@ -165,3 +165,18 @@ export function carryOverFields(src: CarrySource, houseId: string, year: number)
     stats: { views: 0 },
   };
 }
+
+/**
+ * For the copy's UNORDERED bulk write: how many upserts it made although some ops lost on a unique index (error
+ * 11000 = "already there": a run at the same moment, or an admin adding the same product right now), or null when it
+ * failed for ANY other reason (the caller then re-throws: the year must not be marked done).
+ * The driver reports per-op failures in `writeErrors` (an array, or one object in older versions; the code sits on
+ * the entry or on its `err`); a single failure can also arrive as a plain error with `code`.
+ */
+export function upsertsDespiteDuplicates(e: unknown): number | null {
+  const err = e as { code?: number; writeErrors?: unknown; result?: { upsertedCount?: number } } | null | undefined;
+  if (!err || typeof err !== "object") return null;
+  const list = ([] as unknown[]).concat(err.writeErrors ?? []) as ({ code?: number; err?: { code?: number } } | null)[];
+  if (list.length === 0) return err.code === 11000 ? (err.result?.upsertedCount ?? 0) : null;
+  return list.every((w) => (w?.code ?? w?.err?.code) === 11000) ? (err.result?.upsertedCount ?? 0) : null;
+}

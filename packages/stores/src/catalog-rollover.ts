@@ -29,7 +29,7 @@ import { AuditLog, connectDb, Item, Store, trusted, withTransaction } from "@rep
 import { STORE_ITEM_LIMIT } from "@repo/lib/limits";
 import { getSeasonYear, isStoreItemWindowOpen } from "@repo/lib/season";
 import { PLATFORM_STORE_KIND } from "@repo/lib/store";
-import { carryOverFields, ELF_SHOP_CARRY_STATUSES, type CarrySource } from "./elf-shop-carry.ts";
+import { carryOverFields, ELF_SHOP_CARRY_STATUSES, upsertsDespiteDuplicates, type CarrySource } from "./elf-shop-carry.ts";
 import { getSeasonState } from "./season.ts";
 import { partnerStoreFilter } from "./house-store.ts";
 
@@ -133,15 +133,37 @@ const ELF_SHOP_BATCH = 200;
 
 export type ElfShopRolloverResult =
   | { status: "notQ1" | "noHouseStore" | "alreadyDone"; year: number }
-  /** copied = new items made by this run; skipped = already copied earlier, or the product is already listed this season. */
-  | { status: "done"; year: number; copied: number; skipped: number; finished: boolean };
+  /**
+   * copied / skipped = THIS run's counters (skipped = already copied earlier, or the product is already listed this
+   * season). finished = every source item was looked at (false: the time budget ran out; run again).
+   * marked = the house store now says "this year is done" (never for a limited `itemIds` run).
+   */
+  | { status: "done"; year: number; copied: number; skipped: number; finished: boolean; marked: boolean };
 
-/** How many upserts an UNORDERED bulkWrite made although some lost on a unique index; null = it failed for another reason. */
-function upsertsDespiteDuplicates(e: unknown): number | null {
-  const err = e as { code?: number; writeErrors?: unknown; result?: { upsertedCount?: number } };
-  const list = ([] as unknown[]).concat(err?.writeErrors ?? []) as { code?: number; err?: { code?: number } }[];
-  if (list.length === 0) return err?.code === 11000 ? (err.result?.upsertedCount ?? 0) : null;
-  return list.every((w) => (w.code ?? w.err?.code) === 11000) ? (err.result?.upsertedCount ?? 0) : null;
+/** Last season's PUBLIC Elf Shop items that carry over. `privateForKidId: null` = "missing or null": never a child's private gift. */
+const carrySourceFilter = (houseId: string, year: number) => ({
+  storeId: houseId,
+  seasonYear: year - 1,
+  status: trusted({ $in: [...ELF_SHOP_CARRY_STATUSES] }),
+  privateForKidId: null,
+  "favorite.source": trusted({ $exists: true }),
+  productKey: trusted({ $type: "string" as const }),
+  priceCents: trusted({ $gte: 1 }),
+});
+const houseStore = () => Store.findOne({ kind: PLATFORM_STORE_KIND }).select("_id catalogCopiedYear").lean<{ _id: unknown; catalogCopiedYear?: number }>();
+
+/**
+ * For the admin /shop page: how many of last season's Elf Shop items still wait to be copied into this season (0 once
+ * the house store is marked done for the year, or when there is nothing to copy). > 0 shows the admin's "Copy last
+ * season's Elf Shop items now" button (the automatic copy only runs Jan 1 – Mar 31: a missed window must not strand
+ * the shop).
+ */
+export async function elfShopCarryPending(now = new Date()): Promise<{ year: number; pending: number }> {
+  await connectDb();
+  const year = getSeasonYear(now);
+  const house = await houseStore();
+  if (!house || house.catalogCopiedYear === year) return { year, pending: 0 };
+  return { year, pending: await Item.countDocuments(carrySourceFilter(String(house._id), year)) };
 }
 
 /**
@@ -155,7 +177,10 @@ function upsertsDespiteDuplicates(e: unknown): number | null {
  *  - it ignores the admin's STORE window switch (that switch is about partner stores editing their lists);
  *  - no STORE_ITEM_LIMIT and no "store already entered its own items" skip: an admin may add to the shop on Jan 1
  *    before this runs, and the rest of last season must still arrive.
- * It keeps the calendar Q1 window: a season-start job (it also means deploying this mid-season copies nothing).
+ * The AUTOMATIC run (money cron) keeps the calendar Q1 window: a season-start job (it also means deploying this
+ * mid-season copies nothing by itself). `manual` = the admin pressed "Copy last season's Elf Shop items now" on /shop
+ * (the CALLER checked the admin role): same function, no window, the audit row names the admin. So a missed Q1 can
+ * always be repaired by a person.
  *
  * Idempotent three ways (safe to run every day, twice at once, or after a crash half-way):
  *  1. Store.catalogCopiedYear on the house store = "this year is done": later runs stop after one small read. It is
@@ -172,79 +197,99 @@ function upsertsDespiteDuplicates(e: unknown): number | null {
  * No transaction around the batches: a duplicate-key error inside a transaction aborts ALL of it, and here a duplicate
  * is an expected, harmless outcome. Every write is an insert-or-nothing, so a half-finished run is simply continued.
  *
- * `itemIds` (E2E on the shared dev database only): copy only these source items.
+ * NEVER "done" with an item missing (review 2026-12-22): Mongoose's unordered bulkWrite silently SKIPS an op whose
+ * values can't be cast (bad hand-made data) unless told to throw. So (a) throwOnValidationError, and (b) after each
+ * batch we READ BACK: every item we meant to copy must now have its copy, or its product must be listed. If not, the
+ * run throws BEFORE the marker is set: the cron reports it and tomorrow tries again.
+ *
+ * Options: `itemIds` (E2E on the shared dev database only) = a LIMITED run: copy only these source items, ignore and
+ * never set the whole-store marker, write no audit row (it says nothing about the rest of the shop). `batchSize`
+ * (tests) = a smaller page.
  */
-export async function copyElfShopCatalog(now = new Date(), opts: { timeBudgetMs?: number; itemIds?: string[] } = {}): Promise<ElfShopRolloverResult> {
+export async function copyElfShopCatalog(
+  now = new Date(),
+  opts: { timeBudgetMs?: number; itemIds?: string[]; batchSize?: number; manual?: { adminId: string } } = {},
+): Promise<ElfShopRolloverResult> {
   await connectDb();
   // Only the YEAR and the calendar window matter here (no phase): getSeasonYear is what getSeasonState().year is.
   const year = getSeasonYear(now);
-  if (!isStoreItemWindowOpen(now)) return { status: "notQ1", year };
-  const house = await Store.findOne({ kind: PLATFORM_STORE_KIND }).select("_id catalogCopiedYear").lean<{ _id: unknown; catalogCopiedYear?: number }>();
+  if (!opts.manual && !isStoreItemWindowOpen(now)) return { status: "notQ1", year };
+  const house = await houseStore();
   if (!house) return { status: "noHouseStore", year };
-  if (house.catalogCopiedYear === year) return { status: "alreadyDone", year };
+  const limited = !!opts.itemIds;
+  if (!limited && house.catalogCopiedYear === year) return { status: "alreadyDone", year };
   for (const name of [COPY_INDEX, FAVORITE_INDEX]) {
     if (!(await Item.collection.indexExists(name))) throw new Error(`Item index ${name} missing: run db:sync-indexes before the Jan 1 copy`);
   }
   const houseId = String(house._id);
-  const out = { status: "done" as const, year, copied: 0, skipped: 0, finished: false };
+  const batch = Math.max(1, Math.floor(opts.batchSize ?? ELF_SHOP_BATCH));
+  const out = { status: "done" as const, year, copied: 0, skipped: 0, finished: false, marked: false };
   const started = Date.now();
-  let after: string | null = null;
-  for (;;) {
-    if (Date.now() - started > (opts.timeBudgetMs ?? TIME_BUDGET_MS)) return out; // not finished: the next daily run continues
-    // Last season's PUBLIC shop items, oldest first, one page at a time (`after` = the last id of the page before).
-    // `privateForKidId: null` matches "missing or null": a child's private photo gift can never be read here.
-    const idRange: { $gt?: string; $in?: string[] } = { ...(after ? { $gt: after } : {}), ...(opts.itemIds ? { $in: opts.itemIds } : {}) };
-    const src: CarrySource[] = await Item.find({
-      storeId: houseId,
-      seasonYear: year - 1,
-      status: trusted({ $in: [...ELF_SHOP_CARRY_STATUSES] }),
-      privateForKidId: null,
-      "favorite.source": trusted({ $exists: true }),
-      productKey: trusted({ $type: "string" }),
-      priceCents: trusted({ $gte: 1 }),
-      ...(Object.keys(idRange).length ? { _id: trusted(idRange) } : {}),
-    })
-      .sort({ _id: 1 })
-      .limit(ELF_SHOP_BATCH)
-      .select("status name nameEs description category photo priceCents retailer productUrl productKey ageGrade privateForKidId favorite")
-      .lean<CarrySource[]>();
-    if (src.length === 0) break;
-    after = String(src[src.length - 1]!._id);
-    // Skip what is already there, so a re-run writes nothing at all (not even an "updated at" date on old copies).
+  /** Which of these source items have a copy / which product keys are listed in the new season, right now. */
+  const present = async (src: CarrySource[]) => {
     const copiedRows = await Item.find({ copiedFromItemId: trusted({ $in: src.map((s) => String(s._id)) }) }).select("copiedFromItemId").lean<{ copiedFromItemId: unknown }[]>();
     const listedRows = await Item.find({ storeId: houseId, seasonYear: year, productKey: trusted({ $in: src.flatMap((s) => (s.productKey ? [s.productKey] : [])) }), privateForKidId: null, "favorite.source": trusted({ $exists: true }) })
       .select("productKey")
       .lean<{ productKey: string }[]>();
     const copied = new Set(copiedRows.map((r) => String(r.copiedFromItemId)));
     const listed = new Set(listedRows.map((r) => r.productKey));
-    const ops = src.flatMap((it) => {
-      if (copied.has(String(it._id)) || listed.has(it.productKey ?? "")) return [];
+    return (it: CarrySource) => copied.has(String(it._id)) || listed.has(it.productKey ?? "");
+  };
+  let after: string | null = null;
+  for (;;) {
+    if (Date.now() - started > (opts.timeBudgetMs ?? TIME_BUDGET_MS)) return out; // not finished: the next run continues
+    // Last season's PUBLIC shop items, oldest first, one page at a time (`after` = the last id of the page before).
+    const idRange: { $gt?: string; $in?: string[] } = { ...(after ? { $gt: after } : {}), ...(opts.itemIds ? { $in: opts.itemIds } : {}) };
+    const src: CarrySource[] = await Item.find({ ...carrySourceFilter(houseId, year), ...(Object.keys(idRange).length ? { _id: trusted(idRange) } : {}) })
+      .sort({ _id: 1 })
+      .limit(batch)
+      .select("status name nameEs description category photo priceCents retailer productUrl productKey ageGrade privateForKidId favorite")
+      .lean<CarrySource[]>();
+    if (src.length === 0) break;
+    after = String(src[src.length - 1]!._id);
+    // Skip what is already there, so a re-run writes nothing at all (not even an "updated at" date on old copies).
+    const there = await present(src);
+    const todo = src.filter((it) => !there(it));
+    const ops = todo.flatMap((it) => {
       const fields = carryOverFields(it, houseId, year);
-      return fields ? [{ updateOne: { filter: { copiedFromItemId: it._id }, update: { $setOnInsert: fields }, upsert: true } }] : [];
+      return fields ? [{ it, op: { updateOne: { filter: { copiedFromItemId: it._id }, update: { $setOnInsert: fields }, upsert: true } } }] : [];
     });
     out.skipped += src.length - ops.length;
     if (ops.length > 0) {
       let made: number;
       try {
-        made = (await Item.bulkWrite(ops as Parameters<typeof Item.bulkWrite>[0], { ordered: false })).upsertedCount;
+        const res = await Item.bulkWrite(ops.map((o) => o.op) as Parameters<typeof Item.bulkWrite>[0], { ordered: false, throwOnValidationError: true });
+        made = res.upsertedCount;
       } catch (e) {
         // Unordered: every other op still ran. Lost only on a unique index (a run at the same moment, or an admin
-        // adding the same product right now) = fine. Anything else is a real failure: no marker, tomorrow retries.
+        // adding the same product right now) = fine. Anything else is a real failure: no marker, the next run retries.
         const n = upsertsDespiteDuplicates(e);
         if (n === null) throw e;
         made = n;
       }
+      // Read back (see the header): nothing we meant to copy may be missing when this batch counts as done.
+      const nowThere = await present(ops.map((o) => o.it));
+      const missing = ops.filter((o) => !nowThere(o.it)).length;
+      if (missing > 0) throw new Error(`Elf Shop copy: ${missing} item(s) of season ${year - 1} were not written (bad data?); the year is NOT marked done`);
       out.copied += made;
       out.skipped += ops.length - made;
     }
-    if (src.length < ELF_SHOP_BATCH) break;
+    if (src.length < batch) break;
   }
-  // Done marker + ONE audit row (system job: no actor; counts only), together.
-  await withTransaction(async (session) => {
-    const r = await Store.updateOne({ _id: houseId, kind: PLATFORM_STORE_KIND, catalogCopiedYear: trusted({ $ne: year }) }, { $set: { catalogCopiedYear: year } }, { session });
-    if (r.modifiedCount !== 1) return; // another run finished at the same moment: it wrote the audit row
-    await AuditLog.create([{ action: "shop.carry_over", targetType: "store", targetId: houseId, details: { year, copied: out.copied, skipped: out.skipped } }], { session });
-  });
   out.finished = true;
+  if (limited) return out; // a limited run says nothing about the whole shop: no marker, no audit row
+  // Done marker + ONE audit row, together. The audit row carries the WHOLE year's result (`copiesInSeason`: counted in
+  // the database, so it is right even when the work was spread over several runs) and, named as such, this last
+  // run's own counters. Actor = the admin who pressed the button, or nobody (the daily job).
+  const copiesInSeason = await Item.countDocuments({ storeId: houseId, seasonYear: year, copiedFromItemId: trusted({ $exists: true }) });
+  out.marked = await withTransaction(async (session) => {
+    const r = await Store.updateOne({ _id: houseId, kind: PLATFORM_STORE_KIND, catalogCopiedYear: trusted({ $ne: year }) }, { $set: { catalogCopiedYear: year } }, { session });
+    if (r.modifiedCount !== 1) return false; // another run finished at the same moment: it wrote the audit row
+    await AuditLog.create(
+      [{ ...(opts.manual ? { actorUserId: opts.manual.adminId } : {}), action: "shop.carry_over", targetType: "store", targetId: houseId, details: { year, copiesInSeason, lastRunCopied: out.copied, lastRunSkipped: out.skipped, manual: !!opts.manual } }],
+      { session },
+    );
+    return true;
+  });
   return out;
 }

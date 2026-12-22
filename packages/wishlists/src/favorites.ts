@@ -15,7 +15,7 @@
  */
 import "server-only";
 import { connectDb, Item, toObjectId, trusted } from "@repo/db";
-import { ageGradesFor, isRetailerId, isRetailerProductUrl, type FavoriteFlagReason, type FavoriteSource, type RetailerId } from "@repo/lib/photo-gifts";
+import { ageGradesFor, isListingStale, isRetailerId, isRetailerProductUrl, type FavoriteFlagReason, type FavoriteSource, type RetailerId } from "@repo/lib/photo-gifts";
 import { PHOTO_GIFT_LISTING_DAYS } from "@repo/lib/limits";
 import { DAY_MS } from "@repo/lib/time";
 import { getHouseStoreId } from "@repo/stores/house-store";
@@ -183,6 +183,12 @@ export type ShopRow = {
   share: ShareState;
   source: FavoriteSource;
   checkedAt: Date | null;
+  /**
+   * Shared, but families do NOT see it right now: its price check is older than PHOTO_GIFT_LISTING_DAYS
+   * (isListingStale, the same rule as kidsFavorites and the add gate). It shows again after the daily re-check reaches
+   * it or the admin re-prices it. Typical right after the Jan 1 copy (owner 2026-12-22: items stay year to year).
+   */
+  priceCheckDue: boolean;
   flagReason: FavoriteFlagReason | null;
   lastSeenCents: number | null;
   ageGrade: string | null;
@@ -190,7 +196,11 @@ export type ShopRow = {
   kids: number;
 };
 
-/** Admin /shop: every PUBLIC house item this season (flagged first, then shared, then unshared), with fresh totals. */
+/**
+ * Admin /shop: every PUBLIC house item this season, with fresh totals. Order = what needs the admin first: flagged
+ * (hidden by the re-check), then shared ones whose price check is due (families can't see them), then the other shared
+ * ones, then unshared.
+ */
 export async function adminShopItems(now = new Date()): Promise<ShopRow[]> {
   await connectDb();
   const [{ year }, houseId] = await Promise.all([getSeasonState(now), getHouseStoreId()]);
@@ -215,10 +225,12 @@ export async function adminShopItems(now = new Date()): Promise<ShopRow[]> {
       }[]
     >();
   const counts = await wishedByCounts(items.flatMap((i) => (i.productKey ? [i.productKey] : [])), year, { fresh: true });
-  const rank: Record<ShareState, number> = { flagged: 0, shared: 1, unshared: 2, none: 3 };
+  const rank: Record<ShareState, number> = { flagged: 0, shared: 2, unshared: 3, none: 4 };
+  const order = (r: ShopRow) => (r.priceCheckDue ? 1 : rank[r.share]);
   return items
     .map((i): ShopRow => {
       const retailer = isRetailerId(i.retailer) ? i.retailer : null;
+      const share = shareStateOf(i.status, true);
       return {
         id: String(i._id),
         name: i.name,
@@ -228,9 +240,10 @@ export async function adminShopItems(now = new Date()): Promise<ShopRow[]> {
         priceCents: i.priceCents ?? 0,
         listPriceCents: i.favorite.listPriceCents ?? 0,
         taxShipCents: i.favorite.taxShipCents ?? 0,
-        share: shareStateOf(i.status, true),
+        share,
         source: i.favorite.source,
         checkedAt: i.favorite.checkedAt ? new Date(i.favorite.checkedAt) : null,
+        priceCheckDue: share === "shared" && isListingStale(i.favorite.checkedAt, now),
         flagReason: i.favorite.flagReason ?? null,
         lastSeenCents: i.favorite.lastSeenCents ?? null,
         ageGrade: i.ageGrade ?? null,
@@ -238,5 +251,5 @@ export async function adminShopItems(now = new Date()): Promise<ShopRow[]> {
         kids: i.productKey ? (counts.get(i.productKey) ?? 0) : 0,
       };
     })
-    .sort((a, b) => rank[a.share] - rank[b.share]);
+    .sort((a, b) => order(a) - order(b));
 }

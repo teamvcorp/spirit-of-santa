@@ -13,6 +13,7 @@ import { z } from "zod";
 import { requireRole } from "@repo/auth";
 import { addToShop, findForShop, repriceFavorite, setFavoriteShared } from "@repo/families/elf-shop";
 import { parseDollarsToCents } from "@repo/lib/format";
+import { copyElfShopCatalog } from "@repo/stores/catalog-rollover";
 import { formString } from "@repo/lib/form";
 import { OBJECT_ID_RE } from "@repo/lib/ids";
 import type { FindCandidate } from "@repo/lib/photo-gifts";
@@ -90,6 +91,29 @@ export async function addToShopAction(_prev: AddShopState, fd: FormData): Promis
   if (!r.ok) return err(r.error, r.detail && IMAGE_DETAIL.test(r.detail) ? r.detail : undefined);
   refresh();
   return { status: "done", priceCents: r.priceCents, nonce: randomUUID() };
+}
+
+export type CarryOverState = { status: "idle" | "done" | "partly" | "error"; copied?: number; skipped?: number; nonce?: string };
+
+/**
+ * "Copy last season's Elf Shop items now" (review 2026-12-22): the automatic copy only runs Jan 1 – Mar 31, so a missed
+ * window would leave the shop empty for the year. Admin only. The form sends NO values (nothing to validate, so the
+ * usual (previous state, form data) arguments are not even declared): the
+ * service decides everything, is idempotent (same function as the daily job: pressing twice copies nothing twice) and
+ * writes the audit row with this admin as the actor. A thrown error (bad data) is shown as "error": nothing is marked
+ * done then, and what was copied stays copied.
+ */
+export async function carryOverAction(): Promise<CarryOverState> {
+  const admin = await requireRole(authOptions, "admin");
+  try {
+    const r = await copyElfShopCatalog(new Date(), { manual: { adminId: admin.id } });
+    refresh();
+    if (r.status !== "done") return { status: r.status === "alreadyDone" ? "done" : "error", copied: 0, skipped: 0, nonce: randomUUID() };
+    return { status: r.finished ? "done" : "partly", copied: r.copied, skipped: r.skipped, nonce: randomUUID() };
+  } catch (e) {
+    console.error("[shop] carry-over failed:", e instanceof Error ? e.name : "unknown");
+    return { status: "error", nonce: randomUUID() };
+  }
 }
 
 export type ShopRowState = { status: "idle" | "done" | "error"; error?: "notFound" | "changed" | "needsReprice" | "invalid" | "recallCheck"; nonce?: string };

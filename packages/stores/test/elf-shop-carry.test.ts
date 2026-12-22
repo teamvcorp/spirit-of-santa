@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { FAVORITE_STOCK } from "@repo/lib/limits";
 import { resolveSeason } from "@repo/lib/season";
-import { carryOverFields, ELF_SHOP_CARRY_STATUSES, shopAddSeason, type CarrySource } from "../src/elf-shop-carry.ts";
+import { carryOverFields, ELF_SHOP_CARRY_STATUSES, shopAddSeason, upsertsDespiteDuplicates, type CarrySource } from "../src/elf-shop-carry.ts";
 
 /** Noon in Chicago on a calendar day (18:00 UTC is 12:00 CST: safely inside the day in the season's time zone). */
 const day = (iso: string) => new Date(`${iso}T18:00:00Z`);
@@ -133,4 +133,24 @@ test("the copy never carries a child, request or source-copy id", () => {
   const c = carryOverFields({ ...shared(), ...({ photoRequestId: "64b0000000000000000000ee", copiedFromItemId: "64b0000000000000000000ef" } as object) }, HOUSE, 2027);
   assert.ok(c);
   for (const k of ["privateForKidId", "photoRequestId", "copiedFromItemId", "_id"]) assert.equal(k in c, false, k);
+});
+
+// ── The copy's bulk write: "lost only on a unique index" is fine, anything else is a failure ─────────────────────
+
+test("upsertsDespiteDuplicates: every write error is a duplicate key → the upserts that did happen", () => {
+  assert.equal(upsertsDespiteDuplicates({ writeErrors: [{ code: 11000 }, { code: 11000 }], result: { upsertedCount: 3 } }), 3);
+  // Older driver shapes: the code on `err`, or one object instead of a list.
+  assert.equal(upsertsDespiteDuplicates({ writeErrors: [{ err: { code: 11000 } }], result: { upsertedCount: 1 } }), 1);
+  assert.equal(upsertsDespiteDuplicates({ writeErrors: { code: 11000 }, result: { upsertedCount: 0 } }), 0);
+  // A single duplicate can arrive as a plain error; no result = nothing counted.
+  assert.equal(upsertsDespiteDuplicates({ code: 11000 }), 0);
+});
+
+test("upsertsDespiteDuplicates: ANY other failure → null (the caller re-throws: the year is not marked done)", () => {
+  assert.equal(upsertsDespiteDuplicates({ writeErrors: [{ code: 11000 }, { code: 121 }], result: { upsertedCount: 5 } }), null);
+  assert.equal(upsertsDespiteDuplicates({ writeErrors: [{}], result: { upsertedCount: 5 } }), null);
+  assert.equal(upsertsDespiteDuplicates({ code: 50 }), null); // e.g. a time-out
+  assert.equal(upsertsDespiteDuplicates(new Error("network")), null);
+  assert.equal(upsertsDespiteDuplicates(Object.assign(new Error("Validation failed"), { validationErrors: [new Error("cast")] })), null);
+  for (const v of [null, undefined, "boom", 11000]) assert.equal(upsertsDespiteDuplicates(v), null);
 });

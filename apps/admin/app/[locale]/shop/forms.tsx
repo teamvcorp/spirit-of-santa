@@ -14,11 +14,12 @@ import { formatCents } from "@repo/lib/format";
 import { PHOTO_AI_AGE_GRADES, PHOTO_GIFT_RETAILERS, type FindCandidate } from "@repo/lib/photo-gifts";
 import { Alert } from "@repo/ui/alert";
 import { Button } from "@repo/ui/button";
+import { Card } from "@repo/ui/card";
 import { SelectField } from "@repo/ui/select-field";
 import { TextField } from "@repo/ui/text-field";
 import { useHydrated } from "@repo/ui/use-hydrated";
 import { CandidateList } from "../photo-gifts/forms";
-import { addToShopAction, repriceAction, shareAction, shopFindAction, type AddShopState, type AddShopValues, type ShopFindState, type ShopRowState } from "./actions";
+import { addToShopAction, carryOverAction, repriceAction, shareAction, shopFindAction, type AddShopState, type AddShopValues, type CarryOverState, type ShopFindState, type ShopRowState } from "./actions";
 
 const FIND_IDLE: ShopFindState = { status: "idle" };
 const ADD_IDLE: AddShopState = { status: "idle" };
@@ -107,6 +108,39 @@ function AddForm({ prefill, prefillKey, today }: { prefill: Prefill; prefillKey:
         {t("add")}
       </Button>
     </form>
+  );
+}
+
+const CARRY_IDLE: CarryOverState = { status: "idle" };
+
+/**
+ * "Copy last season's Elf Shop items now". `waiting` = how many of last season's items are not copied yet (0 once the
+ * year is done). ALWAYS mounted by the page: after a successful copy the page refreshes with waiting = 0, and this
+ * component must still be there to say "Done" (a component the page stops rendering loses its action state). With
+ * nothing waiting and nothing to report it renders nothing.
+ */
+export function CarryOverPanel({ waiting }: { waiting: number }) {
+  const t = useTranslations("Shop");
+  const [state, action, pending] = useActionState(carryOverAction, CARRY_IDLE);
+  const hydrated = useHydrated();
+  if (waiting <= 0 && state.status === "idle") return null;
+  return (
+    <Card data-testid="shop-carry">
+      <h2 className="mb-1 text-lg font-semibold">{t("carryTitle")}</h2>
+      <form action={action} className="flex flex-col gap-2" data-testid="carry-form">
+        {state.status === "error" && <Alert tone="error">{t("carryError")}</Alert>}
+        {state.status === "done" && <Alert>{t("carryDone", { copied: state.copied ?? 0, skipped: state.skipped ?? 0 })}</Alert>}
+        {state.status === "partly" && <Alert>{t("carryPartly", { copied: state.copied ?? 0 })}</Alert>}
+        {waiting > 0 && (
+          <>
+            <p className="text-sm text-muted">{t("carryIntro", { count: waiting })}</p>
+            <Button type="submit" variant="secondary" pending={pending} disabled={!hydrated} className="self-start">
+              {t("carryButton")}
+            </Button>
+          </>
+        )}
+      </form>
+    </Card>
   );
 }
 

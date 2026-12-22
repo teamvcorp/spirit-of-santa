@@ -32,3 +32,11 @@
 - Price-check date is carried as it is: an item with an old check waits for the daily re-check (or a re-price) before families see it.
 - Open for the owner: nothing re-checks RECALLS on a schedule (only when adding / re-pricing). Carried-over items therefore keep their original recall check. Want a yearly "confirm recall check" step?
 - Tests: unit 15, E2E scripts/e2e/browser-elf-shop-persist.ts 63/63.
+
+## Review fixes (2026-12-22)
+- /shop is honest about timing: "Waiting for a price check: N", a per-item marker, and reworded notes (families see a carried-over item after the automatic daily price check, a few each day, or at once after a re-price). Re-check cap and the 14-day rule unchanged.
+- The copy can never mark a year done with an item missing (throws instead).
+- Missed January - March: admin button "Copy last season's Elf Shop items now" on /shop (audited with the admin).
+- Audit row carries the whole season's total; test-only limited runs never mark or audit.
+- Tests: unit 17, E2E 77/77, page audit 300/300.
+- Still open (owner): scheduled recall re-check.

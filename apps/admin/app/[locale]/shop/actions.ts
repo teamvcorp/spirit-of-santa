@@ -46,7 +46,7 @@ export type AddShopValues = {
 };
 export type AddShopState = {
   status: "idle" | "done" | "error";
-  error?: "invalid" | "recallCheck" | "seasonClosed" | "noHouseStore" | "image" | "exists";
+  error?: "invalid" | "recallCheck" | "noHouseStore" | "image" | "exists";
   detail?: string;
   values?: AddShopValues;
   priceCents?: number;

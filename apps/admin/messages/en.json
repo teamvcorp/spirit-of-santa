@@ -572,6 +572,7 @@
     "shop_share": "Elf Shop: gift shared or un-shared",
     "shop_reprice": "Elf Shop: gift re-priced",
     "shop_recheck": "Elf Shop: daily price/stock check",
+    "shop_carry_over": "Elf Shop: items copied into the new season (January 1)",
     "donation_review": "Community gift checked",
     "donation_receipts_retry": "Failed tax receipts retried"
   },
@@ -1009,7 +1010,8 @@
     "navShop": "In the shop",
     "navMostWished": "Most wished",
     "switchOff": "Snap a Gift is switched off (Settings): families don't see the Elf Shop and the daily price check is paused.",
-    "seasonShut": "The season isn't open: nothing can be added to the shop or to wish lists now.",
+    "addAnyTime": "The season isn't open, so children can't change their wish lists now. You can still add to the shop: a new item is ready for children to add as soon as the season opens. The daily price check starts again then too.",
+    "staysNote": "Items stay in the shop year after year. On January 1, the shared items and the hidden ones (still hidden) are copied into the new season. An item you stop sharing is not copied, so it is gone from the next year on.",
     "addHeading": "Add to shop",
     "addIntro": "Add a product no child asked for yet. Search our retailers, check the page yourself, then fill in the form.",
     "query": "Product words",
@@ -1057,7 +1059,6 @@
     "errors": {
       "invalid": "Check the fields: the link must belong to the retailer, amounts in dollars, an age, and both ticks.",
       "recallCheck": "The recall check is too old (or in the future). Check cpsc.gov/Recalls again and enter today's date.",
-      "seasonClosed": "The season isn't open.",
       "noHouseStore": "The Spirit of Santa store doesn't exist yet (run the seed script).",
       "image": "The picture couldn't be used ({detail}). Fix the link or leave it empty.",
       "exists": "This product is already in the shop this season.",

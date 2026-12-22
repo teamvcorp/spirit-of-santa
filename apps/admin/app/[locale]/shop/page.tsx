@@ -7,6 +7,9 @@
  *     retailer link (re-checked against the allowlist before it renders), how many children want it (exact, admin
  *     only, no names), share on/off and re-price.
  * Families see a shared item only while the Snap a Gift switch is on; the re-check runs only then too.
+ * Owner 2026-12-22 (docs/plans/elf-shop-persist.md): "Add to shop" works ALL YEAR (also frozen / closed), and the items
+ * stay year to year: the Jan 1 job copies shared + flagged ones into the new season (copyElfShopCatalog); "Stop sharing"
+ * is how an item is removed for good.
  */
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -17,6 +20,7 @@ import { calendarDateIn, isoDay } from "@repo/lib/season";
 import { formatCents } from "@repo/lib/format";
 import { retailerName } from "@repo/lib/photo-gifts";
 import { photoGiftsSwitchOn } from "@repo/payments/settings";
+import { shopAddSeason } from "@repo/stores/elf-shop-carry";
 import { getSeasonState } from "@repo/stores/season";
 import { Alert } from "@repo/ui/alert";
 import { Card } from "@repo/ui/card";
@@ -43,7 +47,13 @@ async function Content() {
   return (
     <div className="flex flex-col gap-6">
       {!switchOn && <Alert tone="error">{t("switchOff")}</Alert>}
-      {season.phase !== "open" && <Alert tone="error">{t("seasonShut")}</Alert>}
+      {/* Owner 2026-12-22: adding works all year. Outside the open season this is information, not an error: the item
+          is saved now and children can add it once the season opens (the wish-list engine enforces that, not this page). */}
+      {!shopAddSeason(season).kidsCanAddNow && (
+        <Alert>
+          <span data-testid="shop-season-note">{t("addAnyTime")}</span>
+        </Alert>
+      )}
 
       <Card data-testid="shop-add">
         <h2 className="mb-1 text-lg font-semibold">{t("addHeading")}</h2>
@@ -52,7 +62,8 @@ async function Content() {
       </Card>
 
       <Card data-testid="shop-items">
-        <h2 className="mb-3 text-lg font-semibold">{t("itemsTitle")}</h2>
+        <h2 className="mb-1 text-lg font-semibold">{t("itemsTitle")}</h2>
+        <p className="mb-3 text-sm text-muted" data-testid="shop-stays-note">{t("staysNote")}</p>
         {rows.length === 0 ? (
           <p className="text-muted">{t("none")}</p>
         ) : (

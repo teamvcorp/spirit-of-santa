@@ -32,6 +32,9 @@
  *     Picture deletes have a 60 s budget and a 10 s deadline each (S7 review): a hung Blob store can't starve the rest.
  *  5c. Deed helpers H1 (after the money steps, 60 s budget): expire good-deed offers/requests whose time is over and
  *     delete closed ones past their 90-day purge date (privacy). Rows left by the budget wait for tomorrow.
+ *  5d. Elf Shop (owner 2026-12-22), Jan 1 – Mar 31 like the partner catalogue copy: last season's PUBLIC Elf Shop items
+ *     are copied into the new season once (copyElfShopCatalog: shared + flagged-hidden ones; never private photo gifts,
+ *     never un-shared ones; idempotent). So the shop stays year to year.
  *  6. Snap a Gift S6: re-check the price/stock of shared Kids' favorites (at most FAVORITE_RECHECK_PER_RUN product pages,
  *     90 s budget; open season + switch on only). Hides (flags) an item whose price no longer covers the retailer's or
  *     that is gone; never changes a price; never touches wish-list rows. Runs after the catalog copy: never crowds out the rest.
@@ -49,7 +52,7 @@ import { expireOffers } from "@repo/deeds/offers";
 import { flaggedSeasonResets, runSeasonReset } from "@repo/payments/season-end";
 import { runDonationSplit } from "@repo/payments/split";
 import { recordFamilyAddressKeyCheck } from "@repo/payments/settings";
-import { copyLastSeasonCatalog } from "@repo/stores/catalog-rollover";
+import { copyElfShopCatalog, copyLastSeasonCatalog } from "@repo/stores/catalog-rollover";
 import { lockFundedItems, sweepAllocations } from "@repo/wishlists/engine";
 import { closeUnfunded } from "@repo/wishlists/payup";
 import { sendFamilyDigests, sendSeasonReminders } from "@repo/families/digest";
@@ -133,6 +136,9 @@ export async function GET(request: Request): Promise<Response> {
   // LAST (review 2026-11-07: never crowd out the money steps): Jan 1 – Mar 31, copy last season's active store
   // items into the new season, store by store within a time budget (idempotent; a no-op the rest of the year).
   const catalog = await settle(() => copyLastSeasonCatalog());
+  // Same window (owner 2026-12-22): the Elf Shop's public items stay year to year. Once per year (a marker on the
+  // house store), then one small read per run. BEFORE the re-check below, so that re-check sees the new season's items.
+  const elfShop = await settle(() => copyElfShopCatalog());
   // Snap a Gift S6 (after everything else: optional work with a 90 s budget): Kids' favorites price/stock re-check
   // (paid AI fetches, capped per run). A hidden item is the job WORKING (the admin re-prices it on /shop), not a failure.
   const favorites = await settle(() => recheckFavorites());
@@ -147,6 +153,7 @@ export async function GET(request: Request): Promise<Response> {
     photoGifts: photoGifts.status === "fulfilled" ? photoGifts.value : "failed",
     storeOrders: storeOrders.status === "fulfilled" ? storeOrders.value : "failed",
     catalog: catalog.status === "fulfilled" ? catalog.value : "failed",
+    elfShop: elfShop.status === "fulfilled" ? elfShop.value : "failed",
     familyNotices: familyNotices.status === "fulfilled" ? familyNotices.value : "failed",
     closingFamilies: closing.status === "fulfilled" ? closing.value : "failed",
     // Ended seasons whose reset flagged kids an admin has not marked handled yet (years only, no personal data).
@@ -197,7 +204,7 @@ export async function GET(request: Request): Promise<Response> {
   // (gaveUp) is loud that day so an admin looks (Stripe dashboard, or "Retry failed receipts"). Rows already at the
   // cap are reported every day in the JSON (`stopped`) and on admin /donations, but don't fail the job again.
   const donorLookupsFailed = donorLookups.status === "fulfilled" && (donorLookups.value.failed > 0 || donorLookups.value.gaveUp > 0);
-  const failed = donorLookupsFailed || releasedReceiptsFailed || offersFailed || newsStuck || digestFailed || noticesFailed || closeFailed || lockFailed || photoFailed || parked || closingFailed || resetStuck || parentEmailsFailed || [addressKey, split, seasonEnd, catalog, payLater, deedOffers, photoGifts, wishLists, storeOrders, familyNotices, closing, addresses, snapPurge, digests, reminders, donorLookups, releasedReceipts, receipts, news, favorites].some((r) => r.status === "rejected");
+  const failed = donorLookupsFailed || releasedReceiptsFailed || offersFailed || newsStuck || digestFailed || noticesFailed || closeFailed || lockFailed || photoFailed || parked || closingFailed || resetStuck || parentEmailsFailed || [addressKey, split, seasonEnd, catalog, payLater, deedOffers, photoGifts, wishLists, storeOrders, familyNotices, closing, addresses, snapPurge, digests, reminders, donorLookups, releasedReceipts, receipts, news, elfShop, favorites].some((r) => r.status === "rejected");
   if (failed) {
     console.error("[cron] money job partly failed", JSON.stringify({ addressKey: addressKey.status, split: split.status, seasonEnd: seasonEnd.status, catalog: catalog.status, payLater: payLater.status, deedOffers: deedOffers.status, photoGifts: photoGifts.status, wishLists: wishLists.status, storeOrders: storeOrders.status, familyNotices: familyNotices.status, closing: closing.status, addresses: addresses.status, snapPurge: snapPurge.status, digests: digests.status, reminders: reminders.status, donorLookups: donorLookups.status, releasedReceipts: releasedReceipts.status, receipts: receipts.status, news: news.status, favorites: favorites.status, offersFailed, newsStuck, digestFailed, noticesFailed, closeFailed, lockFailed, photoFailed, parked, closingFailed, resetStuck, parentEmailsFailed, releasedReceiptsFailed, donorLookupsFailed }));
     return Response.json(result, { status: 500, headers: { "Cache-Control": "no-store" } });

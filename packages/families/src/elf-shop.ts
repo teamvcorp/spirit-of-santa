@@ -6,7 +6,9 @@
  * season (unique index favorite_product_1 on {seasonYear, productKey}). It comes from:
  *  - an approved photo request with "Share as a Kids' favorite" (shareApprovedInSession, inside approvePhotoGift's
  *    transaction): created, or REUSED when the same product already has one (matched by productKey);
- *  - the admin's "Add to shop" (addToShop), with no child involved.
+ *  - the admin's "Add to shop" (addToShop), with no child involved. Allowed ANY time of year (owner 2026-12-22);
+ *  - the Jan 1 copy of last season's shared/flagged ones (@repo/stores/catalog-rollover copyElfShopCatalog): the shop
+ *    stays year to year until the admin stops sharing an item.
  * Other kids add it through their ordinary "Add" tap, which passes `favoriteGate` (kill switch + fresh price) and the
  * engine's photo money rules (backed Christmas Magic covers it all, parent's max, slots, season).
  *
@@ -55,6 +57,7 @@ import { deletePublicImage, ImageUploadError, uploadPublicImage, type StoredImag
 import { MAX_IMAGE_BYTES } from "@repo/storage/image-rules";
 import { fetchRemoteImage, RemoteImageError, type FetchLike } from "@repo/storage/remote-image";
 import { getHouseStoreId } from "@repo/stores/house-store";
+import { shopAddSeason } from "@repo/stores/elf-shop-carry";
 import { getSeasonState } from "@repo/stores/season";
 import { findProduct, recheckListing, type VisionMessagesClient } from "@repo/vision";
 import { backedAvailableCentipoints } from "@repo/wishlists/backing";
@@ -241,13 +244,19 @@ export async function findForShop(adminId: string, rawQuery: unknown, { client }
 
 export type AddToShopResult =
   | { ok: true; itemId: string; priceCents: number }
-  | { ok: false; error: "invalid" | "recallCheck" | "seasonClosed" | "noHouseStore" | "image" | "exists"; detail?: string };
+  | { ok: false; error: "invalid" | "recallCheck" | "noHouseStore" | "image" | "exists"; detail?: string };
 
 /**
  * "Add to shop" (owner 2026-12-05): a PUBLIC house item with no child's request. Zod again (the action checked
- * already) incl. the attestations + a RECENT recall check, season open (items belong to one season), house store,
- * the product not already listed this season, the seller picture through the SSRF fence, then ONE transaction: the
- * item + audit shop.add. A same-moment duplicate loses on the unique index → "exists".
+ * already) incl. the attestations + a RECENT recall check, house store, the product not already listed this season,
+ * the seller picture through the SSRF fence, then ONE transaction: the item + audit shop.add. A same-moment duplicate
+ * loses on the unique index → "exists".
+ *
+ * ANY TIME OF YEAR (owner 2026-12-22, docs/plans/elf-shop-persist.md): it used to refuse unless the season was open.
+ * Now it also works while frozen (Dec 1 – 25), closed (Dec 26 – 31) and on Jan 1 while the reset runs. The item goes
+ * into the CURRENT season year (`shopAddSeason`, which explains why that is always right) and the Jan 1 copy
+ * (copyElfShopCatalog) carries it on. Nothing changes for children: the wish-list engine still refuses every add
+ * outside the open season, so the item is simply ready for when it opens. Every safety check above is unchanged.
  */
 export async function addToShop(adminId: string, raw: unknown, deps: PictureDeps & { now?: Date } = {}): Promise<AddToShopResult> {
   const now = deps.now ?? new Date();
@@ -259,11 +268,10 @@ export async function addToShop(adminId: string, raw: unknown, deps: PictureDeps
   const key = productKeyOf(v.productUrl);
   if (!key) return { ok: false, error: "invalid" };
   await connectDb();
-  const season = await getSeasonState(now);
-  if (season.phase !== "open") return { ok: false, error: "seasonClosed" };
+  const { seasonYear } = shopAddSeason(await getSeasonState(now));
   const houseId = await getHouseStoreId();
   if (!houseId) return { ok: false, error: "noHouseStore" };
-  if (await Item.exists({ storeId: houseId, seasonYear: season.year, productKey: key, ...PUBLIC() })) return { ok: false, error: "exists" };
+  if (await Item.exists({ storeId: houseId, seasonYear, productKey: key, ...PUBLIC() })) return { ok: false, error: "exists" };
   const pic = await fetchSellerPicture(v.imageUrl, v.retailer, houseId, deps);
   if (!pic.ok) return { ok: false, error: "image", detail: pic.detail };
   const priceCents = photoGiftPriceCents(v.listPriceCents, v.taxShipCents);
@@ -273,7 +281,7 @@ export async function addToShop(adminId: string, raw: unknown, deps: PictureDeps
         [
           {
             storeId: houseId,
-            seasonYear: season.year,
+            seasonYear,
             name: v.title,
             ...(v.titleEs ? { nameEs: v.titleEs } : {}),
             priceCents,

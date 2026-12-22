@@ -900,7 +900,7 @@ Order: 1 admin MFA (DONE, 531ebe3 + review fixes) → 2 season controls (DONE, c
   email+address may now be kept ~11 months (children's data still deleted at once). Privacy text changed → version bump
   in slice 8. `DELIVER_THEN_DELETE_DAYS` removed. Review fixes: preview uses locked/shipped only (same gifts as the real
   deletion); a deadline already past → no deliverFirst (`tooLate`, "willKeepGiftsLate" copy), never a stored past date.
-- **Year-round slice 7: Jan 1 catalogue carry-over + stock compare-and-set (2026-11-07).** Owner: COPY last season's
+- **Year-round slice 7: Jan 1 catalogue carry-over + stock compare-and-set (2026-11-07).** (The Elf Shop has its own copy since 2026-12-22: section "Elf Shop: add any time".) Owner: COPY last season's
   items. `copyLastSeasonCatalog(now)` (@repo/stores/catalog-rollover, money cron step after the season end): calendar Q1
   only; ACTIVE priced items of approved/pending stores → new season (name, description, category, photo, price, stock
   left; no payoutCents), UPSERT keyed by new `Item.copiedFromItemId` (unique partial index; job REFUSES without it).
@@ -2129,6 +2129,48 @@ approves every one before a child sees it; the place (`where`) and a requester's
   `packages/deeds/test/push-devices.test.ts` 5, db model test, `apps/family/test/` (safe-next 2 + sw.js in node:vm 4;
   `npm test` in apps/family). E2E `scripts/e2e/browser-deed-reminders.ts` 71/71
   (fake push service decrypts; why the browser's PushManager is stubbed: header). Page audit includes /parent/reminders.
+
+## Elf Shop: add any time, items stay year to year (owner 2026-12-22, plan docs/plans/elf-shop-persist.md; branch elf-shop-persist)
+
+- **Owner:** "build it so I can add items during the freeze and they should persist year to year unless I delete".
+- **Add any time:** `addToShop` (@repo/families/elf-shop) no longer needs an open season (error `seasonClosed` removed
+  from its result, the admin action state and `Shop.errors`). The item goes into `shopAddSeason(season).seasonYear` =
+  ALWAYS the current season year (pure, `@repo/stores/elf-shop-carry`): Dec 1 – 31 (frozen / closed) that is still year
+  N (shown on admin /shop at once, carried into N+1 by the Jan 1 copy); Jan 1 "resetting" it is already N+1 (written
+  straight into the new season; a later copy skips the product). Every safety check is unchanged (Zod, both ticks,
+  RECENT recall check, link/picture on the retailer, server price). **Children/parents: nothing changed** (engine
+  `addToList` still refuses outside "open"; `approvePhotoGift`, `recheckFavorites` still open-season only).
+- **Stay year to year:** `copyElfShopCatalog(now, { timeBudgetMs, itemIds })` (@repo/stores/catalog-rollover, next to the
+  partner copy; family money cron step 5d, result key `elfShop`, BEFORE the favorites re-check). Calendar Q1 only (NOT the
+  admin store-window switch). Source = last season's PUBLIC house items (`privateForKidId: null` + `favorite.source` +
+  productKey + price) with status active or hidden (`ELF_SHOP_CARRY_STATUSES`). What is written = pure
+  `carryOverFields(src, houseId, year)`: names EN/ES, description, category, price, retailer, link, productKey, age,
+  the SAME picture file (url + pathname), the whole `favorite` record AS IS (source, checkedAt, admin-typed figures,
+  failCount, flag) and the status (hidden stays hidden); fresh `inventory` = FAVORITE_STOCK and views 0. NEVER: private
+  one-child photo gifts, un-shared (archived) items, anything naming a child/request.
+  - **Idempotent:** (1) `Store.catalogCopiedYear` on the HOUSE store = year done (set after all batches, with ONE audit
+    row `shop.carry_over`, system, counts only) → later runs answer `alreadyDone`; (2) each copy is an upsert keyed by
+    `copiedFromItemId` (existing unique index) → never two copies of one source, so a copy un-shared in the new season
+    never comes back (and archived = not a source next year); (3) `favorite_product_1` {seasonYear, productKey}: a
+    product already listed in the new season (hand-added on Jan 1, shared approval) is skipped; a same-moment race loses
+    on 11000 = counted as skipped. No transaction around the batches (a duplicate would abort it). Batches of 200,
+    60 s budget (`finished: false` → next daily run continues). REFUSES without the two indexes. **No new index.**
+  - **Safety kept:** `favorite.checkedAt` is NOT refreshed by the copy. Families see / children add an item only with a
+    price check within PHOTO_GIFT_LISTING_DAYS (kidsFavorites, favoriteGate), so an old copy stays out of sight until the
+    existing daily re-check (open season + switch on, 20 a day, oldest first) or an admin re-price confirms it. The
+    recall check is required (recent) only when adding / re-pricing and lives in the audit row, as before; nothing
+    re-checks recalls on a schedule (unchanged; flagged to the owner).
+  - **Pictures:** copies share the Blob file. photo-gift-cleanup's `deleteFileIfUnused` looks at EVERY item (any season)
+    before deleting, and public items' pictures are never unlinked, so a carried-over item keeps its picture. No change.
+- **"Delete" = "Stop sharing"** (`setFavoriteShared` off → archived). There is still no hard delete of a public item.
+- **Admin UI /shop:** outside the open season an INFO note `Shop.addAnyTime` (testid `shop-season-note`) replaces the old
+  error `Shop.seasonShut`; `Shop.staysNote` (testid `shop-stays-note`) under "In the shop". EN + ES.
+- **Audit action** `shop.carry_over` added (enum only).
+- **Tests:** `packages/stores/test/elf-shop-carry.test.ts` 15 (which year an add goes to per phase; what is copied / never
+  copied). E2E `scripts/e2e/browser-elf-shop-persist.ts <familyUrl> <adminUrl>` 63/63 (family :3010 + admin :3002 with
+  SOS_FAKE_VISION=1; frozen for real in December, closed/open/Jan clocks simulated in *_dev and restored). Re-run:
+  browser-snap-favorites 81/81, browser-snap-admin 86/86, store-catalog 12/12.
+- **Owner steps:** none (no index, no env). The first copy runs with the money cron on Jan 1.
 
 ## Open items / TODO
 

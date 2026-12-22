@@ -39,6 +39,7 @@ export const AUDIT_ACTIONS = [
   "shop.share",
   "shop.reprice",
   "shop.recheck",
+  "shop.carry_over", // Jan 1 (system): last season's public Elf Shop items copied into the new season (counts only)
   "payout.record",
   "family.notify_prefs",
   "family.address_update",

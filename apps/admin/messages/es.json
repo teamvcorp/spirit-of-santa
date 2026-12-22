@@ -572,6 +572,7 @@
     "shop_share": "Tienda de los duendes: se compartió o se dejó de compartir un regalo",
     "shop_reprice": "Tienda de los duendes: nuevo precio",
     "shop_recheck": "Tienda de los duendes: revisión diaria de precio y existencias",
+    "shop_carry_over": "Tienda de los duendes: artículos copiados a la nueva temporada (1 de enero)",
     "donation_review": "Donación de la comunidad revisada",
     "donation_receipts_retry": "Recibos de impuestos fallidos reintentados"
   },
@@ -1009,7 +1010,8 @@
     "navShop": "En la tienda",
     "navMostWished": "Los más deseados",
     "switchOff": "Foto de un regalo está desactivada (Ajustes): las familias no ven la Tienda de los duendes y la revisión diaria de precios está en pausa.",
-    "seasonShut": "La temporada no está abierta: ahora no se puede agregar nada a la Tienda de los duendes ni a las listas de deseos.",
+    "addAnyTime": "La temporada no está abierta, así que los niños no pueden cambiar sus listas de deseos ahora. Aun así puedes agregar a la Tienda de los duendes: un artículo nuevo queda listo para que los niños lo agreguen en cuanto abra la temporada. La revisión diaria de precios también vuelve a empezar entonces.",
+    "staysNote": "Los artículos se quedan en la Tienda de los duendes año tras año. El 1 de enero, los artículos compartidos y los ocultos (que siguen ocultos) se copian a la nueva temporada. Un artículo que dejas de compartir no se copia, así que ya no está a partir del año siguiente.",
     "addHeading": "Agregar a la tienda",
     "addIntro": "Agrega un producto que ningún niño haya pedido todavía. Busca en nuestras tiendas en línea, revisa la página tú mismo y llena el formulario.",
     "query": "Palabras del producto",
@@ -1058,7 +1060,6 @@
     "errors": {
       "invalid": "Revisa los campos: el enlace debe ser de la tienda, montos en dólares, una edad y las dos casillas marcadas.",
       "recallCheck": "La revisión de retiros del mercado es muy vieja (o tiene fecha futura). Revisa cpsc.gov/Recalls otra vez y escribe la fecha de hoy.",
-      "seasonClosed": "La temporada no está abierta.",
       "noHouseStore": "La tienda de Spirit of Santa todavía no existe (corre el script de inicio).",
       "image": "No se pudo usar la imagen ({detail}). Corrige el enlace o déjalo vacío.",
       "exists": "Este producto ya está en la tienda esta temporada.",

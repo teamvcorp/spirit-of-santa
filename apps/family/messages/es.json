@@ -1061,7 +1061,7 @@
       "title": "¡Empieza tu lista para la próxima Navidad!",
       "body": "Spirit of Santa descansa hasta el 1 de enero, pero ya puedes tomarles fotos a los regalos que te encantarían para la próxima Navidad. Los duendes de Santa los revisarán. Podrán estar en tu lista de deseos después del 1 de enero, cuando tengas suficiente Magia Navideña.",
       "tilesTitle": "Regalos que fotografiaste para la próxima Navidad",
-      "note": "Esta foto es para la próxima Navidad. Si los duendes pueden conseguir el regalo, se añade a tu lista de deseos después del 1 de enero, cuando tengas suficiente Magia Navideña.",
+      "note": "Esta foto es para la próxima Navidad. Si los duendes pueden conseguir el regalo, se agrega a tu lista de deseos después del 1 de enero, cuando tengas suficiente Magia Navideña.",
       "back": "Volver a mi página"
     },
     "errors": {
@@ -1118,7 +1118,7 @@
       "waitingTitle": "Esperando Magia Navideña",
       "waitingIntro": "Regalos a los que los duendes ya les pusieron precio. Cada uno se añade automáticamente a la lista de deseos en cuanto haya suficiente Magia Navideña (el dinero cuenta 7 días después de pagarse).",
       "waitingItem": "Para {name}: {title}. Cuesta {magic} de Magia Navideña.",
-      "waitingEarly": "Este es para la próxima Navidad: se puede añadir a la lista de deseos a partir del 1 de enero, cuando abra la nueva temporada."
+      "waitingEarly": "Este es para la próxima Navidad: se puede agregar a la lista de deseos a partir del 1 de enero, cuando abra la nueva temporada."
     }
   },
   "DeedOffers": {

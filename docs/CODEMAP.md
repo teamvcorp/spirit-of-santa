@@ -1164,7 +1164,8 @@ bottom of the spec. Charity on receipts = The Von Der Becke Academy Corp (EIN 46
     decide "may snap + which year"); `snapSeasonPending(requestYear, state)` (early request whose season isn't open);
     `snapApprovalMode` add | park | refuse; `oldestLiveSnapYear(state)` (open/resetting → year, frozen/closed →
     year+1); `snapClockStart` / `snapExpiryCutoff(seasonYear, days, now)` (waiting clocks count from Jan 1 Central of
-    the request's season; null while the season is younger than the clock); `snapWaitedTooLong`.
+    the request's season; null while the season is younger than the clock); `newestLiveSnapYear` (odd data: a request
+    dated in a season that can't exist yet is closed by the expiry; the daily retry only tries `seasonYear: season.year`).
   - Family services `@repo/families/photo-gifts`: snapStatus (adds `early`; slots via slotUse(kid, win.seasonYear) =
     NEXT year's cap), submitSnap (window + seasonYear decided inside the transaction; audit details seasonYear/early),
     `earlySnapKids(parent)` (kids who may snap now in the early window; [] otherwise), kidSnapTiles (tile kind
@@ -1188,7 +1189,14 @@ bottom of the spec. Charity on receipts = The Von Der Becke Academy Corp (EIN 46
     early-snap-link, early-snap-page, early-snap-tiles, snap-early-note, snap-waiting-early, early-snap, early-window.
   - Untouched and unaffected: runSeasonReset (never reads PhotoGiftRequest), purgePhotoGiftData (closed statuses
     only), deed phone reminders (packages/deeds/src/reminders.ts has no season/snap dependency), money cron order.
-  - E2E: scripts/e2e/browser-snap-early.ts <familyUrl> [adminUrl] (105 checks with admin, 100 without; saves and
+  - Review fixes (2026-12-25): "Share as a Kids' favorite" on an early snap writes the PUBLIC listing into the
+    CALENDAR season (`shopAddSeason(season).seasonYear`, same as "Add to shop"), so an admin's un-share in year N is
+    respected (kept_unshared), the listing shows on /shop at once and the Jan copy carries it; the PRIVATE item stays
+    on req.seasonYear (nothing links the two; every pairing is by productKey within one season at use time). Admin
+    queue early rows: `backedCentipoints` null (no magic figure, no "needs" line), `ageDays` from snapClockStart (0 in
+    the closed week). EarlyContent reads the name via earlySnapKids (narrow), not getKid. Admin earlyWindow text adds
+    the tip "a price is only good for 14 days: identify + reject now, set prices from January 1".
+  - E2E: scripts/e2e/browser-snap-early.ts <familyUrl> [adminUrl] (118 checks with admin; saves and
     restores Season doc, settings, balances, counter; refuses outside *_dev).
 - **S1 house store + leak filters (DONE, branch snap-a-gift):**
   - `Store.kind` "partner" (default) | "platform" (@repo/lib/store STORE_KINDS, isPlatformStore, HOUSE_STORE_NAME/SLUG).

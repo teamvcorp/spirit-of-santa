@@ -31,7 +31,7 @@ import { SnapTileRows, WishListCard } from "./wish-list-card";
 import { NIGHT_SCOPE } from "@repo/ui/site-header";
 import { Celebration } from "../../../../components/celebration";
 import { kidWishList } from "@repo/wishlists/catalog";
-import { kidSnapTiles, snapStatus } from "@repo/families/photo-gifts";
+import { earlySnapKids, kidSnapTiles, snapStatus } from "@repo/families/photo-gifts";
 import { formatPoints } from "@repo/lib/format";
 import { Alert } from "@repo/ui/alert";
 import { Card } from "@repo/ui/card";
@@ -169,7 +169,11 @@ async function EarlyContent({ params }: { params: PageProps<"/[locale]/kids/[id]
   await connection();
   const parent = await requireParent();
   const { id } = await params;
-  const [kid, snap, tiles, s] = [await getKid(parent, id), await snapStatus(parent, id), await kidSnapTiles(parent, id), await getTranslations("Snap")];
+  // Narrow read (review fix 2026-12-25): earlySnapKids selects the first name + the opt-in only, for this family's
+  // children who may snap right now. Not getKid: that loads the whole child (magic, birth year, ...) and this page
+  // must not even hold last season's figures.
+  const [kids, snap, tiles, s] = [await earlySnapKids(parent), await snapStatus(parent, id), await kidSnapTiles(parent, id), await getTranslations("Snap")];
+  const kid = kids.find((k) => k.id === id.toLowerCase());
   if (!kid || !snap) notFound(); // other families' kids look the same as missing ones
   return (
     <>

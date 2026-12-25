@@ -36,10 +36,11 @@ import { startPayUp } from "@repo/families/payup";
 import { adminPhotoGiftQueue, approvePhotoGift, expirePhotoGifts, parentConfirmPhotoGift, retryPhotoGift, retryReadyPhotoGifts } from "@repo/families/photo-gift-admin";
 import { earlySnapKids, kidSnapTiles, parentSnapView, snapStatus, submitSnap } from "@repo/families/photo-gifts";
 import { PHOTO_GIFT_PENDING_DAYS, PHOTO_GIFT_READY_DAYS } from "@repo/lib/limits";
-import { PHOTO_GIFTS_CONSENT_VERSION } from "@repo/lib/photo-gifts";
+import { PHOTO_GIFTS_CONSENT_VERSION, productKey } from "@repo/lib/photo-gifts";
 import { calendarDateIn, getSeasonYear, isoDay } from "@repo/lib/season";
 import { DAY_MS } from "@repo/lib/time";
 import { runSeasonReset } from "@repo/payments/season-end";
+import { copyElfShopCatalog } from "@repo/stores/catalog-rollover";
 import { ensureHouseStore, getHouseStoreId } from "@repo/stores/house-store";
 import { getSeasonState } from "@repo/stores/season";
 import { FAKE_FIND, fakeVisionClient, FAKE_VISION_WIDTHS as W } from "@repo/vision";
@@ -352,7 +353,8 @@ try {
   const q = await adminPhotoGiftQueue(DEC28);
   const qRow = q.rows.find((r) => r.id === rMain);
   check("admin queue (Dec 28): early window, the row is marked early, age = next Christmas's", q.earlyWindow && !q.seasonOpen && qRow?.early === true && qRow.kidAge === N - 2017, JSON.stringify({ w: q.earlyWindow, e: qRow?.early, a: qRow?.kidAge }));
-  check("the child has MORE backed magic than the price right now (last season's)", (qRow?.backedCentipoints ?? 0) >= PRICE, String(qRow?.backedCentipoints));
+  check("the child has MORE magic than the price right now (last season's)", (await balance(kMain)) >= PRICE);
+  check("admin queue: an early row shows NO backed-magic figure (it is last season's) and 0 days waiting", qRow?.backedCentipoints === null && qRow.ageDays === 0, JSON.stringify({ b: qRow?.backedCentipoints, d: qRow?.ageDays }));
   const ap = await approvePhotoGift(adminUser.id, rMain, input(dayOf(DEC28)), { now: DEC28 });
   check("approve (exact match) in the closed week → 'parked'", ap.ok && ap.outcome === "parked" && ap.priceCents === PRICE, JSON.stringify(ap));
   const parked = await req(rMain);
@@ -376,6 +378,41 @@ try {
   const [oldReq] = await PhotoGiftRequest.create([{ familyId: A.fam._id, kidId: kTime, seasonYear: Y, status: "pending_admin", ai: { category: "toy", screenPhoto: false, brand: "B", productName: "Old one", visibleIdentifiers: [], ageGrade: "6_8", confidence: "high" } }]);
   const rOld = String(oldReq!._id);
   check(`a leftover request of ${Y} can't be priced in the closed week (seasonClosed)`, ((r) => !r.ok && r.error === "seasonClosed")(await approvePhotoGift(adminUser.id, rOld, input(dayOf(DEC28)), { now: DEC28 })));
+
+  // ── 4c. "Share as a Kids' favorite" on an early snap (review fix): the PUBLIC listing goes into the CALENDAR
+  // season (Y, like "Add to shop"), the private item stays in the request's season (N). (a) no listing in Y,
+  // (b) an active listing in Y, (c) a listing an admin UN-SHARED in Y. Then the Jan copy (limited to these items).
+  const shareUrl = (x: string) => `https://www.lego.com/en-us/product/e2e-early-${tag}-${x}`;
+  const pubOf = (x: string, year: number) => Item.find({ storeId: houseId, seasonYear: year, productKey: productKey(shareUrl(x)), privateForKidId: null }).lean<{ _id: unknown; status: string; priceCents: number; name: string; productKey: string; favorite?: { source?: string } }[]>();
+  const seedPub = async (x: string, status: "active" | "archived") =>
+    String(
+      (
+        await Item.create({ storeId: houseId, seasonYear: Y, name: `Early Share ${x} ${tag}`, priceCents: 5000, inventory: 1000, status, retailer: "lego", productUrl: shareUrl(x), productKey: productKey(shareUrl(x)), favorite: { source: "request", checkedAt: new Date(DEC27.getTime() - 30 * DAY_MS), listPriceCents: 4500, taxShipCents: 300, bufferBps: 0, failCount: 0, addedBy: adminUser.id } })
+      )._id,
+    );
+  const seedB = await seedPub("b", "active");
+  const seedC = await seedPub("c", "archived");
+  const shared: Record<string, { itemId: string; outcome: string } | undefined> = {};
+  for (const x of ["a", "b", "c"]) {
+    const kid = await mkKid(A, `Sh${x}`, true);
+    await snapAt(A, kid, DEC27);
+    const rid = String((await reqsOf(kid))[0]?._id);
+    const r = await approvePhotoGift(adminUser.id, rid, input(dayOf(DEC28), { shareFavorite: true, productUrl: shareUrl(x), title: `Early Share ${x} ${tag}` }), { now: DEC28 });
+    shared[x] = r.ok ? r.favorite : undefined;
+    const priv = await Item.findById(String((await req(rid))?.itemId)).lean<{ seasonYear: number; privateForKidId: unknown }>();
+    check(`share (${x}): the approval parks, and the PRIVATE item stays in the request's season ${N}`, r.ok && r.outcome === "parked" && priv?.seasonYear === N && String(priv.privateForKidId) === kid, JSON.stringify(r));
+  }
+  const [aY, bY, cY] = [await pubOf("a", Y), await pubOf("b", Y), await pubOf("c", Y)];
+  check(`share (a) no listing yet: ONE new public listing in the calendar season ${Y} (shows on admin /shop at once)`, shared.a?.outcome === "created" && aY.length === 1 && String(aY[0]!._id) === shared.a.itemId && aY[0]!.status === "active" && aY[0]!.priceCents === PRICE, JSON.stringify(shared.a));
+  check(`share (b) active listing in ${Y}: refreshed with the admin-checked price, still one listing`, shared.b?.outcome === "refreshed" && shared.b.itemId === seedB && bY.length === 1 && bY[0]!.priceCents === PRICE && bY[0]!.status === "active", JSON.stringify(shared.b));
+  check(`share (c) listing an admin UN-SHARED in ${Y}: kept un-shared (the admin's decision wins)`, shared.c?.outcome === "kept_unshared" && shared.c.itemId === seedC && cY.length === 1 && cY[0]!.status === "archived" && cY[0]!.priceCents === 5000, JSON.stringify(shared.c));
+  check(`share: NOTHING public was written into next season ${N}`, (await pubOf("a", N)).length + (await pubOf("b", N)).length + (await pubOf("c", N)).length === 0);
+  const shareCopy = await copyElfShopCatalog(new Date(`${N}-01-02T18:00:00Z`), { itemIds: [shared.a?.itemId ?? "", seedB, seedC] });
+  const [aN, bN, cN] = [await pubOf("a", N), await pubOf("b", N), await pubOf("c", N)];
+  check(`Jan copy: (a) and (b) arrive in ${N} exactly once, with price + product + favorite fields`, shareCopy.status === "done" && [aN, bN].every((l) => l.length === 1 && l[0]!.priceCents === PRICE && l[0]!.status === "active" && l[0]!.favorite?.source === "request" && l[0]!.name.includes(tag)), JSON.stringify(shareCopy));
+  check(`Jan copy: the un-shared (c) is NOT carried into ${N}`, cN.length === 0);
+  await copyElfShopCatalog(new Date(`${N}-01-02T18:00:00Z`), { itemIds: [shared.a?.itemId ?? "", seedB, seedC] });
+  check("Jan copy again: still exactly one each (no duplicates)", (await pubOf("a", N)).length === 1 && (await pubOf("b", N)).length === 1 && (await pubOf("c", N)).length === 0);
 
   // The parent area in the browser (real clock = closed week): the waiting gift says it is for next Christmas.
   await page.goto(`${base}/parent`);
@@ -510,6 +547,13 @@ try {
   check(`${PHOTO_GIFT_READY_DAYS + 1} days after the Dec 28 pricing (27 after Jan 1): the priced one is NOT expired`, e4.expired === 0, JSON.stringify(e4));
   const e5 = await expirePhotoGifts(new Date(readyDue.getTime() + 1000), only);
   check(`just past ${PHOTO_GIFT_READY_DAYS} days after Jan 1: the priced early snap expires`, e5.expired === 1 && (await req(rTime))?.status === "expired", JSON.stringify(e5));
+
+  // ── 9. Odd data (review fix): a request dated in a FUTURE season is not retried and is closed by the expiry ─────
+  const [odd] = await PhotoGiftRequest.create([{ familyId: A.fam._id, kidId: kTime, seasonYear: N + 1, status: "ready_needs_magic", ai: { category: "toy", screenPhoto: false, brand: "B", productName: "Future one", visibleIdentifiers: [], ageGrade: "6_8", confidence: "high" } }]);
+  const oddTry = await retryReadyPhotoGifts(JAN9, only);
+  check(`open season ${N}: a request dated ${N + 1} is NOT tried by the daily retry`, oddTry.tried === 0 && (await req(String(odd!._id)))?.status === "ready_needs_magic", JSON.stringify(oddTry));
+  const oddEx = await expirePhotoGifts(JAN9, only);
+  check(`open season ${N}: the expiry closes the request dated ${N + 1}`, oddEx.expired === 1 && (await req(String(odd!._id)))?.status === "expired", JSON.stringify(oddEx));
 
   check("no browser errors", errors.length === 0, errors.slice(0, 3).join(" || "));
   await AuditLog.collection.deleteMany({ actorUserId: oid(adminUser.id) });

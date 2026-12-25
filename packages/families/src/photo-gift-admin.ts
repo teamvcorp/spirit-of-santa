@@ -51,12 +51,14 @@ import {
   approvePhotoGiftSchema,
   hasCurrentSnapConsent,
   isListingStale,
+  newestLiveSnapYear,
   oldestLiveSnapYear,
   PHOTO_GIFT_OPEN_STATUSES,
   photoGiftPriceCents,
   productKey as productKeyOf,
   recallCheckIsRecent,
   snapApprovalMode,
+  snapClockStart,
   snapExpiryCutoff,
   snapSeasonPending,
   type FindCandidate,
@@ -67,6 +69,7 @@ import {
 } from "@repo/lib/photo-gifts";
 import { DAY_MS } from "@repo/lib/time";
 import { photoGiftsSwitchOn } from "@repo/payments/settings";
+import { shopAddSeason } from "@repo/stores/elf-shop-carry";
 import { getHouseStoreId } from "@repo/stores/house-store";
 import { getSeasonState } from "@repo/stores/season";
 import { familyAppOrigin } from "@repo/stores/urls";
@@ -114,7 +117,11 @@ export type AdminQueueRow = {
   id: string;
   status: "pending_admin" | "pending_parent" | "ready_needs_magic";
   createdAt: Date;
-  /** Whole days since the child's snap (pending_admin) or since the admin priced it (the other two). */
+  /**
+   * Whole days since the child's snap (pending_admin) or since the admin priced it (the other two), counted like the
+   * expiry clocks: never from before Jan 1 of the request's season (snapClockStart), so an early row shows 0 days in
+   * the closed week instead of looking overdue.
+   */
   ageDays: number;
   /**
    * Owner 2026-12-25: an early snap (sent from Dec 26 for NEXT Christmas) whose season is not open yet. The page marks
@@ -130,8 +137,12 @@ export type AdminQueueRow = {
   itemId: string | null;
   /** The AI's checked fields (admin + parent only; never shown to the child). */
   ai: AiFields;
-  /** BACKED Christmas Magic the child has right now (centipoints; what the engine will check). */
-  backedCentipoints: number;
+  /**
+   * BACKED Christmas Magic the child has right now (centipoints; what the engine will check). null for an EARLY row:
+   * the only magic the child has then is last season's, which resets on Jan 1 and can never pay for this gift, so
+   * showing it would mislead the admin (review fix 2026-12-25).
+   */
+  backedCentipoints: number | null;
   /** The parent's optional max for this child's photo gifts (cents), or null. */
   parentMaxCents: number | null;
   listing: { retailer: RetailerId | null; priceCents: number; listPriceCents: number; taxShipCents: number; title: string; titleEs: string; exactMatch: boolean; shareFavorite: boolean; capturedAt: Date | null; stale: boolean } | null;
@@ -175,8 +186,10 @@ export async function adminPhotoGiftQueue(now = new Date()): Promise<{
   const kids = await Kid.find({ _id: trusted({ $in: kidIds }) }).select("birthYear photoGiftMaxCents").lean<{ _id: unknown; birthYear?: number; photoGiftMaxCents?: number | null }[]>();
   const kidBy = new Map(kids.map((k) => [String(k._id), k]));
   // One read-only transaction per child: backedAvailableCentipoints reads the ledger + payments as one snapshot.
+  // Only for children with a row of the CURRENT season: an early row never shows the figure (see backedCentipoints).
   const backed = new Map<string, number>();
-  for (const kidId of kidIds) backed.set(kidId, await withTransaction((s) => backedAvailableCentipoints(kidId, s, now)));
+  const backedKidIds = [...new Set(rows.filter((r) => !snapSeasonPending(r.seasonYear, season)).map((r) => String(r.kidId)))];
+  for (const kidId of backedKidIds) backed.set(kidId, await withTransaction((s) => backedAvailableCentipoints(kidId, s, now)));
   return {
     switchOn,
     seasonOpen: season.phase === "open",
@@ -194,17 +207,18 @@ export async function adminPhotoGiftQueue(now = new Date()): Promise<{
       const captured = l?.capturedAt ? new Date(l.capturedAt) : null;
       const since = r.status === "pending_admin" || !captured ? new Date(r.createdAt) : captured;
       const birthYear = kidBy.get(String(r.kidId))?.birthYear;
+      const early = snapSeasonPending(r.seasonYear, season);
       return {
         id: String(r._id),
         status: r.status as AdminQueueRow["status"],
         createdAt: new Date(r.createdAt),
-        ageDays: Math.max(0, Math.floor((now.getTime() - since.getTime()) / DAY_MS)),
-        early: snapSeasonPending(r.seasonYear, season),
+        ageDays: Math.max(0, Math.floor((now.getTime() - snapClockStart(since, r.seasonYear).getTime()) / DAY_MS)),
+        early,
         // The age at the Christmas the gift is FOR: an early snap is for next Christmas, when the child is a year older.
         kidAge: typeof birthYear === "number" ? Math.max(0, r.seasonYear - birthYear) : null,
         itemId: r.itemId ? String(r.itemId) : null,
         ai: { ...r.ai, brand: r.ai.brand ?? "", visibleIdentifiers: r.ai.visibleIdentifiers ?? [] },
-        backedCentipoints: backed.get(String(r.kidId)) ?? 0,
+        backedCentipoints: early ? null : (backed.get(String(r.kidId)) ?? 0),
         parentMaxCents: kidBy.get(String(r.kidId))?.photoGiftMaxCents ?? null,
         listing:
           l && l.priceCents
@@ -406,7 +420,13 @@ export async function approvePhotoGift(adminId: string, rawRequestId: string, ra
         ? await shareApprovedInSession(session, {
             adminId: admin,
             houseId,
-            seasonYear: req.seasonYear,
+            // Review fix 2026-12-25: the PUBLIC listing goes into the CALENDAR season, exactly like "Add to shop"
+            // (shopAddSeason explains why), NOT the request's season. For an early snap (closed week) the request is
+            // for next Christmas (N+1) but the shop of year N is the one the admin sees on /shop, the one where an
+            // admin's "Stop sharing" lives (so it is respected: kept_unshared), and the one the Jan 1 copy carries
+            // forward with all its fields. The PRIVATE one-child item above stays on req.seasonYear (the engine needs
+            // it there). Nothing links the two items, so they need not share a year.
+            seasonYear: shopAddSeason(season).seasonYear,
             requestId: reqId,
             key,
             retailer: v.retailer,
@@ -641,7 +661,12 @@ export async function expirePhotoGifts(now = new Date(), { kidIds }: { kidIds?: 
   await connectDb();
   const season = await getSeasonState(now);
   // 1. Season over: every open request of a season older than the oldest one still alive.
-  const branches: Record<string, unknown>[] = [{ status: OPEN(), seasonYear: trusted({ $lt: oldestLiveSnapYear(season) }) }];
+  const branches: Record<string, unknown>[] = [
+    { status: OPEN(), seasonYear: trusted({ $lt: oldestLiveSnapYear(season) }) },
+    // 1b. Odd data (review fix 2026-12-25): a request dated in a season NEWER than any snap can have right now could
+    // never be added and never ran a waiting clock; close it instead of keeping it for ever.
+    { status: OPEN(), seasonYear: trusted({ $gt: newestLiveSnapYear(season) }) },
+  ];
   // 2. The waiting clocks, only while the season is open, and only for THIS season's requests (a cutoff is null while
   // the season is younger than the clock: counted from Jan 1, nothing can have waited that long yet).
   if (season.phase === "open") {
@@ -678,8 +703,11 @@ export async function expirePhotoGifts(now = new Date(), { kidIds }: { kidIds?: 
 export async function retryReadyPhotoGifts(now = new Date(), { kidIds, limit = JOB_LIMIT }: { kidIds?: string[]; limit?: number } = {}) {
   await connectDb();
   const totals = { tried: 0, added: 0, rejected: 0, waiting: 0, failed: 0 };
-  if ((await getSeasonState(now)).phase !== "open") return totals;
-  const rows = await PhotoGiftRequest.find({ status: "ready_needs_magic", ...scope(kidIds) }).sort({ "listing.capturedAt": 1 }).limit(limit).select("_id").lean<{ _id: unknown }[]>();
+  const season = await getSeasonState(now);
+  if (season.phase !== "open") return totals;
+  // Only THIS season's requests (review fix 2026-12-25): a row dated in another season year (odd data) can never be
+  // added (the engine wants an item of the open season), so it must not be tried every day; the expiry closes it.
+  const rows = await PhotoGiftRequest.find({ status: "ready_needs_magic", seasonYear: season.year, ...scope(kidIds) }).sort({ "listing.capturedAt": 1 }).limit(limit).select("_id").lean<{ _id: unknown }[]>();
   for (const r of rows) {
     totals.tried += 1;
     try {

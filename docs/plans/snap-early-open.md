@@ -44,5 +44,10 @@ Jan 1 like we planned."
 - **Timers** (14 days unanswered, 30 days priced) count from Jan 1 Central of the request's season.
 - **No new index, no new dependency.** Kill switch, consent, caps, money rules, purge dates unchanged.
 - **Tests**: scripts/e2e/browser-snap-early.ts (105 checks), unit test packages/lib/test/snap-early.test.ts.
+- **Review fixes (same day, second commit)**: the public Kids' favorite listing of an early snap goes into the
+  calendar season (not next season); admin queue hides last season's magic on early rows and counts days from Jan 1;
+  the early page reads only the child's first name; a request dated in a future season is closed by the expiry and
+  not retried; admin tip added (a price is only good for 14 days, so price from January 1); Spanish "agregar".
+  E2E now 118 checks.
 - **Not tested**: a literal Dec 27 server clock in the browser (the closed week is simulated with the Season
   document; services get an injected date), the real Anthropic call, a production build, the cron HTTP route.

@@ -284,6 +284,18 @@ export function oldestLiveSnapYear(state: Pick<SeasonState, "phase" | "year">): 
 }
 
 /**
+ * The NEWEST season a waiting request can legitimately belong to right now. A snap is stored for exactly one season
+ * at any moment (snapSeason: open / resetting → this year; closed → next year; frozen → none can be sent, and next
+ * year is the first that will be), so this is the same year as oldestLiveSnapYear: there is one live year. It has its
+ * own name because the expiry asks two different questions: "is its season over?" (older than the oldest) and "is it
+ * dated in a season that can't exist yet?" (newer than the newest = odd data; it could never be added, so it is closed
+ * rather than kept and retried for ever).
+ */
+export function newestLiveSnapYear(state: Pick<SeasonState, "phase" | "year">): number {
+  return oldestLiveSnapYear(state);
+}
+
+/**
  * The "waited too long" clocks (PHOTO_GIFT_PENDING_DAYS / PHOTO_GIFT_READY_DAYS) count from the season's Jan 1 for an
  * early snap, so nothing expires before children can earn Christmas Magic: start = the later of `at` and Jan 1 of the
  * request's season (season time zone). For a snap sent during its own season this is simply `at`.
@@ -302,11 +314,6 @@ export function snapClockStart(at: Date | string, seasonYear: number): Date {
 export function snapExpiryCutoff(seasonYear: number, days: number, now: Date = new Date()): Date | null {
   const cutoff = new Date(now.getTime() - days * DAY_MS);
   return startOfDayInZone(`${seasonYear}-01-01`).getTime() < cutoff.getTime() ? cutoff : null;
-}
-
-/** Has a request waited more than `days` (clock from snapClockStart)? Agrees with snapExpiryCutoff by construction. */
-export function snapWaitedTooLong(at: Date | string, seasonYear: number, days: number, now: Date = new Date()): boolean {
-  return snapClockStart(at, seasonYear).getTime() < now.getTime() - days * DAY_MS;
 }
 
 // ── S5: the admin queue ("Find it", approve, reject, expiry) ─────────────────────────────────────────────────────────

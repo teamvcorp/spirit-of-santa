@@ -5,7 +5,10 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { oldestLiveSnapYear, snapApprovalMode, snapClockStart, snapExpiryCutoff, snapSeason, snapSeasonPending, snapWaitedTooLong } from "../src/photo-gifts.ts";
+import { newestLiveSnapYear, oldestLiveSnapYear, snapApprovalMode, snapClockStart, snapExpiryCutoff, snapSeason, snapSeasonPending } from "../src/photo-gifts.ts";
+
+/** Test-only: "waited more than `days`", straight from snapClockStart (what the admin queue's day count uses). */
+const snapWaitedTooLong = (at: Date, seasonYear: number, days: number, now: Date) => snapClockStart(at, seasonYear).getTime() < now.getTime() - days * DAY_MS;
 import { resolveSeason } from "../src/season.ts";
 import { DAY_MS } from "../src/time.ts";
 
@@ -110,4 +113,25 @@ test("snapExpiryCutoff (the database form) agrees with snapWaitedTooLong", () =>
       }
     }
   assert.equal(snapExpiryCutoff(2027, 14, new Date("2027-01-10T18:00:00Z")), null);
+});
+
+test("newestLiveSnapYear: a request dated in a season that can't exist yet is odd data in every phase", () => {
+  // phase → [newest year a waiting request may have, a year that must be closed]
+  const open = resolveSeason(new Date("2027-06-15T12:00:00Z"));
+  const frozen = resolveSeason(DEC25_2359);
+  const closed = resolveSeason(DEC26_0000);
+  const resetting = resolveSeason(JAN1_0000, { prevResetDone: false });
+  const reopened = resolveSeason(JAN1_0000, { prevResetDone: true });
+  assert.deepEqual([open.phase, newestLiveSnapYear(open)], ["open", 2027]);
+  assert.deepEqual([frozen.phase, newestLiveSnapYear(frozen)], ["frozen", 2027]);
+  assert.deepEqual([closed.phase, newestLiveSnapYear(closed)], ["closed", 2027]); // the early snaps (2027) stay
+  assert.deepEqual([resetting.phase, newestLiveSnapYear(resetting)], ["resetting", 2027]);
+  assert.deepEqual([reopened.phase, newestLiveSnapYear(reopened)], ["open", 2027]);
+  // Never below the oldest live year (the two expiry branches can't overlap or leave a live year out).
+  for (const s of [open, frozen, closed, resetting, reopened]) assert.ok(newestLiveSnapYear(s) >= oldestLiveSnapYear(s));
+  // The year a snap sent right now is stored for is never "too new".
+  for (const now of [DEC26_0000, DEC31_2359, JAN1_0000, new Date("2027-06-15T12:00:00Z")]) {
+    const s = resolveSeason(now);
+    assert.ok(snapSeason(s, now).seasonYear <= newestLiveSnapYear(s));
+  }
 });

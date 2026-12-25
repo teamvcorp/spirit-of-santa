@@ -55,7 +55,8 @@ async function Content() {
       <p className="text-muted">{t("aiDetails", { category: r.ai.category, age: r.ai.ageGrade, confidence: r.ai.confidence })}</p>
       {r.ai.visibleIdentifiers.length > 0 && <p className="text-muted">{t("identifiers", { ids: r.ai.visibleIdentifiers.join(", ") })}</p>}
       {r.ai.screenPhoto && <p className="text-muted">{t("screenPhoto")}</p>}
-      <p data-testid="backed">{t("backed", { magic: magic(r.backedCentipoints) })}</p>
+      {/* Early row: no magic figure (it would be LAST season's, which resets on Jan 1). */}
+      {r.backedCentipoints !== null && <p data-testid="backed">{t("backed", { magic: magic(r.backedCentipoints) })}</p>}
       {r.parentMaxCents !== null && <p>{t("parentMax", { max: formatCents(r.parentMaxCents) })}</p>}
       {r.listing && (
         <p data-testid="listing">
@@ -116,7 +117,7 @@ async function Content() {
                 return (
                   <li key={r.id} className="flex flex-col gap-3 border-t border-current/20 pt-4 first:border-0 first:pt-0" data-testid="photo-request" data-id={r.id}>
                     {facts(r)}
-                    <p className="text-sm">{t("needs", { magic: magic(need), backed: magic(r.backedCentipoints) })}</p>
+                    {r.backedCentipoints !== null && <p className="text-sm" data-testid="needs">{t("needs", { magic: magic(need), backed: magic(r.backedCentipoints) })}</p>}
                     {r.listing?.stale ? (
                       <>
                         <Alert tone="error">{t("stale", { days: PHOTO_GIFT_LISTING_DAYS })}</Alert>

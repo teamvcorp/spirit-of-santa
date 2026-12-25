@@ -369,6 +369,15 @@ Order: 1 admin MFA (DONE, 531ebe3 + review fixes) → 2 season controls (DONE, c
 
 ## Phase 5 (payments) decisions (user, 2026-11-06)
 
+- **/donate TEASER (DONE, branch donate-teaser, owner 2026-12-25 "every 100 dollar is a new family supported"):** left column on wide
+  screens (stacked first on a phone): `apps/family/app/[locale]/donate/family-teaser.tsx` (server component in its own Suspense).
+  Counts `poolDonationTotal(donationWindow().poolYear)` (the same kept-money total as "Given toward the season so far"; December =
+  next Christmas). Pure `familiesSupported(totalCents, perFamilyCents)` in `@repo/lib/donations` → {families, towardNextCents,
+  toGoCents, percent 0-99}; `FAMILY_CHRISTMAS_CENTS = 10_000` in `@repo/lib/limits` (never hard-code $100). Bar = div
+  role=progressbar toward the NEXT family. Copy `Community.teaser.*` EN+ES incl. the honest small print (an estimate; gifts to
+  kids are split equally, whole-program gifts are unrestricted). testids family-teaser (data-families, data-percent),
+  teaser-count, teaser-next. Unit test in packages/lib/test/donations.test.ts. Verified: turbo 51/51, browser-donate-year-round
+  64/64, screenshots desktop/phone/ES. No E2E assertion on the teaser itself yet.
 - **/donate (slice 2):** community/corporate gifts to "all kids" or one zip POOL and are split ONCE on Dec 1, in EQUAL
   shares among eligible (registered) kids. Admin-set platform fee % taken off the top at the split (platform revenue),
   stated plainly on the page. Tax receipt email for EVERY gift from The Von Der Becke Academy Corp (501(c)(3); Edynsgate is one of its projects, not the charity; legal name + EIN in admin).

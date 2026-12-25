@@ -328,3 +328,9 @@ export const DEED_REMINDER_FAMILIES_PER_PAGE = 100;
 export const DEED_REMINDER_BUDGET_MS = 60_000;
 /** Per push request in the daily job / right after a parent's Yes (a slow push service never holds the parent's page). */
 export const PUSH_SEND_TIMEOUT_MS = 5_000;
+
+/**
+ * /donate teaser (owner 2026-12-25): "every $100 is a new family supported". A plain way to SHOW what gifts add up
+ * to: an estimate for the page, never a rule about where one gift goes (the split and the designations decide that).
+ */
+export const FAMILY_CHRISTMAS_CENTS = 10_000;

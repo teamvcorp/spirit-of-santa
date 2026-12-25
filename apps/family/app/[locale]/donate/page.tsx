@@ -23,6 +23,7 @@ import { Alert } from "@repo/ui/alert";
 import { Card } from "@repo/ui/card";
 import { intlLocale as toIntlLocale } from "@repo/lib/locales";
 import { CommunityDonateForm } from "./donate-form";
+import { FamilyTeaser } from "./family-teaser";
 import { HiddenElf } from "@/components/hidden-elf";
 import { Illustration } from "@/components/illustration";
 import { PICTURES } from "@/lib/illustrations";
@@ -101,9 +102,14 @@ async function Content({ searchParams }: Pick<Props, "searchParams">) {
 
 export default function CommunityDonatePage({ searchParams }: Props) {
   return (
-    <main className="relative mx-auto w-full max-w-xl flex-1 p-6">
+    // Two columns on a wide screen: the teaser on the LEFT, the giving form on the right (owner 2026-12-25). On a
+    // phone they stack, teaser first. The teaser has its own <Suspense>: it reads the total from the database.
+    <main className="relative mx-auto grid w-full max-w-5xl flex-1 items-start gap-6 p-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,36rem)]">
+      <Suspense fallback={null}>
+        <FamilyTeaser />
+      </Suspense>
       {/* No <SeasonGate> here on purpose: community gifts are open all year (see the top of this file). */}
-      <Card>
+      <Card className="lg:col-start-2">
         {/* Secret Santa picture (Firefly 2026-12-05), decorative. */}
         <Illustration picture={PICTURES.secretSanta} sizes="(min-width: 640px) 528px, 90vw" className="mb-5 rounded-2xl" />
         <Heading />

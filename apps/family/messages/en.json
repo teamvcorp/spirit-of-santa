@@ -630,6 +630,14 @@
     "howNearMe": "Gifts to kids near you are pooled by ZIP code and shared equally among the kids registered there on {day}. {fee} of each of those gifts supports running Spirit of Santa; the rest becomes Christmas Magic ({rate} = 1 Christmas Magic).",
     "charity": "Spirit of Santa is a program of {orgName} (EIN {ein}), a 501(c)(3) nonprofit. You'll get a tax receipt by email.",
     "raised": "Given toward the {year} season so far: {amount}",
+    "teaser": {
+      "title": "Fund a family's whole Christmas",
+      "body": "Every {amount} given is enough Christmas Magic for one family's Christmas.",
+      "count": "{count, plural, =0 {Be the first to support a family for Christmas {year}.} one {Gifts so far are enough to support # family for Christmas {year}.} other {Gifts so far are enough to support # families for Christmas {year}.}}",
+      "next": "{amount} more supports the next family.",
+      "barLabel": "Progress toward the next family",
+      "note": "This is an estimate. Gifts to kids are shared equally among the registered children; gifts to the whole program help wherever they are needed most."
+    },
     "who": "Who should your gift help?",
     "all": "All children",
     "zipChoice": "Children in one ZIP code",

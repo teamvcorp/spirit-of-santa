@@ -51,3 +51,15 @@ export function checkDesignation(m: { designation?: DonationDesignation; zip?: s
 export function giftMoment(p: { paidAt?: Date | null; succeededAt?: Date | null; createdAt?: Date | null }, fallback: Date = new Date()): Date {
   return p.paidAt ?? p.succeededAt ?? p.createdAt ?? fallback;
 }
+
+/**
+ * /donate teaser (owner 2026-12-25): how many families the pool's gifts are enough for at `perFamilyCents` each, and
+ * how far along the NEXT family is (for the progress bar). Pure, whole cents; bad input counts as nothing given.
+ * `percent` is 0-99: a full bar never shows, because a completed family rolls over into `families`.
+ */
+export function familiesSupported(totalCents: number, perFamilyCents: number): { families: number; towardNextCents: number; toGoCents: number; percent: number } {
+  const per = Number.isSafeInteger(perFamilyCents) && perFamilyCents > 0 ? perFamilyCents : 1;
+  const total = Number.isSafeInteger(totalCents) && totalCents > 0 ? totalCents : 0;
+  const towardNextCents = total % per;
+  return { families: Math.floor(total / per), towardNextCents, toGoCents: per - towardNextCents, percent: Math.floor((towardNextCents * 100) / per) };
+}

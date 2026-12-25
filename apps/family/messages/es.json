@@ -630,6 +630,14 @@
     "howNearMe": "El {day}, las donaciones para los niños cerca de ti se juntan por código postal y se reparten en partes iguales entre los niños registrados ahí. El {fee} de cada una de esas donaciones ayuda a mantener Spirit of Santa; el resto se convierte en Magia Navideña ({rate} = 1 de Magia Navideña).",
     "charity": "Spirit of Santa es un programa de {orgName} (EIN {ein}), una organización sin fines de lucro 501(c)(3). Recibirás un recibo para impuestos por correo electrónico.",
     "raised": "Donado para la temporada {year} hasta ahora: {amount}",
+    "teaser": {
+      "title": "Financia toda la Navidad de una familia",
+      "body": "Cada {amount} donados alcanzan para la Magia Navideña de la Navidad de una familia.",
+      "count": "{count, plural, =0 {Sé la primera persona en apoyar a una familia para la Navidad de {year}.} one {Lo donado hasta ahora alcanza para apoyar a # familia en la Navidad de {year}.} other {Lo donado hasta ahora alcanza para apoyar a # familias en la Navidad de {year}.}}",
+      "next": "Con {amount} más se apoya a la siguiente familia.",
+      "barLabel": "Avance hacia la siguiente familia",
+      "note": "Es un cálculo aproximado. Lo donado a los niños se reparte por igual entre los niños registrados; lo donado a todo el programa ayuda donde más se necesita."
+    },
     "who": "¿A quién quieres ayudar?",
     "all": "A todos los niños",
     "zipChoice": "A los niños de un código postal",

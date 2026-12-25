@@ -33,6 +33,7 @@ import { normalizeObjectId } from "@repo/lib/ids";
 import { localizePath } from "@repo/i18n/paths";
 import { DEFAULT_LOCALE, isLocale } from "@repo/lib/locales";
 import { DAY_MS } from "@repo/lib/time";
+import { LOCKED_NOT_BOUGHT_ALERT_DAYS } from "@repo/lib/limits";
 import { getSeasonState } from "@repo/stores/season";
 import { canShipGift, newestShippableYear, shipLate, startOfDayInZone } from "@repo/lib/season";
 import { formatLongDate } from "@repo/lib/format";
@@ -410,7 +411,21 @@ export type AdminFulfilmentRow = {
    * the most Spirit of Santa pays for it. productUrl is null when the stored link fails the allowlist check
    * (re-checked here so hand-made data can never become a clickable bad link).
    */
-  toBuy?: { retailer: string; productUrl: string | null; priceCents: number; maxCostCents: number; lockedAt: Date | null };
+  toBuy?: {
+    retailer: string;
+    productUrl: string | null;
+    /** What the gift was FUNDED at (its price part; fixed when it became fully funded). */
+    priceCents: number;
+    maxCostCents: number;
+    lockedAt: Date | null;
+    /** Whole days since it was secured (margin: the longer it waits, the further the retailer's price can drift). */
+    daysLocked: number;
+    /**
+     * Soft prices: the item's CURRENT price if a price check validated it AFTER this gift was secured, else null.
+     * Higher than priceCents = the retailer got dearer since: buy this one first (the list is sorted that way).
+     */
+    nowPriceCents: number | null;
+  };
   /** A house-store gift already bought online (in transit / to send): vendor + order number to match the package. */
   boughtOnline?: { vendor: string; vendorOrderRef: string; actualCostCents: number };
 };
@@ -449,6 +464,8 @@ type AdminRaw = RawWish & {
   surprise?: boolean;
   orderedOnline?: { vendor: string; vendorOrderRef: string; actualCostCents: number } | null;
   costCentipoints?: number;
+  priceCents?: number | null;
+  wrapCents?: number | null;
 };
 export const ADMIN_LIMIT = 300;
 
@@ -501,7 +518,7 @@ async function recipients(rows: { kidId: unknown; familyId: unknown }[]) {
  */
 export async function adminFulfilment(adminId: string, now = new Date()): Promise<AdminFulfilment> {
   await connectDb();
-  const fields = "itemId storeId kidId familyId status needsSubstitute fullyFundedAt lockedAt shippedAt trackingNote receivedAt deliveredAt familyNotifiedAt familyNoticeSkippedAt familyDeletedAt surprise costCentipoints orderedOnline ref";
+  const fields = "itemId storeId kidId familyId status needsSubstitute fullyFundedAt lockedAt shippedAt trackingNote receivedAt deliveredAt familyNotifiedAt familyNoticeSkippedAt familyDeletedAt surprise costCentipoints priceCents wrapCents orderedOnline ref";
   // Snap a Gift S3: the house store's ids (none before the seed script ran → `$in: []` matches nothing).
   const house = await platformStoreIds();
   const season = await getSeasonState(now);
@@ -544,13 +561,18 @@ export async function adminFulfilment(adminId: string, now = new Date()): Promis
   /** One "To buy online" row's buying facts. Gift price = the cost snapshot (1 centipoint = 1 retail cent). */
   const toBuy = (r: AdminRaw): NonNullable<AdminFulfilmentRow["toBuy"]> => {
     const l = listings.get(String(r.itemId));
-    const priceCents = r.costCentipoints ?? 0;
+    // The PRICE part only (never the wrapping fee: that is ours and has nothing to do with what the retailer may cost).
+    const priceCents = r.priceCents ?? (r.costCentipoints ?? 0) - (r.wrapCents ?? 0);
+    const securedAt = r.fullyFundedAt ?? r.lockedAt ?? null;
+    const validatedLater = !!l?.checkedAt && !!securedAt && new Date(l.checkedAt).getTime() > new Date(securedAt).getTime();
     return {
       retailer: l?.retailer ?? "",
       productUrl: l?.productUrl && isRetailerProductUrl(l.productUrl) ? l.productUrl : null,
       priceCents,
       maxCostCents: maxOnlineCostCents(priceCents),
       lockedAt: r.lockedAt ?? null,
+      daysLocked: r.lockedAt ? Math.max(0, Math.floor((now.getTime() - new Date(r.lockedAt).getTime()) / DAY_MS)) : 0,
+      nowPriceCents: validatedLater && l?.priceCents ? l.priceCents : null,
     };
   };
   const retryUntil = (d: Date | null | undefined) => (d ? new Date(d).getTime() + FAMILY_NOTICE_RETRY_DAYS * DAY_MS : 0);
@@ -580,7 +602,11 @@ export async function adminFulfilment(adminId: string, now = new Date()): Promis
     };
   };
   const list = ([rows, total]: [AdminRaw[], number], who: boolean, withAddress = false): AdminList => ({ rows: rows.map((r) => toRow(r, who, withAddress)), total });
-  const buyList: AdminList = { rows: toBuyOnline[0].map((r) => ({ ...toRow(r, true), toBuy: toBuy(r) })), total: toBuyOnline[1] };
+  // Owner 2026-12-25 (margin): most-drifted first (the retailer's price rose the most since the gift was secured),
+  // then the oldest. The database already returned the OLDEST ADMIN_LIMIT rows; this only reorders those.
+  const drift = (r: AdminFulfilmentRow) => Math.max(0, (r.toBuy?.nowPriceCents ?? 0) - (r.toBuy?.priceCents ?? 0));
+  const buyRows = toBuyOnline[0].map((r) => ({ ...toRow(r, true), toBuy: toBuy(r) })).sort((a, b) => drift(b) - drift(a));
+  const buyList: AdminList = { rows: buyRows, total: toBuyOnline[1] };
   return {
     toBuyOnline: buyList,
     substitutes: list(substitutes, false),
@@ -594,11 +620,30 @@ export async function adminFulfilment(adminId: string, now = new Date()): Promis
 }
 
 /** Admin-only buying facts of house-store items (one query). Never sent to a family page. */
-async function onlineListings(ids: unknown[]): Promise<Map<string, { retailer?: string; productUrl?: string }>> {
+async function onlineListings(ids: unknown[]): Promise<Map<string, { retailer?: string; productUrl?: string; priceCents?: number; checkedAt?: Date | null }>> {
   const unique = [...new Set(ids.map(String))];
   if (unique.length === 0) return new Map();
-  const items = await Item.find({ _id: trusted({ $in: unique }) }).select("retailer productUrl").lean<{ _id: unknown; retailer?: string; productUrl?: string }[]>();
-  return new Map(items.map((i) => [String(i._id), { retailer: i.retailer, productUrl: i.productUrl }]));
+  const items = await Item.find({ _id: trusted({ $in: unique }) })
+    .select("retailer productUrl priceCents soft.checkedAt soft.flagReason")
+    .lean<{ _id: unknown; retailer?: string; productUrl?: string; priceCents?: number; soft?: { checkedAt?: Date | null; flagReason?: string | null } }[]>();
+  // A flagged item's stored price is the OLD one (rule 4), so it says nothing about "now": no current price then.
+  return new Map(items.map((i) => [String(i._id), { retailer: i.retailer, productUrl: i.productUrl, priceCents: i.priceCents, checkedAt: i.soft?.flagReason ? null : (i.soft?.checkedAt ?? null) }]));
+}
+
+/**
+ * Owner 2026-12-25 (margin protection): Elf Shop gifts whose Christmas Magic is SPENT (locked) but that nobody has
+ * bought yet for more than LOCKED_NOT_BOUGHT_ALERT_DAYS. The longer a secured gift waits, the more the retailer's
+ * price can drift above what the family paid, and a locked gift is never reopened or charged again: the only cure is
+ * to buy it. A count only (the daily job logs it loudly): no personal data.
+ */
+export async function lockedNotBoughtCount(now = new Date()): Promise<{ count: number; days: number }> {
+  await connectDb();
+  const house = await platformStoreIds();
+  const count =
+    house.length === 0
+      ? 0
+      : await WishListItem.countDocuments({ storeId: trusted({ $in: house }), status: "locked", needsSubstitute: trusted({ $ne: true }), familyDeletedAt: null, lockedAt: trusted({ $lt: new Date(now.getTime() - LOCKED_NOT_BOUGHT_ALERT_DAYS * DAY_MS) }) });
+  return { count, days: LOCKED_NOT_BOUGHT_ALERT_DAYS };
 }
 
 export type AdminStepResult = { ok: true } | { ok: false; error: "notFound" | "changed" };

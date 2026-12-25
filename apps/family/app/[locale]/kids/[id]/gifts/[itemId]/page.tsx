@@ -101,6 +101,8 @@ async function Content({ params }: Pick<Props, "params">) {
             {gift.description && <p className="whitespace-pre-line">{gift.description}</p>}
             <p className="text-sm">{t("youHave", { name: kid.firstName, points: formatPoints(kid.availableCentipoints) })}</p>
             <p className="text-sm text-muted">{t(gift.favorite ? "favoriteHowFunding" : "howFunding")}</p>
+            {/* Soft prices rule 11: say BEFORE the add that this price follows the retailers until the gift is fully funded. */}
+            {gift.favorite && <p className="text-sm text-muted" data-testid="soft-price-note">{t("softPriceNote")}</p>}
             <AddGiftForm kidId={kid.id} itemId={gift.id} blocked={blocked} cap={kid.itemCap} />
           </div>
         </div>

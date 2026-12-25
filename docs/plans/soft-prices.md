@@ -1,6 +1,8 @@
 # Elf Shop soft prices: highest validated retailer price (owner 2026-12-25)
 
-**Status:** P1 built (offers, pure price rule, the daily check, admin screens, buffer setting). P2 - P4 follow.
+**Status:** P1 built (offers, pure price rule, the daily check, admin screens, buffer setting). P2 built (the engine
+follows the soft price until fully funded, "checking the price" wait + priority check, pay-up checks before it charges,
+freeze hold, the 14-day gate removed, margin watch on "to buy"; E2E `scripts/e2e/browser-soft-funding.ts`). P3 - P4 follow.
 Local branch `soft-prices`. Slices P1 -> P4, each built and tested.
 
 ## Owner request

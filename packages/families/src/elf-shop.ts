@@ -23,7 +23,7 @@
 import "server-only";
 import { z } from "zod";
 import { hitRateLimit } from "@repo/auth/rate-limit";
-import { AuditLog, connectDb, Item, Kid, trusted, withTransaction, type DbSession } from "@repo/db";
+import { AuditLog, connectDb, Item, Kid, trusted, WishListItem, withTransaction, type DbSession } from "@repo/db";
 import type { ITEM_STATUSES } from "@repo/db";
 import { normalizeObjectId } from "@repo/lib/ids";
 import {
@@ -36,7 +36,6 @@ import {
 import {
   addToShopSchema,
   favoriteRepriceSchema,
-  isListingStale,
   isRetailerImageUrl,
   PHOTO_AI_AGE_GRADES,
   productKey as productKeyOf,
@@ -70,13 +69,15 @@ const PUBLIC = () => ({ privateForKidId: null, "favorite.source": trusted({ $exi
 
 /**
  * THE check a Kids' favorite must pass inside the engine's add transaction (READ-ONLY, like PhotoGiftGate): the kill
- * switch is on, and the item is still a shared public listing whose price an admin or the daily re-check confirmed
- * within PHOTO_GIFT_LISTING_DAYS (isListingStale: the same freshness rule as a photo gift's listing).
+ * switch is on, and the item is still a shared public listing (a flagged one is "hidden", so it fails here).
+ * Soft prices rule 8 (owner 2026-12-25): the old 14-day price-freshness part of this gate is GONE. Freshness is now
+ * checked where the money is committed: a gift only LOCKS on a price validated within SOFT_PRICE_FUNDING_FRESH_HOURS
+ * (engine allocateForKid: otherwise it waits for a priority price check). Safety attestations and the recall check
+ * are separate rules and are unchanged.
  */
-export const favoriteGate: FavoriteGate = async ({ session, itemId, now }) => {
+export const favoriteGate: FavoriteGate = async ({ session, itemId }) => {
   if (!(await photoGiftsSwitchOn(session))) return false;
-  const it = await Item.findOne({ _id: itemId, status: "active", ...PUBLIC() }).select("favorite.checkedAt").session(session).lean<{ favorite?: { checkedAt?: Date } }>();
-  return !!it?.favorite?.checkedAt && !isListingStale(it.favorite.checkedAt, now);
+  return !!(await Item.exists({ _id: itemId, status: "active", ...PUBLIC() }).session(session));
 };
 
 /**
@@ -342,7 +343,7 @@ export async function addToShop(adminId: string, raw: unknown, deps: PictureDeps
 
 // ── Admin: share on/off, re-price ────────────────────────────────────────────────────────────────────────────────
 
-export type ShopChangeResult = { ok: true } | { ok: false; error: "notFound" | "changed" | "needsReprice" | "invalid" | "recallCheck" };
+export type ShopChangeResult = { ok: true } | { ok: false; error: "notFound" | "changed" | "needsReprice" | "invalid" | "recallCheck" | "childrenWaiting" };
 
 /**
  * Share on/off (owner: "Admin can untick 'Share as a Kids' favorite'"). Compare-and-set on the status the admin SAW.
@@ -350,7 +351,7 @@ export type ShopChangeResult = { ok: true } | { ok: false; error: "notFound" | "
  * are their own records with their own price). On: archived → active, only if no re-check flag and the price check is
  * still fresh (else "needsReprice": re-price instead, which re-checks it).
  */
-export async function setFavoriteShared(adminId: string, rawItemId: string, on: unknown, seenStatus: unknown, now = new Date()): Promise<ShopChangeResult> {
+export async function setFavoriteShared(adminId: string, rawItemId: string, on: unknown, seenStatus: unknown): Promise<ShopChangeResult> {
   const admin = normalizeObjectId(adminId);
   const id = normalizeObjectId(rawItemId);
   const seen = z.enum(["active", "hidden", "archived"]).safeParse(seenStatus);
@@ -361,7 +362,12 @@ export async function setFavoriteShared(adminId: string, rawItemId: string, on: 
   const it = await Item.findOne({ _id: id, storeId: houseId, ...PUBLIC() }).select("status favorite.checkedAt favorite.flagReason").lean<{ status: string; favorite: { checkedAt?: Date; flagReason?: string } }>();
   if (!it) return { ok: false, error: "notFound" };
   if (it.status !== seen.data || (on ? it.status !== "archived" : it.status === "archived")) return { ok: false, error: "changed" };
-  if (on && (it.favorite.flagReason || isListingStale(it.favorite.checkedAt, now))) return { ok: false, error: "needsReprice" };
+  // Rule 8: an old price check no longer blocks sharing (the price is checked when a gift is funded). A FLAGGED item
+  // still needs the admin's price decision first.
+  if (on && it.favorite.flagReason) return { ok: false, error: "needsReprice" };
+  // A child whose gift of this item is still collecting or waiting for its price check would be stranded if the item
+  // left the shop (a gift only locks while its item is shown). Settle the price first (accept / keep), then un-share.
+  if (!on && (await WishListItem.exists({ itemId: id, soft: true, status: "active" }))) return { ok: false, error: "childrenWaiting" };
   const to = on ? "active" : "archived";
   return withTransaction(async (session) => {
     const r = await Item.updateOne({ _id: id, storeId: houseId, status: seen.data, ...PUBLIC() }, { $set: { status: to } }, { session });

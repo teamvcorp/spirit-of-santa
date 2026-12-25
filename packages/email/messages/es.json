@@ -126,7 +126,8 @@
       "magic": "{points} de Magia Navideña",
       "snapMissed": "{count, plural, one {# regalo de Foto de un regalo que los duendes no pudieron conseguir} other {# regalos de Foto de un regalo que los duendes no pudieron conseguir}}",
       "deeds": "{count, plural, one {# buena acción agradecida} other {# buenas acciones agradecidas}}",
-      "offersWaiting": "{count, plural, one {# oferta de buena acción espera tu respuesta en el área de padres.} other {# ofertas de buenas acciones esperan tu respuesta en el área de padres.}}"
+      "offersWaiting": "{count, plural, one {# oferta de buena acción espera tu respuesta en el área de padres.} other {# ofertas de buenas acciones esperan tu respuesta en el área de padres.}}",
+      "priceUp": "{count, plural, one {# regalo necesita un poco más de Magia Navideña porque subió el precio en la tienda} other {# regalos necesitan un poco más de Magia Navideña porque subió el precio en la tienda}}"
     },
     "cutoffReminder": {
       "subject": "Las listas de deseos se congelan el {date}",

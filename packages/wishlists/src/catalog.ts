@@ -32,7 +32,7 @@ import { isPlatformStore, privateItemVisibleTo } from "@repo/lib/store";
 import { getSeasonState } from "@repo/stores/season";
 import { christmasMagicDonorStoreIds } from "@repo/stores/partners";
 import { partnerStoreFilter } from "@repo/stores/house-store";
-import { ageGradesFor, GIFT_AGE_FILTERS, isListingStale, RETAILER_IDS, type FavoriteSource } from "@repo/lib/photo-gifts";
+import { ageGradesFor, GIFT_AGE_FILTERS, RETAILER_IDS, type FavoriteSource } from "@repo/lib/photo-gifts";
 import { CAP_STATUSES, countsTowardCap, isRemovable, maskSurprise } from "./rules.ts";
 import { publicWishedBy, wishedByCounts } from "./wished-by.ts";
 import { waitingPhotoRequests } from "./slots.ts";
@@ -294,8 +294,8 @@ export async function giftDetail(
   // Elf Shop is open (S6: the page checks the kill switch, which lives in @repo/payments). Default closed, so the
   // parent's surprise page (and any other caller) shows "not found" for a guessed house item id.
   if (isPlatformStore(g.store.kind) && g.privateForKidId == null) {
-    // Same freshness rule as the add gate (a price nobody confirmed lately can't be added, so it doesn't open).
-    if (!favoritesOpen || !g.favorite?.source || isListingStale(g.favorite.checkedAt, now)) return null;
+    // Soft prices rule 8: no price-age rule here any more (the price is validated when the gift is funded).
+    if (!favoritesOpen || !g.favorite?.source) return null;
     const wishedBy = g.productKey ? publicWishedBy((await wishedByCounts([g.productKey], year)).get(g.productKey) ?? 0) : null;
     return { ...toCard(g), description: g.description || undefined, favorite: g.favorite.source, ...(wishedBy ? { wishedBy } : {}) };
   }
@@ -318,6 +318,11 @@ export type WishRow = {
   viewable: boolean;
   /** Added by a parent as a surprise (owner 2026-11-08). Unless revealed, name/photo/store/itemId are blank. */
   surprise: boolean;
+  /**
+   * Soft prices (Elf Shop gifts only, while still "active"): "checking" = it has all its Christmas Magic and waits
+   * for its price check before it is secured (rule 7); "wentUp" = the price rose and it needs a little more.
+   */
+  priceState?: "checking" | "wentUp";
 };
 
 /**
@@ -355,6 +360,9 @@ export async function kidWishList(
     status: string;
     needsSubstitute?: boolean;
     surprise?: boolean;
+    soft?: boolean;
+    priceCheckSince?: Date | null;
+    priceUpAt?: Date | null;
     item?: { name: string; status?: string; photo?: { url?: string } | null };
     store?: { name: string; status?: string };
   }>([
@@ -379,6 +387,13 @@ export async function kidWishList(
       removable: seasonOpen && isRemovable(w.status),
       viewable: w.item?.status === "active" && w.store?.status === "approved",
       surprise: Boolean(w.surprise),
+      ...(w.soft && w.status === "active"
+        ? w.fundedCentipoints >= w.costCentipoints || w.priceCheckSince
+          ? { priceState: "checking" as const }
+          : w.priceUpAt
+            ? { priceState: "wentUp" as const }
+            : {}
+        : {}),
     }),
   ).map((r) => (reveal ? r : maskSurprise(r)));
   // Same waiting count as the engine's cap check (slots.ts), so the "list is full" hint never disagrees with Add.

@@ -16,7 +16,7 @@ import { connection } from "next/server";
 import { getFormatter, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { requireRole } from "@repo/auth";
-import { PHOTO_GIFT_LISTING_DAYS, SOFT_PRICE_AUTO_MOVE_BPS, SOFT_PRICE_MAX_OFFERS } from "@repo/lib/limits";
+import { SOFT_PRICE_AUTO_MOVE_BPS, SOFT_PRICE_MAX_OFFERS } from "@repo/lib/limits";
 import { calendarDateIn, isoDay } from "@repo/lib/season";
 import { formatCents } from "@repo/lib/format";
 import { retailerName } from "@repo/lib/photo-gifts";
@@ -26,7 +26,7 @@ import { shopAddSeason } from "@repo/stores/elf-shop-carry";
 import { getSeasonState } from "@repo/stores/season";
 import { Alert } from "@repo/ui/alert";
 import { Card } from "@repo/ui/card";
-import { adminShopItems, type ShopRow } from "@repo/wishlists/favorites";
+import { adminPrivateWaiting, adminShopItems, type ShopRow } from "@repo/wishlists/favorites";
 import { authOptions } from "@/auth";
 import { AddOfferForm, AddToShopTools, CarryOverPanel, CheckNowButton, RemoveOfferButton, RepriceForm, ReviewPriceButtons, ShareButton } from "./forms";
 import { ShopNav } from "./shop-nav";
@@ -44,9 +44,9 @@ const STATUS: Record<ShopRow["share"], "active" | "hidden" | "archived"> = { sha
 async function Content() {
   await connection();
   await requireRole(authOptions, "admin");
-  const [rows, switchOn, season, carry, t, format] = await Promise.all([adminShopItems(), photoGiftsSwitchOn(), getSeasonState(), elfShopCarryPending(), getTranslations("Shop"), getFormatter()]);
-  // Shared items families can't see yet: the price check is older than the listing window (after the Jan 1 copy that
-  // is most of the shop, until the daily check has worked through it or the admin re-prices).
+  const [rows, privateRows, switchOn, season, carry, t, format] = await Promise.all([adminShopItems(), adminPrivateWaiting(), photoGiftsSwitchOn(), getSeasonState(), elfShopCarryPending(), getTranslations("Shop"), getFormatter()]);
+  // Shared items whose routine price check is due (after the Jan 1 copy that is most of the shop, until the daily
+  // check has worked through it). Families see them; a gift is only secured after a fresh check (soft prices rule 7).
   const due = rows.filter((r) => r.priceCheckDue).length;
   const today = isoDay(calendarDateIn(new Date()));
   return (
@@ -56,7 +56,7 @@ async function Content() {
           is saved now and children can add it once the season opens (the wish-list engine enforces that, not this page). */}
       {!shopAddSeason(season).kidsCanAddNow && (
         <Alert>
-          <span data-testid="shop-season-note">{t("addAnyTime", { days: PHOTO_GIFT_LISTING_DAYS })}</span>
+          <span data-testid="shop-season-note">{t("addAnyTime")}</span>
         </Alert>
       )}
 
@@ -69,6 +69,37 @@ async function Content() {
       {/* Review 2026-12-22: the automatic copy runs Jan 1 – Mar 31 only; a person can always do it (same function).
           Shows itself only while last season's items are waiting (or to report what a press just did). */}
       <CarryOverPanel waiting={carry.pending} />
+
+      {/* One-child photo gifts are not in the list below (they are private), but their price can be flagged too. */}
+      {privateRows.length > 0 && (
+        <Card data-testid="shop-private-waiting">
+          <h2 className="mb-1 text-lg font-semibold">{t("privateTitle")}</h2>
+          <p className="mb-3 text-sm text-muted">{t("privateIntro")}</p>
+          <ul className="flex flex-col gap-4">
+            {privateRows.map((p) => (
+              <li key={p.id} className="flex flex-col gap-2 border-t border-current/20 pt-4 first:border-0 first:pt-0" data-testid="private-row" data-id={p.id} data-flag={p.flagReason ?? ""}>
+                <p className="font-semibold">
+                  {p.name} · {formatCents(p.priceCents)}
+                </p>
+                {p.flagReason && (
+                  <Alert tone="error">
+                    <span data-testid="private-flag" data-reason={p.flagReason}>
+                      {t(`flags.${p.flagReason}`, { seen: "?", pending: p.pendingCents ? formatCents(p.pendingCents) : "?", confirmed: formatCents(p.confirmedCents), limit: SOFT_PRICE_AUTO_MOVE_BPS / 100 })}
+                    </span>
+                  </Alert>
+                )}
+                {p.childrenWaiting > 0 && (
+                  <p className="text-sm font-semibold" data-testid="private-child-waiting">
+                    {t("childWaiting", { count: p.childrenWaiting })}
+                  </p>
+                )}
+                {p.childrenCollecting > 0 && <p className="text-sm">{t("childCollecting", { count: p.childrenCollecting })}</p>}
+                {p.flagReason ? <ReviewPriceButtons id={p.id} priceCents={p.priceCents} pendingCents={p.flagReason === "price_jump" ? (p.pendingCents ?? 0) : 0} /> : <CheckNowButton id={p.id} />}
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
 
       <Card data-testid="shop-items">
         <h2 className="mb-1 text-lg font-semibold">{t("itemsTitle")}</h2>
@@ -116,7 +147,18 @@ async function Content() {
                   </Alert>
                 )}
                 {/* Rule 10: beyond the automatic limit → accept the new price, keep the old one, or stop sharing (below). */}
-                {r.flagReason === "price_jump" && r.pendingCents !== null && <ReviewPriceButtons id={r.id} priceCents={r.priceCents} pendingCents={r.pendingCents} />}
+                {r.flagReason && <ReviewPriceButtons id={r.id} priceCents={r.priceCents} pendingCents={r.flagReason === "price_jump" ? (r.pendingCents ?? 0) : 0} />}
+                {/* Owner 2026-12-25: a child who has the Magic must never wait unseen. Loud, first in the list when flagged. */}
+                {r.childrenWaiting > 0 && (
+                  <Alert tone="error">
+                    <span data-testid="shop-child-waiting" data-count={r.childrenWaiting}>{t("childWaiting", { count: r.childrenWaiting })}</span>
+                  </Alert>
+                )}
+                {r.childrenCollecting > 0 && (
+                  <p className="text-sm" data-testid="shop-child-collecting" data-count={r.childrenCollecting}>
+                    {t("childCollecting", { count: r.childrenCollecting })}
+                  </p>
+                )}
                 {r.waitingCheck && (
                   <p className="text-sm font-semibold" data-testid="shop-waiting-check">
                     {t("waitingCheck")}

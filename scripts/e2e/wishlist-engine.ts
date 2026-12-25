@@ -12,7 +12,7 @@ import { randomBytes } from "node:crypto";
 import Stripe from "stripe";
 import mongooseLib from "mongoose";
 import { connectDb, Family, Item, Kid, Payment, Season, Store, StripeEvent, Transaction, trusted, User, WishListItem } from "@repo/db";
-import { getSeasonYear } from "@repo/lib/season";
+import { calendarDateIn, getSeasonYear, isoDay } from "@repo/lib/season";
 import { buildPaymentMetadata } from "@repo/payments/checkout";
 import { addToList, lockFundedItems, removeFromList } from "@repo/wishlists/engine";
 import { expectedBalances } from "@repo/wishlists/ledger-check";
@@ -33,6 +33,9 @@ const oid = () => new mongooseLib.Types.ObjectId();
 const mongoose = await connectDb();
 if (!mongoose.connection.name.endsWith("_dev")) throw new Error("refusing: not a *_dev database");
 const savedSeason = await Season.collection.findOne({ year });
+// The script needs the season OPEN: open it in the dev database (run on any calendar day; restored in finally).
+await Season.collection.deleteOne({ year });
+await Season.collection.insertOne({ year, freezeDate: isoDay(calendarDateIn(new Date(Date.now() + 20 * 86_400_000))), forceFrozen: false });
 
 const user = await User.create({ email: `e2e-wl-${tag}@spiritofsanta.test`, passwordHash: "x".repeat(60), role: "parent", status: "active" });
 const fam = await Family.create({ ownerUserId: user._id, familyName: `WL${tag}`, consent: { version: "test", acceptedAt: new Date() } });

@@ -300,13 +300,14 @@ try {
   await page.goto(`${base}/kids/${K}`);
   await page.locator('main:visible [data-testid="wish-count"]').waitFor({ timeout: 60_000 });
   check("child: no tile and no text for the rejected request (2 'checking' tiles only)", (await page.locator('main:visible [data-testid="snap-tile"]').count()) === 2 && !(await page.content()).includes(BRAND));
-  // 8b. S5 review: a PRICED request whose price is stale (being re-checked) shows "checking", never "Needs 0 more".
+  // 8b. Soft prices rule 8 (owner 2026-12-25): a PRICED request with an OLD price (15 days) still tells the child what
+  // it needs (no 14-day gate, no second manual pricing); never "Needs 0 more".
   const oneWaiting = await PhotoGiftRequest.findOne({ kidId: K, status: "pending_admin" }).select("_id").lean<{ _id: unknown }>();
   await PhotoGiftRequest.updateOne({ _id: String(oneWaiting!._id) }, { $set: { status: "ready_needs_magic", listing: { retailer: "lego", listPriceCents: 900, taxShipCents: 0, bufferBps: 1000, priceCents: 1000, exactMatch: true, displayName: "Tile", capturedAt: new Date(Date.now() - 15 * DAY_MS) } } });
   await page.goto(`${base}/kids/${K}`);
   await page.locator('main:visible [data-testid="wish-count"]').waitFor({ timeout: 60_000 });
   const kinds = await page.locator('main:visible [data-testid="snap-tile"]').evaluateAll((els) => els.map((e) => e.getAttribute("data-kind")));
-  check("a stale priced request shows 'checking' (2 'checking' tiles, no 'needs' tile)", kinds.length === 2 && kinds.every((k) => k === "checking") && !(await page.content()).includes("Needs 0"), JSON.stringify(kinds));
+  check("a priced request with a 15-day-old price shows what it needs (1 'needs' tile, 1 'checking'), never 'Needs 0'", kinds.length === 2 && kinds.filter((k) => k === "needsMagic").length === 1 && kinds.filter((k) => k === "checking").length === 1 && !(await page.content()).includes("Needs 0"), JSON.stringify(kinds));
   // …and the PARENT area always says where a priced gift is (S5 review: no silent disappearing after "Yes").
   await page.goto(`${base}/parent`);
   const waitingItem = page.locator('main:visible [data-testid="snap-waiting-item"]');

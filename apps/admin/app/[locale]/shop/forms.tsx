@@ -285,7 +285,8 @@ export function ReviewPriceButtons({ id, priceCents, pendingCents }: { id: strin
       <p className="font-semibold">{t("reviewTitle")}</p>
       {state.status === "error" && state.error && <Alert tone="error">{t(`rowErrors.${state.error}`)}</Alert>}
       <div className="flex flex-wrap gap-3">
-        {(["accept", "keep"] as const).map((decision) => (
+        {/* "Accept" needs a found price: only a price_jump flag has one. "Keep" works for every flag reason. */}
+        {(pendingCents > 0 ? (["accept", "keep"] as const) : (["keep"] as const)).map((decision) => (
           <form key={decision} action={action} data-testid={`review-${decision}`}>
             <input type="hidden" name="id" value={id} />
             <input type="hidden" name="decision" value={decision} />

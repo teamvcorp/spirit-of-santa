@@ -224,6 +224,12 @@ export const SOFT_PRICE_FUNDING_FRESH_HOURS = 36;
  */
 export const SOFT_PRICE_PAYUP_FRESH_HOURS = 12;
 /**
+ * No AUTOMATIC price rise in the last hours of the pay-up days (nor after them): a parent who paid the missing amount
+ * must never find, with no time left to answer, that the gift "needs a little more". From then on a rise is flagged
+ * for the admin instead and the gift is held, not dropped. 24 h = longer than a Checkout page can stay open.
+ */
+export const SOFT_PRICE_NO_RISE_HOURS_BEFORE_PAYUP_END = 24;
+/**
  * Cost cap per check run: at most this many OFFER page reads (each one paid AI call with a web fetch). Priority
  * (funding) checks are served first; routine re-checks get what is left, and never more than FAVORITE_RECHECK_PER_RUN items.
  */

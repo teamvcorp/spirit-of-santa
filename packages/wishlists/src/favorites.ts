@@ -14,9 +14,9 @@
  * private copies (one per asking child) are counted, never listed.
  */
 import "server-only";
-import { connectDb, Item, toObjectId, trusted } from "@repo/db";
+import { connectDb, Item, toObjectId, trusted, WishListItem } from "@repo/db";
 import { ageGradesFor, isRetailerId, isRetailerProductUrl, type FavoriteFlagReason, type FavoriteSource, type RetailerId } from "@repo/lib/photo-gifts";
-import { FAVORITE_RECHECK_DAYS, PHOTO_GIFT_LISTING_DAYS } from "@repo/lib/limits";
+import { FAVORITE_RECHECK_DAYS } from "@repo/lib/limits";
 import { offersOfItem, softPrice, type OfferIgnoredReason, type OfferVerdict } from "@repo/lib/soft-price";
 import { DAY_MS } from "@repo/lib/time";
 import { getHouseStoreId } from "@repo/stores/house-store";
@@ -62,8 +62,7 @@ export async function kidsFavorites(query: Pick<GiftQuery, "q" | "age" | "retail
     priceCents: { $gt: 0 },
     privateForKidId: null,
     "favorite.source": { $exists: true },
-    // A price nobody confirmed within PHOTO_GIFT_LISTING_DAYS can't be added (favoriteGate), so it isn't shown either.
-    "favorite.checkedAt": { $gte: new Date(now.getTime() - PHOTO_GIFT_LISTING_DAYS * DAY_MS) },
+    // Soft prices rule 8: no price-age filter any more. The price is validated when a gift is funded, not when it is browsed.
   };
   if (query.q) match.$text = { $search: query.q };
   if (query.age) match.ageGrade = { $in: ageGradesFor(query.age) };
@@ -203,7 +202,61 @@ export type ShopRow = {
   pendingCents: number | null;
   /** A child has enough Christmas Magic and waits for this item's price check (rule 7). */
   waitingCheck: boolean;
+  /** How many children hold ALL the Magic for a gift of this item and wait for its price (check or admin review). */
+  childrenWaiting: number;
+  /** How many children have a gift of this item that came to need a little more (the price went up). */
+  childrenCollecting: number;
 };
+
+/**
+ * Per Elf Shop item: the children whose gift of it is still "active" (soft prices: waiting for the price, or
+ * collecting after a rise). Counts only; the small partial index on active Elf Shop gifts serves it.
+ */
+export async function softRowCounts(year: number): Promise<Map<string, { waiting: number; collecting: number }>> {
+  const rows = await WishListItem.find({ soft: true, status: "active", seasonYear: year })
+    .limit(20_000)
+    .select("itemId costCentipoints fundedCentipoints")
+    .lean<{ itemId: unknown; costCentipoints: number; fundedCentipoints: number }[]>();
+  const out = new Map<string, { waiting: number; collecting: number }>();
+  for (const r of rows) {
+    const c = out.get(String(r.itemId)) ?? { waiting: 0, collecting: 0 };
+    if (r.fundedCentipoints >= r.costCentipoints) c.waiting += 1;
+    else c.collecting += 1;
+    out.set(String(r.itemId), c);
+  }
+  return out;
+}
+
+/** A child's PRIVATE photo-gift item that needs the admin: its price check flagged it, or a child waits on it. */
+export type PrivateWaitingRow = { id: string; name: string; priceCents: number; confirmedCents: number; pendingCents: number | null; flagReason: FavoriteFlagReason | null; childrenWaiting: number; childrenCollecting: number };
+
+/**
+ * Admin /shop: one-child photo gifts with an ACTIVE gift row (waiting for its price or collecting) or a price flag
+ * that a child is affected by. Never a child's or family's name: the item's product name, prices and counts only.
+ */
+export async function adminPrivateWaiting(now = new Date()): Promise<PrivateWaitingRow[]> {
+  await connectDb();
+  const [{ year }, houseId] = await Promise.all([getSeasonState(now), getHouseStoreId()]);
+  if (!houseId) return [];
+  const counts = await softRowCounts(year);
+  if (counts.size === 0) return [];
+  const items = await Item.find({ _id: trusted({ $in: [...counts.keys()] }), storeId: houseId, privateForKidId: trusted({ $ne: null }) })
+    .limit(500)
+    .select("name priceCents soft")
+    .lean<{ _id: unknown; name: string; priceCents?: number; soft?: { confirmedCents?: number; pendingCents?: number; flagReason?: FavoriteFlagReason } }[]>();
+  return items
+    .map((i) => ({
+      id: String(i._id),
+      name: i.name,
+      priceCents: i.priceCents ?? 0,
+      confirmedCents: i.soft?.confirmedCents ?? i.priceCents ?? 0,
+      pendingCents: i.soft?.pendingCents ?? null,
+      flagReason: i.soft?.flagReason ?? null,
+      childrenWaiting: counts.get(String(i._id))?.waiting ?? 0,
+      childrenCollecting: counts.get(String(i._id))?.collecting ?? 0,
+    }))
+    .sort((a, b) => Number(!!b.flagReason) - Number(!!a.flagReason) || b.childrenWaiting - a.childrenWaiting);
+}
 
 /** One offer on the admin's item form. `ignored` = why it does not count toward the price right now (null = it counts). */
 export type ShopOffer = {
@@ -251,9 +304,10 @@ export async function adminShopItems(now = new Date()): Promise<ShopRow[]> {
         soft?: { confirmedCents?: number; pendingCents?: number; flagReason?: FavoriteFlagReason; priorityAt?: Date; checkedAt?: Date };
       }[]
     >();
-  const counts = await wishedByCounts(items.flatMap((i) => (i.productKey ? [i.productKey] : [])), year, { fresh: true });
+  const [counts, active] = await Promise.all([wishedByCounts(items.flatMap((i) => (i.productKey ? [i.productKey] : [])), year, { fresh: true }), softRowCounts(year)]);
   const rank: Record<ShareState, number> = { flagged: 0, shared: 2, unshared: 3, none: 4 };
-  const order = (r: ShopRow) => (r.priceCheckDue ? 1 : rank[r.share]);
+  // A flagged item a child is waiting on comes before every other one ("a child is waiting").
+  const order = (r: ShopRow) => (r.share === "flagged" && r.childrenWaiting > 0 ? -1 : r.priceCheckDue ? 1 : rank[r.share]);
   return items
     .map((i): ShopRow => {
       const retailer = isRetailerId(i.retailer) ? i.retailer : null;
@@ -292,6 +346,8 @@ export async function adminShopItems(now = new Date()): Promise<ShopRow[]> {
         confirmedCents: i.soft?.confirmedCents ?? i.priceCents ?? 0,
         pendingCents: i.soft?.pendingCents ?? null,
         waitingCheck: !!i.soft?.priorityAt,
+        childrenWaiting: active.get(String(i._id))?.waiting ?? 0,
+        childrenCollecting: active.get(String(i._id))?.collecting ?? 0,
         lastSeenCents: i.favorite.lastSeenCents ?? null,
         ageGrade: i.ageGrade ?? null,
         photoUrl: i.photo?.url ?? null,

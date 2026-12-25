@@ -23,7 +23,7 @@
 import "server-only";
 import { z } from "zod";
 import { hitRateLimit } from "@repo/auth/rate-limit";
-import { AuditLog, connectDb, Item, PhotoGiftRequest, trusted, withTransaction } from "@repo/db";
+import { AuditLog, connectDb, Item, PhotoGiftRequest, trusted, WishListItem, withTransaction } from "@repo/db";
 import type { ITEM_STATUSES } from "@repo/db";
 import { normalizeObjectId } from "@repo/lib/ids";
 import {
@@ -36,6 +36,8 @@ import {
   SOFT_PRICE_INLINE_CHECKS_PER_DAY,
   SOFT_PRICE_LOOKUPS_PER_RUN,
   SOFT_PRICE_MAX_OFFERS,
+  SOFT_PRICE_NO_RISE_HOURS_BEFORE_PAYUP_END,
+  SOFT_PRICE_PAYUP_FRESH_HOURS,
 } from "@repo/lib/limits";
 import { isRetailerProductUrl, MAX_ONLINE_COST_CENTS, PRODUCT_URL_MAX, productKey as productKeyOf, RETAILER_IDS, type FavoriteFlagReason, type RetailerId } from "@repo/lib/photo-gifts";
 import { payUpPeriod } from "@repo/lib/season";
@@ -45,6 +47,7 @@ import { getPriceBuffer, photoGiftsSwitchOn } from "@repo/payments/settings";
 import { getHouseStoreId } from "@repo/stores/house-store";
 import { getSeasonState } from "@repo/stores/season";
 import { recheckListing, type VisionMessagesClient } from "@repo/vision";
+import { settleItemRows } from "@repo/wishlists/engine";
 
 const HOUR_MS = 3_600_000;
 export const FUNDING_FRESH_MS = SOFT_PRICE_FUNDING_FRESH_HOURS * HOUR_MS;
@@ -156,16 +159,17 @@ type Reading = { verdict: OfferVerdict; listPriceCents: number | null; seenCents
 export type ItemCheckResult = { outcome: CheckOutcome["kind"] | "changed" | "busy" | "noOffers"; lookups: number; borrowed: boolean; priceCents?: number; moved?: "same" | "up" | "down" };
 
 /**
- * May a check RAISE a price right now? Only while families can still add Christmas Magic for this season: the season
- * is open, or it is frozen and the pay-up days are not over. After that a rise would strand a child who already has
- * enough, so checkOutcome flags it for the admin instead (the old price stays).
+ * May a check RAISE a price right now? Only while families can still answer it by adding Christmas Magic: the season
+ * is open, or it is frozen and the pay-up days have more than SOFT_PRICE_NO_RISE_HOURS_BEFORE_PAYUP_END hours left.
+ * After that a rise would strand a child who already has enough (or a parent who just paid), so checkOutcome flags it
+ * for the admin instead: the old price stays and the gift is HELD, not dropped (closeUnfunded).
  * Uses the calendar pay-up period (payUpPeriod): a late donation split can only make the real window LONGER, and then
  * the admin simply accepts the flagged rise; the automatic rule stays on the cautious side.
  */
 export async function risesAllowed(now: Date): Promise<boolean> {
   const s = await getSeasonState(now);
   if (s.phase === "open") return true;
-  return s.phase === "frozen" && now.getTime() < payUpPeriod(s.dates).closesAt.getTime();
+  return s.phase === "frozen" && now.getTime() < payUpPeriod(s.dates).closesAt.getTime() - SOFT_PRICE_NO_RISE_HOURS_BEFORE_PAYUP_END * HOUR_MS;
 }
 
 /**
@@ -324,19 +328,13 @@ export async function checkItemPrice(
 }
 
 /**
- * Hook run after an item's check or admin price action changed something (P2 sets it to settleItemRows: the children
- * waiting on that item are funded, or told they need a little more). A variable, not an import, so this file does
- * not depend on the engine wiring and P1 works on its own.
+ * Run after an item's check or an admin's price action changed something: the children with an ACTIVE gift of that
+ * item are settled (engine settleItemRows): a waiting gift locks at the validated price, or needs a little more, or
+ * gets Magic back. Never throws: the price itself is already saved, and the daily sweep settles whoever this missed.
  */
-type AfterPriceChange = (itemId: string, now: Date) => Promise<unknown>;
-let afterPriceChange: AfterPriceChange | null = null;
-export function onPriceChange(fn: AfterPriceChange | null): void {
-  afterPriceChange = fn;
-}
 export async function priceChanged(itemId: string, now: Date): Promise<void> {
-  if (!afterPriceChange) return;
   try {
-    await afterPriceChange(itemId, now);
+    await settleItemRows(itemId, now);
   } catch (e) {
     // The price itself is saved; the daily sweep settles whoever this missed.
     console.error("[soft-price] settling waiting gifts failed (the daily job retries):", e instanceof Error ? e.name : "unknown");
@@ -382,9 +380,27 @@ export async function runPriceChecks(
           .select("_id")
           .lean<{ _id: unknown }[]>()
       : [];
+  // While FROZEN and a parent may still pay a gift up: every item some child is still collecting for is checked daily
+  // (if its check is older than the pay-up window), so the amount on the pay-up page is a validated one and the
+  // parent rarely waits for the check when they press Pay. Few items: only Elf Shop gifts that came to need more.
+  const collectingIds =
+    season.phase === "frozen" && now.getTime() < payUpPeriod(season.dates).closesAt.getTime()
+      ? ((await WishListItem.distinct("itemId", { soft: true, status: "active", seasonYear: season.year })) as unknown[]).map(String).filter((x) => !itemIds || itemIds.includes(x))
+      : [];
+  const collecting =
+    collectingIds.length > 0
+      ? await Item.find({
+          ...base,
+          _id: trusted({ $in: collectingIds }),
+          $or: [{ "soft.checkedAt": null }, { "soft.checkedAt": trusted({ $lt: new Date(now.getTime() - SOFT_PRICE_PAYUP_FRESH_HOURS * HOUR_MS) }) }],
+        })
+          .limit(500)
+          .select("_id")
+          .lean<{ _id: unknown }[]>()
+      : [];
   const seen = new Set<string>();
   const queue: { id: string; priority: boolean }[] = [];
-  for (const [rows, priority] of [[waiting, true], [routine, false]] as const)
+  for (const [rows, priority] of [[waiting, true], [collecting, true], [routine, false]] as const)
     for (const r of rows) {
       const id = String(r._id);
       if (!seen.has(id)) queue.push({ id, priority });
@@ -531,12 +547,15 @@ export async function removeOffer(adminId: string, rawItemId: string, raw: unkno
 // ── Admin: review of a flagged item, and "check now" ─────────────────────────────────────────────────────────────
 
 export type ReviewResult = { ok: true; priceCents: number } | { ok: false; error: "invalid" | "notFound" | "changed" | "noPending" };
-const reviewSchema = z.object({ decision: z.enum(["accept", "keep"]), seenPriceCents: z.number().int().min(1).max(MAX_ONLINE_COST_CENTS * 2), seenPendingCents: z.number().int().min(1).max(MAX_ONLINE_COST_CENTS * 2) });
+const reviewSchema = z.object({ decision: z.enum(["accept", "keep"]), seenPriceCents: z.number().int().min(1).max(MAX_ONLINE_COST_CENTS * 2), /** 0 = the flag carries no found price (only "keep" is possible). */ seenPendingCents: z.number().int().min(0).max(MAX_ONLINE_COST_CENTS * 2) });
 
 /**
- * The admin's answer to a "price_jump" flag (rule 4 / rule 10), for a public listing OR a child's private photo gift:
- *  - "accept": the price the check found becomes the price (and the new ADMIN-confirmed base);
- *  - "keep":   the old price stays and is confirmed again (the admin looked: the reading was wrong, or we take it).
+ * The admin's answer to a FLAGGED item (rule 4 / rule 10), for a public listing OR a child's private photo gift:
+ *  - "accept": the price the check found becomes the price (and the new ADMIN-confirmed base). Only a "price_jump"
+ *              flag carries such a price;
+ *  - "keep":   the old price stays and is confirmed again (the admin looked at the retailer pages: the reading was
+ *              wrong, or we take it). Possible for EVERY flag reason, so a child waiting on a flagged item always has
+ *              a way forward that a human decided.
  * Either way the item is shown again and counts as freshly checked (a human just did). The third choice, "stop
  * sharing", is the existing share switch. Compare-and-set on the price AND the pending price the admin saw.
  * Teaching note: "keep" on a real rise means Spirit of Santa pays the difference on buying day. That is why it is a
@@ -553,13 +572,15 @@ export async function reviewFlaggedPrice(adminId: string, rawItemId: string, raw
   if (!houseId) return { ok: false, error: "notFound" };
   const it = await Item.findOne({ _id: id, storeId: houseId, status: trusted({ $in: ["active", "hidden"] }) }).select(SOFT_FIELDS).lean<SoftItem>();
   if (!it || !it.priceCents) return { ok: false, error: "notFound" };
-  if (it.soft?.flagReason !== "price_jump" || !it.soft.pendingCents) return { ok: false, error: "noPending" };
-  if (it.priceCents !== v.seenPriceCents || it.soft.pendingCents !== v.seenPendingCents) return { ok: false, error: "changed" };
-  const to = v.decision === "accept" ? it.soft.pendingCents : it.priceCents;
+  const flag = flagOf(it);
+  const pending = it.soft?.flagReason === "price_jump" ? (it.soft.pendingCents ?? 0) : 0;
+  if (!flag || (v.decision === "accept" && pending < 1)) return { ok: false, error: "noPending" };
+  if (it.priceCents !== v.seenPriceCents || pending !== v.seenPendingCents) return { ok: false, error: "changed" };
+  const to = v.decision === "accept" ? pending : it.priceCents;
   const pub = isPublicItem(it);
   const done = await withTransaction(async (session) => {
     const w = await Item.updateOne(
-      { _id: id, storeId: houseId, status: it.status, priceCents: it.priceCents, "soft.pendingCents": it.soft!.pendingCents, "soft.flagReason": "price_jump" },
+      { _id: id, storeId: houseId, status: it.status, priceCents: it.priceCents, "soft.pendingCents": pending > 0 ? pending : null, "soft.flagReason": (it.soft?.flagReason ?? null) as FavoriteFlagReason | null },
       {
         $set: { priceCents: to, status: "active", "soft.confirmedCents": to, "soft.confirmedAt": now, "soft.checkedAt": now, "soft.failCount": 0, ...(pub ? { "favorite.checkedAt": now, "favorite.failCount": 0 } : {}) },
         $unset: { "soft.flagReason": "", "soft.flaggedAt": "", "soft.pendingCents": "", "soft.priorityAt": "", ...(pub ? { "favorite.flagReason": "", "favorite.flaggedAt": "" } : {}) },
@@ -567,7 +588,7 @@ export async function reviewFlaggedPrice(adminId: string, rawItemId: string, raw
       { session, runValidators: true },
     );
     if (w.modifiedCount !== 1) return false;
-    await AuditLog.create([{ actorUserId: admin, action: "shop.review", targetType: "item", targetId: id, details: { decision: v.decision, from: it.priceCents, to, pendingCents: it.soft!.pendingCents, public: pub } }], { session });
+    await AuditLog.create([{ actorUserId: admin, action: "shop.review", targetType: "item", targetId: id, details: { decision: v.decision, reason: flag, from: it.priceCents, to, pendingCents: pending || null, public: pub } }], { session });
     return true;
   });
   if (!done) return { ok: false, error: "changed" };

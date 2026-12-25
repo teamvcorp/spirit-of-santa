@@ -18,7 +18,9 @@ export function AddGiftForm({ kidId, itemId, blocked, cap }: { kidId: string; it
   if (state.status === "done") {
     return (
       <div className="flex flex-col gap-3">
-        <Alert>{t("added")}</Alert>
+        <Alert>
+          <span data-testid="add-done" data-waiting={state.waitingForPrice ? "yes" : "no"}>{state.waitingForPrice ? t("addedChecking") : t("added")}</span>
+        </Alert>
         <Link href={`/kids/${kidId}#wishlist`} className="self-start font-semibold underline underline-offset-4">
           {t("seeList")}
         </Link>

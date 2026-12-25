@@ -387,7 +387,12 @@
       "shop": "Elegido por los duendes"
     },
     "wishedBy": "Lo desean {count} niños",
-    "favoriteHowFunding": "Spirit of Santa compra este regalo en línea y lo envía en diciembre. La Magia Navideña lista para usar debe cubrir todo el precio (la Magia Navideña nueva tarda 7 días en estar lista), y el regalo queda asegurado en cuanto se agrega."
+    "favoriteHowFunding": "Spirit of Santa compra este regalo en línea y lo envía en diciembre. La Magia Navideña lista para usar debe cubrir todo el precio (la Magia Navideña nueva tarda 7 días en estar lista). Los duendes revisan el precio antes de asegurar el regalo.",
+    "softPriceNote": "La Magia Navideña que necesita este regalo puede cambiar un poco, hacia arriba o hacia abajo, cuando las tiendas cambian sus precios. Cuando el regalo está completo, su precio ya no cambia.",
+    "addedChecking": "¡Agregado a la lista de deseos! Los duendes de Santa están revisando el precio. El regalo queda asegurado en cuanto terminen.",
+    "priceChecking": "Revisando el precio",
+    "priceCheckingNote": "Este regalo ya tiene toda su Magia Navideña. Los duendes de Santa están revisando el precio y luego queda asegurado.",
+    "priceUpNote": "El precio de la tienda subió un poco. Este regalo necesita {points} más de Magia Navideña."
   },
   "Qr": {
     "payHint": "¿Ves Apple Pay o Google Pay arriba? Tócalo para pagar en un solo paso. O ingresa los datos de tu tarjeta y luego toca el botón \"Donar\" (Donate) al final del formulario.",
@@ -510,7 +515,8 @@
       "notNeeded": "Ese regalo ya está completo. Vuelve a cargar la página.",
       "locked": "Primero escribe el PIN de padres (área de padres) y vuelve a intentarlo.",
       "rateLimited": "Demasiados intentos. Espera unos minutos y vuelve a intentarlo.",
-      "stripe": "Los pagos no están disponibles ahora. Inténtalo más tarde."
+      "stripe": "Los pagos no están disponibles ahora. Inténtalo más tarde.",
+      "priceCheck": "Estamos revisando el precio de este regalo y no podemos cobrar por él en este momento. No se cobró nada. Inténtalo de nuevo en un rato."
     }
   },
   "Surprise": {

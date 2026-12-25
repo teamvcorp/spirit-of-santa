@@ -812,7 +812,7 @@
     "closingBy": "Cuenta en cierre: envíalo a más tardar el {date} o Spirit of Santa se lo queda.",
     "surprise": "Sorpresa: mantenerlo envuelto",
     "buyTitle": "Para comprar en línea ({count})",
-    "buyIntro": "Regalos de la Tienda de los duendes de Spirit of Santa. Su Magia Navideña ya se gastó, así que compra cada uno ahora con la cuenta de empresa de Spirit of Santa, con envío a nuestra dirección, y márcalo como comprado: pasa a \"En camino\".",
+    "buyIntro": "Regalos de la Tienda de los duendes de Spirit of Santa. Su Magia Navideña ya se gastó, así que compra cada uno ahora con la cuenta de empresa de Spirit of Santa, con envío a nuestra dirección, y márcalo como comprado: pasa a \"En camino\". Un regalo asegurado mantiene su precio para siempre, así que compra pronto: primero aparecen los regalos cuyo precio en la tienda subió desde que se aseguraron.",
     "buyRule": "Regla de privacidad: el pedido al comercio lleva SOLO la nota de pedido de abajo (ponla en el mensaje de regalo o en la segunda línea del nombre). Nunca el nombre del niño ni de la familia.",
     "shipTo": "Enviar a: {address}",
     "shipToMissing": "Todavía no hay dirección de envío: agrega la dirección de Spirit of Santa en Ajustes antes de comprar.",
@@ -832,7 +832,11 @@
     "actualCostHint": "Total de este regalo, con impuestos y envío, p. ej. 24.99.",
     "markBought": "Marcar como comprado",
     "boughtFrom": "Comprado en línea en {vendor} · pedido {orderRef} · pagado {cost}",
-    "labelsLink": "Imprimir etiquetas de clasificación"
+    "labelsLink": "Imprimir etiquetas de clasificación",
+    "daysLocked": "{days, plural, =0 {asegurado hoy} one {# día esperando} other {# días esperando}}",
+    "priceDrift": "El precio ahora es {now}, más que los {funded} con que se completó este regalo. Cómpralo primero: la diferencia sale de nuestro margen.",
+    "priceNow": "Último precio revisado: {now}.",
+    "buyLate": "Asegurado hace más de {days} días y todavía sin comprar."
   },
   "Payouts": {
     "title": "Pagos a tiendas",
@@ -940,7 +944,7 @@
     "listing": "{title} · {retailer} · {price} (precio {list} + impuestos/envío {taxShip} + margen)",
     "exact": "Coincidencia exacta",
     "close": "Coincidencia aproximada",
-    "stale": "Este precio tiene más de {days} días: revísalo y ponle precio de nuevo antes de agregarlo.",
+    "stale": "Este precio tiene más de {days} días. Ya no bloquea el regalo: el precio se revisa automáticamente antes de asegurar el regalo. Aun así puedes ponerle un nuevo precio a mano aquí.",
     "needs": "Necesita {magic} de Magia Navideña (respaldada ahora: {backed}).",
     "findIt": "Buscar",
     "findHint": "Busca solo en nuestras tiendas en línea, con las palabras del producto de arriba (sin nombres de personas). Solo son sugerencias: revisa cada campo.",
@@ -1024,11 +1028,11 @@
     "navShop": "En la tienda",
     "navMostWished": "Los más deseados",
     "switchOff": "Foto de un regalo está desactivada (Ajustes): las familias no ven la Tienda de los duendes y la revisión diaria de precios está en pausa.",
-    "addAnyTime": "La temporada no está abierta, así que los niños no pueden cambiar sus listas de deseos ahora. Aun así puedes agregar a la Tienda de los duendes. Las familias ven un artículo solo mientras su revisión de precio es reciente (de los últimos {days} días): después de la revisión diaria automática de precios, que revisa unos pocos artículos cada día y solo con la temporada abierta, o de inmediato cuando le pones un nuevo precio.",
-    "staysNote": "Los artículos se quedan en la Tienda de los duendes año tras año. El 1 de enero, los artículos compartidos y los ocultos (que siguen ocultos) se copian a la nueva temporada. Un artículo copiado vuelve a mostrarse a las familias después de su siguiente revisión de precio, no el mismo 1 de enero. Un artículo que dejas de compartir no se copia, así que ya no está a partir del año siguiente.",
-    "dueCount": "Esperando una revisión de precio: {count}.",
-    "dueNote": "Las familias todavía no los ven. Cada uno vuelve a mostrarse después de la revisión diaria automática de precios (unos pocos cada día) o de inmediato cuando le pones un nuevo precio.",
-    "dueRow": "Revisión de precio pendiente: las familias no lo ven hasta que se revise o le pongas un nuevo precio.",
+    "addAnyTime": "La temporada no está abierta, así que los niños no pueden cambiar sus listas de deseos ahora. Aun así puedes agregar a la Tienda de los duendes: las familias ven un artículo compartido en cuanto la temporada esté abierta. Su precio se revisa de nuevo antes de asegurar cualquier regalo.",
+    "staysNote": "Los artículos se quedan en la Tienda de los duendes año tras año. El 1 de enero, los artículos compartidos y los ocultos (que siguen ocultos) se copian a la nueva temporada con sus precios. Un artículo que dejas de compartir no se copia, así que ya no está desde el año siguiente.",
+    "dueCount": "Revisión de precio de rutina pendiente: {count}.",
+    "dueNote": "Las familias los ven y pueden agregarlos. La tarea diaria revisa unos pocos cada día, y un regalo solo se asegura después de una revisión de precio reciente, así que nada se compra con un precio viejo.",
+    "dueRow": "Revisión de precio de rutina pendiente (la tarea diaria lo revisará; un regalo de este artículo solo se asegura después de una revisión reciente).",
     "carryTitle": "Artículos de la temporada pasada",
     "carryIntro": "{count, plural, one {# artículo de la Tienda de los duendes de la temporada pasada todavía no se ha copiado} other {# artículos de la Tienda de los duendes de la temporada pasada todavía no se han copiado}} a esta temporada. Normalmente esto pasa solo entre el 1 de enero y el 31 de marzo.",
     "carryButton": "Copiar ahora los artículos de la Tienda de los duendes de la temporada pasada",
@@ -1078,7 +1082,7 @@
     "rowErrors": {
       "notFound": "Ese artículo ya no está en la tienda. Recarga la página.",
       "changed": "Alguien más lo cambió mientras tanto. Recarga la página.",
-      "needsReprice": "Su revisión de precio es vieja o el artículo fue marcado: ponle un nuevo precio primero.",
+      "needsReprice": "El artículo fue marcado: decide primero su precio (aceptar, mantener o poner un nuevo precio).",
       "invalid": "Revisa los campos: montos en dólares, la casilla Disponible marcada y una fecha de revisión de retiros del mercado.",
       "recallCheck": "La revisión de retiros del mercado es muy vieja (o tiene fecha futura). Revisa cpsc.gov/Recalls otra vez y escribe la fecha de hoy.",
       "exists": "Este artículo ya tiene esa página de producto como oferta.",
@@ -1086,7 +1090,8 @@
       "lastOffer": "Debe quedar al menos una oferta validada. Mejor deja de compartir el artículo.",
       "limit": "Demasiadas revisiones de precio hoy. Inténtalo mañana.",
       "noPending": "Ya no hay ningún precio esperando revisión. Vuelve a cargar la página.",
-      "off": "Foto de un regalo está desactivada (Ajustes)."
+      "off": "Foto de un regalo está desactivada (Ajustes).",
+      "childrenWaiting": "El regalo de un niño con este artículo todavía espera su precio o está juntando Magia Navideña. Resuelve primero el precio (aceptar o mantener) y luego deja de compartir."
     },
     "errors": {
       "invalid": "Revisa los campos: el enlace debe ser de la tienda, montos en dólares, una edad y las dos casillas marcadas.",
@@ -1142,7 +1147,7 @@
     "reviewTitle": "Revisión de precio",
     "reviewAccept": "Aceptar {pending}",
     "reviewKeep": "Mantener {price}",
-    "reviewNote": "Aceptar: desde ahora las familias pagan el precio nuevo. Mantener: el precio anterior se queda, y Spirit of Santa paga la diferencia el día de la compra. O deja de compartir el artículo.",
+    "reviewNote": "Aceptar: desde ahora las familias pagan el precio nuevo. Mantener: revisaste las páginas de las tiendas y el precio anterior se queda; Spirit of Santa paga la diferencia el día de la compra. En los dos casos los regalos en espera se resuelven de inmediato. Después de los días para completar regalos, aceptar un precio más alto significa que un regalo en espera ya no se puede completar.",
     "waitingCheck": "Un niño tiene suficiente Magia Navideña para este regalo y está esperando la revisión de precio.",
     "checkNow": "Revisar precios ahora",
     "checkNowDone": {
@@ -1152,6 +1157,10 @@
       "busy": "Ya hay una revisión de este artículo en curso. Vuelve a cargar en un minuto.",
       "changed": "El artículo cambió durante la revisión. Vuelve a cargar la página.",
       "noOffers": "Este artículo no tiene ninguna oferta que se pueda revisar."
-    }
+    },
+    "childWaiting": "{count, plural, one {Un niño está esperando: # regalo tiene toda su Magia Navideña y no se puede asegurar hasta que se resuelva este precio.} other {Hay niños esperando: # regalos tienen toda su Magia Navideña y no se pueden asegurar hasta que se resuelva este precio.}}",
+    "childCollecting": "{count, plural, one {El regalo de # niño con este artículo necesita un poco más de Magia Navideña (el precio subió).} other {Los regalos de # niños con este artículo necesitan un poco más de Magia Navideña (el precio subió).}}",
+    "privateTitle": "Regalos de foto de un solo niño: precio por resolver",
+    "privateIntro": "Los regalos de foto hechos para un solo niño no aparecen en la lista de abajo. Estos tienen un regalo que espera su precio o que todavía está juntando Magia. Solo nombres de productos y precios: nada sobre el niño."
   }
 }

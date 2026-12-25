@@ -12,13 +12,13 @@
  *     age, picture (the same Blob file) and their price-check date; a hidden (flagged) one stays hidden; un-shared and
  *     PRIVATE one-child items are never copied; a product already added by hand on Jan 1 is not listed twice; running it
  *     again makes no duplicates; an item un-shared in the new season does not come back (next run, or the year after);
- *     an old price check keeps a copy out of sight until the daily re-check confirms it (the freshness rule is NOT
- *     weakened); the year after, the items are carried on again. Review 2026-12-22: the time-budget exit, paging, a
+ *     a copy with an OLD price check is shown (soft prices rule 8, owner 2026-12-25: no 14-day gate) but is NOT fresh
+ *     for securing a gift until a price check re-reads it (browser-soft-funding.ts proves the wait); the year after, the items are carried on again. Review 2026-12-22: the time-budget exit, paging, a
  *     LIMITED run (itemIds) never marks/audits, an item that can't be written makes the run THROW (year not marked),
  *     the admin's manual copy outside Jan – Mar (marker + audit with the whole season's total), two runs at once.
  *  4. /shop: the "Copy last season's Elf Shop items now" button; "Waiting for a price check: N" + the per-item marker.
  *     In the real family gift browser, season OPEN (dev DB): a carried-over item shows with its picture and a child can
- *     add it; an item whose price check is due is not shown.
+ *     add it; an item whose routine price check is due is still shown (rule 8) and marked on /shop.
  *
  *   family dev server on :3010 + admin on :3002, BOTH started with SOS_FAKE_VISION=1:
  *   node --conditions=react-server --env-file=apps/family/.env.local --env-file=apps/admin/.env.local \
@@ -47,7 +47,7 @@ import { ensureHouseStore, getHouseStoreId } from "@repo/stores/house-store";
 import { getSeasonState } from "@repo/stores/season";
 import { fakeVisionClient } from "@repo/vision";
 import { parseGiftQuery } from "@repo/wishlists/catalog";
-import { addToList } from "@repo/wishlists/engine";
+import { addToList, softItemFresh } from "@repo/wishlists/engine";
 import { adminShopItems, kidsFavorites } from "@repo/wishlists/favorites";
 import { createMfaAdmin, makeChecks } from "./lib.ts";
 
@@ -192,7 +192,7 @@ try {
   await hydrated(adm);
   const note = adm.locator('main:visible [data-testid="shop-season-note"]');
   check("/shop frozen: says you can still add, and that it is ready when the season opens", (await note.count()) === 1 && (await note.innerText()).includes("You can still add to the shop"));
-  check("/shop frozen: no promise that an item shows 'as soon as the season opens'; it says families see it after a price check or a re-price", !(await note.innerText()).includes("as soon as the season opens") && (await note.innerText()).includes("after the automatic daily price check") && (await note.innerText()).includes("at once when you re-price it"));
+  check("/shop frozen (soft prices rule 8): families see a shared item as soon as the season is open; its price is checked again before any gift of it is secured", (await note.innerText()).includes("families see a shared item as soon as the season is open") && (await note.innerText()).includes("price is checked again before any gift of it is secured"));
   check("/shop frozen: the note is information (role=status), not an error", (await adm.locator('main:visible [role="status"]:has([data-testid="shop-season-note"])').count()) === 1);
   check("/shop says items stay year after year until you stop sharing", (await adm.locator('main:visible [data-testid="shop-stays-note"]').innerText()).includes("year after year"));
   check("/shop no longer shows the old 'nothing can be added to the shop' message", !(await adm.locator("main:visible").innerText()).includes("nothing can be added to the shop"));
@@ -309,14 +309,17 @@ try {
   check("Jan 2, gift browser query: the carried-over item with a recent price check IS shown", shown1.includes(String(c1copy?._id)), JSON.stringify(shown1));
   check("…the hidden copy is NOT shown", !shown1.includes(String(c2copy?._id)));
   const c7copy = await copyOf(S7);
-  check("SAFETY: a copy whose price check is 40 days old is NOT shown (the freshness rule is not weakened by the copy)", !!c7copy && c7copy.status === "active" && c7copy.favorite?.checkedAt.getTime() === oldCheck.getTime() && !shown1.includes(String(c7copy._id)));
-  // The existing daily re-check picks it up once the new season is open (reset done), and only then is it shown.
+  // Soft prices rule 8 (owner 2026-12-25): the 14-day gate is gone, so the copy is SHOWN. The safety moved to the
+  // moment of securing: a gift only becomes fully funded on a FRESH validated price (softItemFresh; the wait and the
+  // priority check are proven in browser-soft-funding.ts). The copy must keep its OLD check date (never "fresh").
+  check("a copy whose price check is 40 days old IS shown (rule 8), keeps its old check date, and is NOT fresh for securing a gift", !!c7copy && c7copy.status === "active" && c7copy.favorite?.checkedAt.getTime() === oldCheck.getTime() && shown1.includes(String(c7copy._id)) && !softItemFresh(c7copy as unknown as Parameters<typeof softItemFresh>[0], jan2));
+  // The daily check picks it up once the new season is open (reset done); then it is fresh.
   if (!hadReset) await SeasonReset.collection.insertOne({ seasonYear: year, status: "done", kidsReset: 0, centipointsReset: 0, retainedCents: 0, retainedCount: 0, finishedAt: jan1, createdAt: jan1, updatedAt: jan1 });
   const openJan2 = await getSeasonState(jan2);
   if (openJan2.phase === "open") {
     const rc = await runPriceChecks(jan2, { client: fakeVisionClient(), itemIds: [String(c7copy?._id), String(c2copy?._id)] });
     check("Jan 2, season open: the daily re-check re-reads the stale copy (and leaves the hidden one alone)", rc.checked === 1 && rc.same === 1, JSON.stringify(rc));
-    check("…and only THEN families see it", (await shownAt(jan2)).includes(String(c7copy?._id)));
+    check("…and only THEN it is fresh for securing a gift (still shown)", (await shownAt(jan2)).includes(String(c7copy?._id)) && softItemFresh((await Item.findById(String(c7copy?._id)).lean()) as unknown as Parameters<typeof softItemFresh>[0], jan2));
   } else check("Jan 2 could be opened in the dev DB for the re-check part", false, openJan2.phase);
 
   // Twice = no duplicates.
@@ -326,7 +329,7 @@ try {
 
   // "Unless I delete": un-share the Kite's copy in the NEW season → it must not come back.
   const c6copy = await copyOf(S6);
-  check("setup: un-share a carried-over item in the new season", (await setFavoriteShared(admin.id, String(c6copy?._id), false, "active", jan2)).ok);
+  check("setup: un-share a carried-over item in the new season", (await setFavoriteShared(admin.id, String(c6copy?._id), false, "active")).ok);
   const run4 = await copyElfShopCatalog(jan2, { itemIds: sources });
   const kites = await publicIn(next, lego("kite"));
   check("the copy runs again: the un-shared item does NOT come back (one row, still un-shared)", run4.status === "done" && run4.copied === 0 && kites.length === 1 && kites[0]!.status === "archived" && (await copiesOf(S6)) === 1, JSON.stringify(run4));
@@ -377,19 +380,20 @@ try {
   const picL = picture("sleigh");
   const L1 = oid();
   await Item.collection.insertOne({ _id: L1, storeId: oid(houseId), seasonYear: year - 1, name: `Sleigh ${tag}`, nameEs: `Trineo ${tag}`, priceCents: 1100, inventory: 4, status: "active", retailer: "lego", productUrl: lego("sleigh"), productKey: productKey(lego("sleigh")), ageGrade: "6_8", photo: picL, favorite: { source: "shop", checkedAt: new Date(), listPriceCents: 1000, taxShipCents: 0, bufferBps: 1000, failCount: 0 }, stats: { views: 0 }, createdAt: new Date(Date.now() - 300 * DAY_MS), updatedAt: new Date() });
-  // The Drum (added with the Dec 28 clock) gets an OLD price check: shared, but families must not see it.
+  // The Drum (added with the Dec 28 clock) gets an OLD price check: its routine check is due. Families still see it
+  // (rule 8); /shop marks it.
   const DRUM = idOf(c2);
-  await Item.collection.updateOne({ _id: oid(DRUM) }, { $set: { "favorite.checkedAt": new Date(Date.now() - 20 * DAY_MS) } });
+  await Item.collection.updateOne({ _id: oid(DRUM) }, { $set: { "favorite.checkedAt": new Date(Date.now() - 20 * DAY_MS), "soft.checkedAt": new Date(Date.now() - 20 * DAY_MS) } });
   await setMarker(undefined); // "the January copy was missed": last season's Sleigh is waiting
   await adm.goto(`${adminBase}/shop`);
   await adm.locator('main:visible [data-testid="shop-carry"]').waitFor({ timeout: 60_000 });
   await hydrated(adm);
   check("/shop offers 'Copy last season's Elf Shop items now' while last season's items are waiting", (await adm.locator('main:visible [data-testid="shop-carry"]').innerText()).includes("not been copied into this season yet"));
   const dueCount = adm.locator('main:visible [data-testid="shop-due-count"]');
-  check("/shop counts the shared items waiting for a price check and explains when families see them",
-    Number(await dueCount.getAttribute("data-count")) >= 1 && (await dueCount.innerText()).includes("Waiting for a price check:") && (await adm.locator('main:visible [data-testid="shop-items"]').innerText()).includes("after the automatic daily price check (a few each day) or at once when you re-price it"));
+  check("/shop counts the shared items whose routine price check is due and says a gift is only secured after a fresh check",
+    Number(await dueCount.getAttribute("data-count")) >= 1 && (await dueCount.innerText()).includes("Routine price check due:") && (await adm.locator('main:visible [data-testid="shop-items"]').innerText()).includes("a gift is only secured after a fresh price check"));
   check("…and marks WHICH item is due (its re-price form is open); a freshly checked one is not marked",
-    (await shopRow(DRUM).getAttribute("data-due")) === "yes" && (await shopRow(DRUM).locator('[data-testid="shop-due"]').innerText()).includes("Price check due") && (await shopRow(DRUM).locator("details").getAttribute("open")) !== null &&
+    (await shopRow(DRUM).getAttribute("data-due")) === "yes" && (await shopRow(DRUM).locator('[data-testid="shop-due"]').innerText()).includes("Routine price check due") && (await shopRow(DRUM).locator("details").last().getAttribute("open")) !== null &&
       (await shopRow(C1).getAttribute("data-due")) === "no" && (await shopRow(C1).locator('[data-testid="shop-due"]').count()) === 0);
   await adm.locator('main:visible [data-testid="carry-form"]').getByRole("button", { name: "Copy last season's Elf Shop items now" }).click();
   await adm.locator("main:visible").getByText(/Done: \d+ copied/).waitFor({ timeout: 60_000 });
@@ -407,7 +411,7 @@ try {
   const ids = await favIds();
   check("gift browser (open season): the carried-over item is in Kids' favorites", ids.includes(LC), JSON.stringify(ids));
   check("…and so are the items the admin added during the freeze", ids.includes(S1) && ids.includes(A2));
-  check("…but NOT the shared item whose price check is due (the one /shop marked)", !ids.includes(DRUM));
+  check("…and the shared item whose routine price check is due is shown too (rule 8: no 14-day gate)", ids.includes(DRUM));
   const card = famPage.locator(`main:visible [data-testid="favorites-grid"] li[data-gift-id="${LC}"]`);
   const imgSrc = (await card.locator("img").count()) > 0 ? `${await card.locator("img").first().getAttribute("src")} ${await card.locator("img").first().getAttribute("srcset")}` : "";
   check("…with its picture (the same file as last season's item)", decodeURIComponent(imgSrc).includes(picL.url));
@@ -427,7 +431,7 @@ try {
   await adm.locator('main:visible [data-testid="shop-items"]').waitFor({ timeout: 60_000 });
   const es = await adm.locator("main:visible").innerText();
   check("Spanish /shop: the add-any-time note and the year-to-year note", es.includes("Aun así puedes agregar a la Tienda de los duendes") && es.includes("año tras año") && es.includes("dejas de compartir") && !es.includes("en cuanto abra la temporada"));
-  check("Spanish /shop: the price-check count and the per-item marker", es.includes("Esperando una revisión de precio:") && es.includes("Revisión de precio pendiente"));
+  check("Spanish /shop: the price-check count and the per-item marker", es.includes("Revisión de precio de rutina pendiente:") && es.includes("solo se asegura después de una revisión de precio reciente"));
   check("no page errors in the browser", errors.length === 0, errors.join(" | "));
 } catch (e) {
   check("ran to the end", false, e instanceof Error ? e.message.split("\n")[0] : String(e));

@@ -812,7 +812,7 @@
     "closingBy": "Account closing: send it by {date}, or Spirit of Santa keeps it.",
     "surprise": "Surprise: keep it wrapped",
     "buyTitle": "To buy online ({count})",
-    "buyIntro": "Gifts from the Spirit of Santa Elf Shop. Their Christmas Magic is spent, so buy each one now on Spirit of Santa's business account, shipped to our address, then mark it bought: it moves to \"In transit\".",
+    "buyIntro": "Gifts from the Spirit of Santa Elf Shop. Their Christmas Magic is spent, so buy each one now on Spirit of Santa's business account, shipped to our address, then mark it bought: it moves to \"In transit\". A secured gift keeps its price for ever, so buy soon: gifts whose retailer price rose since they were secured are listed first.",
     "buyRule": "Privacy rule: the retailer order carries ONLY the order note shown below (put it in the gift message or the second name line). Never the child's or the family's name.",
     "shipTo": "Ship to: {address}",
     "shipToMissing": "No shipping address saved yet: add Spirit of Santa's address in Settings before buying.",
@@ -832,7 +832,11 @@
     "actualCostHint": "Total for this gift, with tax and shipping, e.g. 24.99.",
     "markBought": "Mark bought",
     "boughtFrom": "Bought online from {vendor} · order {orderRef} · paid {cost}",
-    "labelsLink": "Print sort labels"
+    "labelsLink": "Print sort labels",
+    "daysLocked": "{days, plural, =0 {secured today} one {# day waiting} other {# days waiting}}",
+    "priceDrift": "The price is now {now}, above the {funded} this gift was funded at. Buy it first: the difference comes out of our buffer.",
+    "priceNow": "Latest checked price: {now}.",
+    "buyLate": "Secured more than {days} days ago and not bought yet."
   },
   "Payouts": {
     "title": "Store payouts",
@@ -940,7 +944,7 @@
     "listing": "{title} · {retailer} · {price} (retail {list} + tax/shipping {taxShip} + buffer)",
     "exact": "Exact match",
     "close": "Close match",
-    "stale": "This price is older than {days} days: check it again and re-price before it can be added.",
+    "stale": "This price is older than {days} days. It no longer blocks the gift: the price is checked automatically before the gift is secured. You can still re-price it by hand here.",
     "needs": "Needs {magic} Christmas Magic (backed now: {backed}).",
     "findIt": "Find it",
     "findHint": "Searches only our retailers, with the product words above (no names). Suggestions only: check every field.",
@@ -1024,11 +1028,11 @@
     "navShop": "In the shop",
     "navMostWished": "Most wished",
     "switchOff": "Snap a Gift is switched off (Settings): families don't see the Elf Shop and the daily price check is paused.",
-    "addAnyTime": "The season isn't open, so children can't change their wish lists now. You can still add to the shop. Families see an item only while its price check is recent (the last {days} days): after the automatic daily price check, which does a few items each day and only while the season is open, or at once when you re-price it.",
-    "staysNote": "Items stay in the shop year after year. On January 1, the shared items and the hidden ones (still hidden) are copied into the new season. A copied item shows to families again after its next price check, not on January 1 itself. An item you stop sharing is not copied, so it is gone from the next year on.",
-    "dueCount": "Waiting for a price check: {count}.",
-    "dueNote": "Families don't see these yet. Each one shows again after the automatic daily price check (a few each day) or at once when you re-price it.",
-    "dueRow": "Price check due: families don't see it until it is checked or you re-price it.",
+    "addAnyTime": "The season isn't open, so children can't change their wish lists now. You can still add to the shop: families see a shared item as soon as the season is open. Its price is checked again before any gift of it is secured.",
+    "staysNote": "Items stay in the shop year after year. On January 1, the shared items and the hidden ones (still hidden) are copied into the new season with their prices. An item you stop sharing is not copied, so it is gone from the next year on.",
+    "dueCount": "Routine price check due: {count}.",
+    "dueNote": "Families see these and can add them. The daily job re-reads a few each day, and a gift is only secured after a fresh price check, so nothing is bought on an old price.",
+    "dueRow": "Routine price check due (the daily job will read it; a gift of it is only secured after a fresh check).",
     "carryTitle": "Last season's items",
     "carryIntro": "{count, plural, one {# item from last season's Elf Shop has} other {# items from last season's Elf Shop have}} not been copied into this season yet. This normally happens by itself between January 1 and March 31.",
     "carryButton": "Copy last season's Elf Shop items now",
@@ -1077,7 +1081,7 @@
     "rowErrors": {
       "notFound": "That item isn't in the shop any more. Reload the page.",
       "changed": "Someone else changed it meanwhile. Reload the page.",
-      "needsReprice": "Its price check is old or it was flagged: re-price it first.",
+      "needsReprice": "It was flagged: decide its price first (accept, keep or re-price).",
       "invalid": "Check the fields: amounts in dollars, in stock ticked and a recall check date.",
       "recallCheck": "The recall check is too old (or in the future). Check cpsc.gov/Recalls again and enter today's date.",
       "exists": "This item already has that product page as an offer.",
@@ -1085,7 +1089,8 @@
       "lastOffer": "At least one validated offer must stay. Stop sharing the item instead.",
       "limit": "Too many price checks today. Try again tomorrow.",
       "noPending": "There is no price waiting for review any more. Reload the page.",
-      "off": "Snap a Gift is switched off (Settings)."
+      "off": "Snap a Gift is switched off (Settings).",
+      "childrenWaiting": "A child's gift of this item is still waiting for its price or collecting Christmas Magic. Settle the price first (accept or keep), then stop sharing."
     },
     "errors": {
       "invalid": "Check the fields: the link must belong to the retailer, amounts in dollars, an age, and both ticks.",
@@ -1142,7 +1147,7 @@
     "reviewTitle": "Price review",
     "reviewAccept": "Accept {pending}",
     "reviewKeep": "Keep {price}",
-    "reviewNote": "Accept: families pay the new price from now on. Keep: the old price stays, and Spirit of Santa pays any difference on buying day. Or stop sharing the item.",
+    "reviewNote": "Accept: families pay the new price from now on. Keep: you looked at the retailer pages and the old price stays; Spirit of Santa pays any difference on buying day. Waiting gifts are settled at once either way. After the pay-up days, accepting a higher price means a waiting gift can no longer be finished.",
     "waitingCheck": "A child has enough Christmas Magic for this gift and is waiting for its price check.",
     "checkNow": "Check prices now",
     "checkNowDone": {
@@ -1152,6 +1157,10 @@
       "busy": "A check of this item is already running. Reload in a minute.",
       "changed": "The item changed during the check. Reload the page.",
       "noOffers": "This item has no offer that can be checked."
-    }
+    },
+    "childWaiting": "{count, plural, one {A child is waiting: # gift has all its Christmas Magic and cannot be secured until this price is settled.} other {Children are waiting: # gifts have all their Christmas Magic and cannot be secured until this price is settled.}}",
+    "childCollecting": "{count, plural, one {# child's gift of this item needs a little more Christmas Magic (the price went up).} other {# children's gifts of this item need a little more Christmas Magic (the price went up).}}",
+    "privateTitle": "One-child photo gifts: price to settle",
+    "privateIntro": "Photo gifts made for one child are not listed below. These have a gift that is waiting for its price or still collecting. Product names and prices only: nothing about the child."
   }
 }

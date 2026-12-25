@@ -63,7 +63,7 @@ import { syncPendingNews } from "@repo/auth/news";
 import { expirePhotoGifts, retryReadyPhotoGifts } from "@repo/families/photo-gift-admin";
 import { runPriceChecks } from "@repo/families/soft-price";
 import { purgePhotoGiftData } from "@repo/families/photo-gift-cleanup";
-import { purgeUnneededAddresses, sendFamilyNotices, sendStoreDigests } from "@repo/wishlists/fulfilment";
+import { lockedNotBoughtCount, purgeUnneededAddresses, sendFamilyNotices, sendStoreDigests } from "@repo/wishlists/fulfilment";
 
 /**
  * Up to 5 minutes (Vercel Fluid compute; check the project's plan limit). The split credits kids in
@@ -145,6 +145,8 @@ export async function GET(request: Request): Promise<Response> {
   // Elf Shop soft prices (after everything else: optional work with a 90 s budget): the price check (paid AI page
   // reads, capped per run). A hidden item is the job WORKING (the admin reviews it on /shop), not a failure.
   const favorites = await settle(() => runPriceChecks());
+  // Owner 2026-12-25 (margin watch): Elf Shop gifts secured long ago and still not bought. A count, no personal data.
+  const lockedNotBought = await settle(() => lockedNotBoughtCount());
   const result = {
     // The 8-character one-way code (safe to log; see sealKeyFingerprint), so it can also be compared in Vercel logs.
     addressKey: addressKey.status === "fulfilled" ? addressKey.value.code : "failed",
@@ -170,7 +172,16 @@ export async function GET(request: Request): Promise<Response> {
     receipts: receipts.status === "fulfilled" ? receipts.value : "failed",
     news: news.status === "fulfilled" ? news.value : "failed",
     favorites: favorites.status === "fulfilled" ? favorites.value : "failed",
+    lockedNotBought: lockedNotBought.status === "fulfilled" ? lockedNotBought.value : "failed",
   };
+  // MARGIN WATCH (owner 2026-12-25), loud in the log every day it is true, never a reason to fail the job:
+  //  - gifts secured more than N days ago and still not bought (the retailer's price can drift above what was funded);
+  //  - Elf Shop gifts HELD at the end of pay-up because their price is not settled (a human should look at /shop);
+  //  - held gifts that had to be dropped when the season closed (should never happen: it means nobody looked).
+  const heldForPrice = wishLists.status === "fulfilled" ? wishLists.value.closed.heldForPrice : 0;
+  const droppedWhileHeld = wishLists.status === "fulfilled" ? wishLists.value.closed.droppedWhileHeld : 0;
+  const notBought = lockedNotBought.status === "fulfilled" ? lockedNotBought.value.count : 0;
+  if (notBought > 0 || heldForPrice > 0 || droppedWhileHeld > 0) console.error("[cron] MARGIN WATCH (Elf Shop)", JSON.stringify({ lockedNotBought: notBought, olderThanDays: lockedNotBought.status === "fulfilled" ? lockedNotBought.value.days : null, heldForPrice, droppedWhileHeld }));
   // A digest that ran but couldn't email some stores also counts as failed (it never throws per store).
   const digestFailed = storeOrders.status === "fulfilled" && storeOrders.value.failed > 0;
   const noticesFailed = familyNotices.status === "fulfilled" && familyNotices.value.failed > 0;

@@ -40,8 +40,9 @@ import {
   type DbSession,
 } from "@repo/db";
 import { normalizeObjectId } from "@repo/lib/ids";
-import { MIN_CENTIPOINTS_TO_ADD_ITEM } from "@repo/lib/limits";
+import { MIN_CENTIPOINTS_TO_ADD_ITEM, SOFT_PRICE_FUNDING_FRESH_HOURS } from "@repo/lib/limits";
 import { itemPriceCentsToCentipoints } from "@repo/lib/points";
+import { isCheckFresh } from "@repo/lib/soft-price";
 import { isPlatformStore, privateItemVisibleTo } from "@repo/lib/store";
 import { getSeasonState } from "@repo/stores/season";
 import { partnerStoreFilter } from "@repo/stores/house-store";
@@ -65,10 +66,62 @@ async function fundingSeason(now: Date): Promise<number | null> {
   return s.phase === "open" || s.phase === "frozen" ? s.year : null;
 }
 
+/** An active gift row as the allocation reads it. */
+type ActiveRow = {
+  _id: unknown;
+  costCentipoints: number;
+  fundedCentipoints: number;
+  itemId: unknown;
+  seasonYear: number;
+  ref?: string | null;
+  soft?: boolean | null;
+  priceCents?: number | null;
+  wrapCents?: number | null;
+  priceCheckSince?: Date | null;
+};
+/** The parts of an Elf Shop item the allocation reads (inside the transaction: one snapshot with the gift rows). */
+type ShopItem = {
+  _id: unknown;
+  status: string;
+  priceCents?: number | null;
+  inventory?: number | null;
+  soft?: { checkedAt?: Date | null; flagReason?: string | null } | null;
+  favorite?: { checkedAt?: Date | null; flagReason?: string | null } | null;
+};
+
+/** The price part of a gift row. Old rows stored only the cost: 1 cent = 1 centipoint, and they had no wrapping. */
+const rowPriceCents = (r: Pick<ActiveRow, "priceCents" | "costCentipoints" | "wrapCents">): number => r.priceCents ?? r.costCentipoints - (r.wrapCents ?? 0);
+
+/**
+ * May a gift of this Elf Shop item LOCK right now (rule 7 + the owner's margin rule: never secure a gift below the
+ * current validated price)? Only when the item is shown, not waiting for an admin's price review, and its price was
+ * validated within SOFT_PRICE_FUNDING_FRESH_HOURS. Anything else = the gift WAITS (fail closed).
+ */
+export function softItemFresh(it: Pick<ShopItem, "status" | "soft" | "favorite"> | null | undefined, now: Date): boolean {
+  if (!it || it.status !== "active" || it.soft?.flagReason || it.favorite?.flagReason) return false;
+  return isCheckFresh(it.soft?.checkedAt ?? it.favorite?.checkedAt, now, SOFT_PRICE_FUNDING_FRESH_HOURS * 3_600_000);
+}
+
 /**
  * Move the kid's available points onto their unfunded items, oldest first, inside `session`.
  * Returns centipoints moved. Safe to call any time: outside open/frozen, or nothing to fund = no-op.
  * `firstId` (pay-ups): fill THAT item first, then the rest oldest first (the parent paid for it).
+ *
+ * SOFT PRICES (owner 2026-12-25, docs/plans/soft-prices.md). This is the ONE place a gift's needed amount is set:
+ *   costCentipoints = points(price part + wrapping part), and only while the gift is "active".
+ *  1. SYNC: an Elf Shop gift (`soft`) follows its item's CURRENT price, read here inside the transaction (never a
+ *     value from a browser). If the price went down below what the gift already holds, the extra Magic is released
+ *     (ledger "release") and flows on to the child's other gifts in the normal oldest-first order: the existing
+ *     surplus rule, nothing new. Fully funded / locked gifts are not read at all: their price can never change.
+ *  2. FILL: oldest first, as always.
+ *  3. COMPLETE: a gift that has everything becomes fully funded, EXCEPT an Elf Shop gift whose item price is not fresh
+ *     (softItemFresh). That gift WAITS: still "active", its Magic stays in escrow on it, `priceCheckSince` is set and
+ *     the item is queued for a PRIORITY price check (Item.soft.priorityAt). The paid page read itself NEVER happens
+ *     here (no network call inside a transaction): the price-check job does it and then calls settleItemRows, which
+ *     runs this function again: same price → the gift locks; a little more → it needs a little more.
+ * Why it can't lock at a stale price under a race: the item is READ and (on completion) WRITTEN in this transaction
+ * (stock −1, compare-and-set on the price we read), so a price check committing in between makes this transaction
+ * conflict and retry with the new price.
  */
 export async function allocateForKid(
   kidId: string,
@@ -82,70 +135,130 @@ export async function allocateForKid(
     .select("availableCentipoints familyId")
     .session(session)
     .lean<{ _id: unknown; availableCentipoints: number; familyId: unknown }>();
-  if (!kid || kid.availableCentipoints <= 0) return 0;
+  if (!kid) return 0;
   const items = await WishListItem.find({ kidId, status: "active", seasonYear })
     .sort({ createdAt: 1, _id: 1 })
-    .select("costCentipoints fundedCentipoints itemId seasonYear ref")
+    .select("costCentipoints fundedCentipoints itemId seasonYear ref soft priceCents wrapCents priceCheckSince")
     .session(session)
-    .lean<
+    .lean<ActiveRow[]>();
+  const softRows = items.filter((i) => i.soft);
+  // The usual case all year: nothing to move and no Elf Shop gift that could need a sync or be waiting.
+  if (items.length === 0 || (kid.availableCentipoints <= 0 && softRows.length === 0)) return 0;
+
+  // ── 1. Sync what each active gift needs ──────────────────────────────────────────────────────────────────────
+  const shop = new Map<string, ShopItem>();
+  if (softRows.length > 0) {
+    const docs = await Item.find({ _id: trusted({ $in: [...new Set(softRows.map((r) => String(r.itemId)))] }) })
+      .select("status priceCents inventory soft.checkedAt soft.flagReason favorite.checkedAt favorite.flagReason")
+      .session(session)
+      .lean<ShopItem[]>();
+    for (const d of docs) shop.set(String(d._id), d);
+  }
+  let released = 0;
+  for (const row of items) {
+    const item = row.soft ? shop.get(String(row.itemId)) : undefined;
+    // A soft gift whose item has no usable price (deleted, bad data) keeps what it had: it can't lock anyway (not fresh).
+    const priceCents = item?.priceCents && item.priceCents > 0 ? item.priceCents : rowPriceCents(row);
+    const wrapCents = row.wrapCents ?? 0;
+    const cost = itemPriceCentsToCentipoints(priceCents + wrapCents);
+    if (cost === row.costCentipoints) continue;
+    const surplus = Math.max(0, row.fundedCentipoints - cost);
+    const priceUp = cost > row.costCentipoints;
+    // A gift that was waiting ("checking the price") and now needs MORE is collecting again: clear the wait mark,
+    // or the family would keep reading "checking the price" and pay-up / the admin counts would skip it.
+    const stopsWaiting = Boolean(row.priceCheckSince) && row.fundedCentipoints < cost;
+    const res = await WishListItem.updateOne(
+      { _id: String(row._id), status: "active", fundedCentipoints: row.fundedCentipoints, costCentipoints: row.costCentipoints },
       {
-        _id: unknown;
-        costCentipoints: number;
-        fundedCentipoints: number;
-        itemId: unknown;
-        seasonYear: number;
-        ref?: string | null;
-      }[]
-    >();
+        $set: { costCentipoints: cost, priceCents, wrapCents, ...(priceUp ? { priceUpAt: now, priceUpFromCentipoints: row.costCentipoints } : {}) },
+        ...(surplus > 0 ? { $inc: { fundedCentipoints: -surplus } } : {}),
+        ...(stopsWaiting ? { $unset: { priceCheckSince: "" } } : {}),
+      },
+      { session },
+    );
+    if (res.modifiedCount !== 1) throw new Error("wish list changed during allocation");
+    if (surplus > 0) {
+      await Transaction.create([{ kidId, familyId: String(kid.familyId), seasonYear: row.seasonYear, type: "release", amountCentipoints: surplus, wishListItemId: String(row._id) }], { session });
+      released += surplus;
+      row.fundedCentipoints -= surplus;
+    }
+    row.costCentipoints = cost;
+    row.priceCents = priceCents;
+    if (stopsWaiting) row.priceCheckSince = undefined;
+  }
+
+  // ── 2. Plan: oldest first (the paid-for gift first) ──────────────────────────────────────────────────────────
   // Stable sort: the paid-for item moves to the front, everything else keeps its oldest-first order.
   if (firstId) items.sort((a, b) => Number(String(b._id) === firstId) - Number(String(a._id) === firstId));
   const { steps } = planAllocation(
-    kid.availableCentipoints,
+    kid.availableCentipoints + released,
     items.map((i) => ({
       id: String(i._id),
       costCentipoints: i.costCentipoints,
       fundedCentipoints: i.fundedCentipoints,
     })),
   );
+  const takeOf = new Map(steps.map((s) => [s.id, s.take]));
+
+  // ── 3. Fill, then complete or wait ───────────────────────────────────────────────────────────────────────────
   let moved = 0;
   /** Gifts this call made fully funded: they get their numbered ref at the end (see below). */
-  const completed: typeof items = [];
-  for (const st of steps) {
-    const it = items.find((i) => String(i._id) === st.id)!;
-    const res = await WishListItem.updateOne(
-      { _id: st.id, status: "active", fundedCentipoints: it.fundedCentipoints },
-      {
-        $inc: { fundedCentipoints: st.take },
-        ...(st.complete
-          ? { $set: { status: "fully_funded", fullyFundedAt: now } }
-          : {}),
-      },
-      { session },
-    );
-    if (res.modifiedCount !== 1)
-      throw new Error("wish list changed during allocation"); // aborts the whole transaction
-    await Transaction.create(
-      [
+  const completed: ActiveRow[] = [];
+  for (const it of items) {
+    const id = String(it._id);
+    const take = takeOf.get(id) ?? 0;
+    const covered = it.fundedCentipoints + take === it.costCentipoints;
+    if (take === 0 && !covered) continue;
+    const item = it.soft ? shop.get(String(it.itemId)) : undefined;
+    // An Elf Shop gift only locks on a FRESH validated price (rule 7); every other gift locks as it always did.
+    const mayLock = covered && (!it.soft || softItemFresh(item, now));
+    const mustWait = covered && !mayLock;
+    if (take > 0 || mayLock || (mustWait && !it.priceCheckSince)) {
+      const res = await WishListItem.updateOne(
+        { _id: id, status: "active", fundedCentipoints: it.fundedCentipoints, costCentipoints: it.costCentipoints },
         {
-          kidId,
-          familyId: String(kid.familyId),
-          seasonYear: it.seasonYear,
-          type: "escrow",
-          amountCentipoints: st.take,
-          wishListItemId: st.id,
+          ...(take > 0 ? { $inc: { fundedCentipoints: take } } : {}),
+          ...(mayLock ? { $set: { status: "fully_funded", fullyFundedAt: now }, $unset: { priceCheckSince: "" } } : {}),
+          ...(mustWait && !it.priceCheckSince ? { $set: { priceCheckSince: now } } : {}),
         },
-      ],
-      { session },
-    );
-    if (st.complete) {
+        { session },
+      );
+      if (res.modifiedCount !== 1)
+        throw new Error("wish list changed during allocation"); // aborts the whole transaction
+    }
+    if (take > 0) {
+      await Transaction.create(
+        [
+          {
+            kidId,
+            familyId: String(kid.familyId),
+            seasonYear: it.seasonYear,
+            type: "escrow",
+            amountCentipoints: take,
+            wishListItemId: id,
+          },
+        ],
+        { session },
+      );
+      moved += take;
+    }
+    if (mustWait && item && item.status === "active" && !item.soft?.flagReason && !item.favorite?.flagReason) {
+      // Queue the PRIORITY price check (once: only if not queued yet). A flagged item is not queued: it waits for
+      // the admin's decision instead (the admin's list shows "a child is waiting").
+      await Item.updateOne({ _id: String(it.itemId), "soft.priorityAt": null }, { $set: { "soft.priorityAt": now } }, { session });
+    }
+    if (mayLock) {
       // Fully funded: reserve one unit of stock now (user decision), or flag for a substitute.
+      // Elf Shop gift: compare-and-set on the price we just read as well (see "race" in the header).
       const took = await Item.updateOne(
-        { _id: String(it.itemId), inventory: trusted({ $gt: 0 }) },
+        { _id: String(it.itemId), inventory: trusted({ $gt: 0 }), ...(it.soft && item ? { priceCents: item.priceCents } : {}) },
         { $inc: { inventory: -1 } },
         { session },
       );
+      // Same snapshot said there was stock at this price: a miss means our own read is stale. Abort, never guess.
+      if (took.modifiedCount !== 1 && it.soft && item && (item.inventory ?? 0) > 0) throw new Error("item changed during allocation");
       await WishListItem.updateOne(
-        { _id: st.id },
+        { _id: id },
         {
           $set:
             took.modifiedCount === 1
@@ -156,12 +269,11 @@ export async function allocateForKid(
       );
       completed.push(it);
     }
-    moved += st.take;
   }
-  if (moved > 0) {
+  if (moved !== 0 || released !== 0) {
     const res = await Kid.updateOne(
-      { _id: kidId, availableCentipoints: kid.availableCentipoints },
-      { $inc: { availableCentipoints: -moved, escrowedCentipoints: moved } },
+      { _id: kidId, availableCentipoints: kid.availableCentipoints, escrowedCentipoints: trusted({ $gte: released - moved }) },
+      { $inc: { availableCentipoints: released - moved, escrowedCentipoints: moved - released } },
       { session },
     );
     if (res.modifiedCount !== 1)
@@ -180,6 +292,35 @@ export async function allocateForKid(
   return moved;
 }
 
+/**
+ * After an Elf Shop item's price check or an admin's price decision: every child with an ACTIVE gift of that item
+ * (waiting for the check, or collecting) gets their list settled: same price → the waiting gift locks; lower → the
+ * extra Magic flows on; higher → the gift needs a little more. One transaction per child; one failure doesn't stop
+ * the rest (the daily sweep retries). Uses the small partial index on active Elf Shop gifts.
+ */
+export async function settleItemRows(rawItemId: string, now = new Date()): Promise<{ kids: number; failed: number }> {
+  const itemId = normalizeObjectId(rawItemId);
+  if (!itemId) return { kids: 0, failed: 0 };
+  await connectDb();
+  const kidIds = ((await WishListItem.distinct("kidId", { itemId, soft: true, status: "active" })) as unknown[]).map(String);
+  let failed = 0;
+  for (const kidId of kidIds) {
+    try {
+      await withTransaction((session) => allocateForKid(kidId, session, now));
+    } catch (err) {
+      failed++;
+      console.error("[wishlist] settling a waiting gift failed (the daily sweep retries):", err instanceof Error ? err.name : "unknown");
+    }
+  }
+  return { kids: kidIds.length, failed };
+}
+
+/** Settle ONE child's list now (pay-up reads the amount right after this, so it is never a stale one). */
+export async function settleKid(kidId: string, now = new Date()): Promise<void> {
+  await connectDb();
+  await withTransaction((session) => allocateForKid(kidId, session, now));
+}
+
 /** Thrown inside a transaction to roll it back when the season froze mid-request. */
 class SeasonChanged extends Error {}
 /**
@@ -195,6 +336,11 @@ export type AddResult =
       wishListItemId: string;
       fundedCentipoints: number;
       costCentipoints: number;
+      /**
+       * Soft prices rule 7: an Elf Shop gift that has all its Magic but WAITS for a price check before it is secured
+       * (the item's last check was too old). The page says "checking the price" instead of "secured".
+       */
+      waitingForPrice?: boolean;
     }
   | {
       ok: false;
@@ -444,6 +590,10 @@ async function addItem(
             storeId: String(item.storeId),
             seasonYear: season.year,
             costCentipoints: cost,
+            // What the gift needs = price part (+ wrapping, P4). An Elf Shop gift follows the item's soft price until
+            // it is fully funded (`soft`); a partner-store gift keeps the store's price from this moment.
+            priceCents: item.priceCents,
+            ...(bought ? { soft: true } : {}),
             surprise,
             // S5: remember which Snap a Gift request this photo gift came from (clean-up after it is sent, S7).
             ...(photo && item.photoRequestId != null ? { photoRequestId: String(item.photoRequestId) } : {}),
@@ -457,11 +607,14 @@ async function addItem(
       if ((await getSeasonState(new Date())).phase !== "open")
         throw new SeasonChanged(); // freeze landed mid-request: undo
       const after = await WishListItem.findById(w!._id)
-        .select("fundedCentipoints status")
+        .select("fundedCentipoints status priceCheckSince")
         .session(session)
-        .lean();
-      // A photo gift must never sit half-funded (Spirit of Santa can't half-buy it): otherwise undo everything.
-      if (bought && (after?.status !== "fully_funded" || after.fundedCentipoints !== cost)) throw new PhotoNotFunded();
+        .lean<{ fundedCentipoints: number; status: string; priceCheckSince?: Date | null }>();
+      // A photo gift must never sit half-funded when it is ADDED (Spirit of Santa can't half-buy it): otherwise undo
+      // everything. It is either secured at once (fresh price), or it holds ALL its Magic and waits for the price
+      // check (soft prices rule 7). It can only come to need "a little more" later, if that check finds a higher price.
+      const waitingForPrice = bought && after?.status === "active" && !!after.priceCheckSince;
+      if (bought && (after?.fundedCentipoints !== cost || (after.status !== "fully_funded" && !waitingForPrice))) throw new PhotoNotFunded();
       // S5 success hook (request → "added" + audit), in THIS transaction: if it throws, the gift is rolled back too.
       if (photo && onAdded) await onAdded({ session, wishListItemId: String(w!._id), photoRequestId: item.photoRequestId != null ? String(item.photoRequestId).toLowerCase() : null });
       return {
@@ -469,6 +622,7 @@ async function addItem(
         wishListItemId: String(w!._id),
         fundedCentipoints: after?.fundedCentipoints ?? 0,
         costCentipoints: cost,
+        ...(waitingForPrice ? { waitingForPrice: true } : {}),
       };
     });
   } catch (err) {
@@ -725,9 +879,14 @@ export async function sweepAllocations(
     .select("_id")
     .limit(5000)
     .lean();
-  const funded: typeof withPoints = [];
+  const funded: { _id: unknown }[] = [];
+  // Soft prices: every child with an Elf Shop gift still collecting or waiting for its price check, spare Magic or
+  // not (a missed settle after a price check is repaired here). Few rows: the small partial index serves it.
+  const softKids = new Set(((await WishListItem.distinct("kidId", { soft: true, status: "active", seasonYear })) as unknown[]).map(String));
+  for (const id of softKids) funded.push({ _id: id });
   for (const k of withPoints)
     if (
+      !softKids.has(String(k._id)) &&
       await WishListItem.exists({
         kidId: String(k._id),
         seasonYear,

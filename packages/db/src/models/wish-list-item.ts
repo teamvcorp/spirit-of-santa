@@ -51,6 +51,28 @@ const wishListItemSchema = new Schema(
       },
     },
 
+    /**
+     * WHAT THE GIFT NEEDS (owner 2026-12-25, docs/plans/soft-prices.md): costCentipoints = points(priceCents +
+     * wrapCents), composed in ONE place (engine.ts allocateForKid) and only while the gift is "active". From fully
+     * funded on, nothing here ever changes again (rule 6: a secured gift keeps its price, always).
+     *  - priceCents: the PRICE part. A partner-store gift: the store's price when it was added (never changes). An
+     *    Elf Shop gift (`soft`): the item's current soft price, followed until the gift is fully funded.
+     *    Old rows have none: the price part is then costCentipoints (1 cent = 1 centipoint).
+     *  - wrapCents: the gift-wrapping part (P4), 0 or missing = none.
+     */
+    soft: { type: Boolean },
+    priceCents: { type: Number, min: 0, validate: { validator: Number.isInteger, message: "whole cents" } },
+    wrapCents: { type: Number, min: 0, validate: { validator: Number.isInteger, message: "whole cents" } },
+    /**
+     * Rule 7: the gift HAS all its Christmas Magic (funded == cost) but its item's price check is too old (or the item
+     * is waiting for an admin's price review), so it WAITS here, still "active", Magic kept in escrow on THIS gift,
+     * until a priority price check says the price is right. Cleared when it becomes fully funded.
+     */
+    priceCheckSince: Date,
+    /** The soft price went UP while this gift was collecting: when, and what it needed before (parent summary email). */
+    priceUpAt: Date,
+    priceUpFromCentipoints: { type: Number, min: 0 },
+
     status: {
       type: String,
       enum: WISH_LIST_STATUSES,
@@ -159,6 +181,11 @@ wishListItemSchema.index({ itemId: 1, seasonYear: 1 }); // S6: children per item
 // HAVE a ref (older gifts have none, and many "missing" values must not count as duplicates).
 // Production: the owner runs `npm run db:sync-indexes` once (autoIndex is off there).
 wishListItemSchema.index({ ref: 1 }, { unique: true, partialFilterExpression: { ref: { $type: "string" } } });
+// Soft prices (2026-12-25): the few Elf Shop gifts still collecting or waiting for a price check. PARTIAL on purpose:
+// almost every Elf Shop gift is fully funded the moment it is added, so this index stays tiny, and it serves "which
+// children wait on this item" (after a price check), the daily safety sweep and the parent summary without ever
+// scanning all active gifts. Production: `npm run db:sync-indexes` (the queries work without it, only slower).
+wishListItemSchema.index({ itemId: 1 }, { partialFilterExpression: { soft: true, status: "active" } });
 
 export type WishListItemDoc = InferSchemaType<typeof wishListItemSchema>;
 export const WishListItem = (models.WishListItem ??

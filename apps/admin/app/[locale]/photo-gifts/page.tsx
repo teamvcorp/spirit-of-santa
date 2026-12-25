@@ -120,7 +120,8 @@ async function Content() {
                     {r.backedCentipoints !== null && <p className="text-sm" data-testid="needs">{t("needs", { magic: magic(need), backed: magic(r.backedCentipoints) })}</p>}
                     {r.listing?.stale ? (
                       <>
-                        <Alert tone="error">{t("stale", { days: PHOTO_GIFT_LISTING_DAYS })}</Alert>
+                        {/* Soft prices rule 8: an old price no longer blocks the add (it is checked before the gift is secured); re-pricing by hand is optional. */}
+                        <Alert>{t("stale", { days: PHOTO_GIFT_LISTING_DAYS })}</Alert>
                         <RequestTools
                           id={r.id}
                           mode="reprice"

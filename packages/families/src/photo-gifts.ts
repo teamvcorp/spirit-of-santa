@@ -34,7 +34,6 @@ import {
 } from "@repo/lib/limits";
 import {
   hasCurrentSnapConsent,
-  isListingStale,
   MAX_ONLINE_COST_CENTS,
   PHOTO_GIFT_OPEN_STATUSES,
   PHOTO_GIFT_QUIET_REJECT_REASONS,
@@ -149,8 +148,9 @@ export type SnapTile = { id: string; kind: "checking" | "grownUp" | "needsMagic"
 /**
  * Tiles for the child's wish list. Rejected / expired / cancelled requests show NOTHING (owner); an added one is a
  * normal wish row by then. "needsMagic" (S5 sets ready_needs_magic) = admin price − backed Christmas Magic now, shown
- * ONLY while that is more than 0 and the price is fresh. S5 review: a covered request can still wait (stale price
- * being re-checked, kill switch, consent, the next daily try); "Needs 0 more" would mislead, so it says "checking".
+ * ONLY while that is more than 0. S5 review: a covered request can still wait (kill switch, consent, the next daily
+ * try); "Needs 0 more" would mislead, so it says "checking". Soft prices rule 8 (2026-12-25): an OLD price no longer
+ * turns the tile into "checking": the child sees what the gift needs at the item's current price.
  */
 export async function kidSnapTiles(parent: Parent, rawKidId: string, now = new Date()): Promise<SnapTile[]> {
   const own = await ownKid(parent, rawKidId);
@@ -161,18 +161,23 @@ export async function kidSnapTiles(parent: Parent, rawKidId: string, now = new D
   const rows = await PhotoGiftRequest.find({ kidId: own.kidId, seasonYear: win.seasonYear, status: OPEN() })
     .sort({ createdAt: 1 })
     .limit(10)
-    .select("status listing.priceCents listing.capturedAt")
-    .lean<{ _id: unknown; status: string; listing?: { priceCents?: number | null; capturedAt?: Date | null } | null }[]>();
+    .select("status itemId listing.priceCents")
+    .lean<{ _id: unknown; status: string; itemId?: unknown; listing?: { priceCents?: number | null } | null }[]>();
+  // Soft prices: what the gift needs is the item's CURRENT price (it may have moved since the elves priced it).
+  const ready = rows.filter((r) => r.status === "ready_needs_magic" && r.itemId).map((r) => String(r.itemId));
+  const priceNow = new Map(
+    ready.length === 0 ? [] : (await Item.find({ _id: trusted({ $in: ready }), privateForKidId: own.kidId }).select("priceCents").lean<{ _id: unknown; priceCents?: number | null }[]>()).map((i) => [String(i._id), i.priceCents ?? 0] as const),
+  );
   let backed: number | null = null;
   const tiles: SnapTile[] = [];
   for (const r of rows) {
     // Early window: NEVER "Needs N more Christmas Magic". The magic on the account is LAST season's (it resets on
     // Jan 1), so any number here would be wrong. Fixed words instead: it goes on the list after the season opens.
     if (win.early && r.status === "ready_needs_magic") tiles.push({ id: String(r._id), kind: "nextChristmas", needCentipoints: 0 });
-    else if (r.status === "ready_needs_magic" && r.listing?.priceCents && !isListingStale(r.listing.capturedAt, now)) {
+    else if (r.status === "ready_needs_magic" && r.listing?.priceCents) {
       // Read-only transaction: backedAvailableCentipoints reads the ledger + payments as one snapshot.
       backed ??= await withTransaction((s) => backedAvailableCentipoints(own.kidId, s, now));
-      const need = itemPriceCentsToCentipoints(r.listing.priceCents) - backed;
+      const need = itemPriceCentsToCentipoints(priceNow.get(String(r.itemId)) || r.listing.priceCents) - backed;
       tiles.push(need > 0 ? { id: String(r._id), kind: "needsMagic", needCentipoints: need } : { id: String(r._id), kind: "checking", needCentipoints: 0 });
     } else tiles.push({ id: String(r._id), kind: r.status === "pending_parent" ? "grownUp" : "checking", needCentipoints: 0 });
   }

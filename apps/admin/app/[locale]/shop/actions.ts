@@ -118,7 +118,7 @@ export async function carryOverAction(): Promise<CarryOverState> {
   }
 }
 
-export type ShopRowState = { status: "idle" | "done" | "error"; error?: "notFound" | "changed" | "needsReprice" | "invalid" | "recallCheck"; nonce?: string };
+export type ShopRowState = { status: "idle" | "done" | "error"; error?: "notFound" | "changed" | "needsReprice" | "invalid" | "recallCheck" | "childrenWaiting"; nonce?: string };
 
 const shareSchema = z.object({ id: idSchema, on: z.enum(["yes", "no"]), seen: z.enum(["active", "hidden", "archived"]) });
 
@@ -193,12 +193,13 @@ export async function removeOfferAction(_prev: OfferState, fd: FormData): Promis
 
 export type ReviewState = { status: "idle" | "done" | "error"; error?: "invalid" | "notFound" | "changed" | "noPending"; nonce?: string };
 
-/** Accept the price a check found, or keep the old one (an item flagged "price_jump"). Compare-and-set on both prices. */
+/** Accept the price a check found (a "price_jump" flag), or keep the old one (any flag). Compare-and-set on both prices. */
 export async function reviewPriceAction(_prev: ReviewState, fd: FormData): Promise<ReviewState> {
   const admin = await requireRole(authOptions, "admin");
   const id = idSchema.safeParse(formString(fd, "id"));
   const seen = centsSeen.safeParse(formString(fd, "seenPriceCents"));
-  const pending = centsSeen.safeParse(formString(fd, "seenPendingCents"));
+  // 0 = the flag carries no found price (then only "keep" is possible; the service checks).
+  const pending = z.coerce.number().int().min(0).safeParse(formString(fd, "seenPendingCents"));
   if (!id.success || !seen.success || !pending.success) return { status: "error", error: "invalid", nonce: randomUUID() };
   const r = await reviewFlaggedPrice(admin.id, id.data, { decision: formString(fd, "decision"), seenPriceCents: seen.data, seenPendingCents: pending.data });
   if (!r.ok) return { status: "error", error: r.error, nonce: randomUUID() };

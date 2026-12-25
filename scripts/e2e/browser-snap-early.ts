@@ -35,6 +35,7 @@ import { startBonus } from "@repo/families/bonus";
 import { startPayUp } from "@repo/families/payup";
 import { adminPhotoGiftQueue, approvePhotoGift, expirePhotoGifts, parentConfirmPhotoGift, retryPhotoGift, retryReadyPhotoGifts } from "@repo/families/photo-gift-admin";
 import { earlySnapKids, kidSnapTiles, parentSnapView, snapStatus, submitSnap } from "@repo/families/photo-gifts";
+import { runPriceChecks } from "@repo/families/soft-price";
 import { PHOTO_GIFT_PENDING_DAYS, PHOTO_GIFT_READY_DAYS } from "@repo/lib/limits";
 import { PHOTO_GIFTS_CONSENT_VERSION, productKey } from "@repo/lib/photo-gifts";
 import { calendarDateIn, getSeasonYear, isoDay } from "@repo/lib/season";
@@ -355,7 +356,9 @@ try {
   check("admin queue (Dec 28): early window, the row is marked early, age = next Christmas's", q.earlyWindow && !q.seasonOpen && qRow?.early === true && qRow.kidAge === N - 2017, JSON.stringify({ w: q.earlyWindow, e: qRow?.early, a: qRow?.kidAge }));
   check("the child has MORE magic than the price right now (last season's)", (await balance(kMain)) >= PRICE);
   check("admin queue: an early row shows NO backed-magic figure (it is last season's) and 0 days waiting", qRow?.backedCentipoints === null && qRow.ageDays === 0, JSON.stringify({ b: qRow?.backedCentipoints, d: qRow?.ageDays }));
-  const ap = await approvePhotoGift(adminUser.id, rMain, input(dayOf(DEC28)), { now: DEC28 });
+  // The link carries the fake page check's reading ("price-9999" = the retail price the admin typed), for the price
+  // check that runs when this gift is added in January (soft prices).
+  const ap = await approvePhotoGift(adminUser.id, rMain, input(dayOf(DEC28), { productUrl: `https://www.lego.com/en-us/product/early-main-${tag}-price-9999` }), { now: DEC28 });
   check("approve (exact match) in the closed week → 'parked'", ap.ok && ap.outcome === "parked" && ap.priceCents === PRICE, JSON.stringify(ap));
   const parked = await req(rMain);
   const parkedItem = await Item.findById(String(parked?.itemId)).lean<{ seasonYear: number; privateForKidId: unknown; status: string; priceCents: number; inventory: number }>();
@@ -508,8 +511,15 @@ try {
   const r2 = await retryReadyPhotoGifts(JAN9, { kidIds: [kMain] });
   const added = await req(rMain);
   check("Jan 9: enough BACKED magic → the daily retry adds it", r2.added === 1 && added?.status === "added", JSON.stringify(r2));
-  const wish = await WishListItem.findById(String(added?.wishListItemId)).lean<{ seasonYear: number; status: string; fundedCentipoints: number; costCentipoints: number }>();
-  check(`the gift is on the ${N} list, fully funded at the server price`, wish?.seasonYear === N && wish.status === "fully_funded" && wish.fundedCentipoints === PRICE && wish.costCentipoints === PRICE, JSON.stringify(wish));
+  // Soft prices (owner 2026-12-25, rules 7 + 8): the price was typed in December, two weeks ago. No second manual
+  // pricing is needed, but the gift is not secured blind either: it holds all its Magic and waits for a price check.
+  type WishLite = { seasonYear: number; status: string; fundedCentipoints: number; costCentipoints: number; itemId: unknown; priceCheckSince?: Date };
+  const wishOf = () => WishListItem.findById(String(added?.wishListItemId)).lean<WishLite>();
+  const waitingWish = await wishOf();
+  check(`the gift is on the ${N} list with all its Magic at the server price, waiting for a price check (the December price is 2 weeks old)`, waitingWish?.seasonYear === N && waitingWish.status === "active" && waitingWish.fundedCentipoints === PRICE && waitingWish.costCentipoints === PRICE && !!waitingWish.priceCheckSince, JSON.stringify(waitingWish));
+  const earlyCheck = await runPriceChecks(JAN9, { client: fakeVisionClient(), itemIds: [String(waitingWish?.itemId)] });
+  const wish = await wishOf();
+  check("the priority price check runs (no admin work) and the gift is fully funded at the validated price", earlyCheck.priority === 1 && earlyCheck.same === 1 && wish?.status === "fully_funded" && wish.fundedCentipoints === PRICE && wish.costCentipoints === PRICE, JSON.stringify({ earlyCheck, wish }));
   check("magic was taken only now: 150 - 118.79", (await balance(kMain)) === 15_000 - PRICE);
   check("added by the daily job (no actor)", !!(await AuditLog.findOne({ targetId: rMain, action: "photo_gift.add", actorUserId: null }).lean()));
   // The parent's max, set AFTER parking, is enforced at add time.

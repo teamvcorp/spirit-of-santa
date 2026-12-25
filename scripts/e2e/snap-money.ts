@@ -95,7 +95,11 @@ const partnerId = oid();
 await Store.collection.insertOne({ _id: partnerId, name: `Snap Toys ${tag}`, slug: `e2e-snapm-${tag}`, category: "toys", status: "approved", contact: { email: `e2e-snapm-${tag}@spiritofsanta.test` }, createdAt: new Date(), updatedAt: new Date() });
 const mkItem = async (storeId: mongooseLib.Types.ObjectId, name: string, priceCents: number, extra: Record<string, unknown> = {}) => {
   const _id = oid();
-  await Item.collection.insertOne({ _id, storeId, seasonYear: year, name: `${name} ${tag}`, priceCents, payoutCents: Math.floor(priceCents * 0.8), inventory: 3, status: "active", createdAt: new Date(), updatedAt: new Date(), ...extra });
+  await Item.collection.insertOne({ _id, storeId, seasonYear: year, name: `${name} ${tag}`, priceCents, payoutCents: Math.floor(priceCents * 0.8), inventory: 3, status: "active", createdAt: new Date(), updatedAt: new Date(),
+    // Soft prices (2026-12-25): the real code stamps a price check on every house item it makes (adminSoft); an Elf
+    // Shop gift only becomes fully funded on a FRESH validated price, so the raw fixtures carry the same stamp.
+    soft: { confirmedCents: priceCents, confirmedAt: new Date(), checkedAt: new Date(), failCount: 0 },
+    ...extra });
   itemIds.push(_id);
   return String(_id);
 };

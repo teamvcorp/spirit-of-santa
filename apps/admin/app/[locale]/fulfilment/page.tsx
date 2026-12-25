@@ -17,8 +17,10 @@ import { getFormatter, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { requireRole } from "@repo/auth";
 import { formatCents } from "@repo/lib/format";
+import { LOCKED_NOT_BOUGHT_ALERT_DAYS } from "@repo/lib/limits";
 import { retailerName, retailerOrderNote } from "@repo/lib/photo-gifts";
 import { adminFulfilment, shippingAddress, type AdminFulfilmentRow } from "@repo/wishlists/fulfilment";
+import { Alert } from "@repo/ui/alert";
 import { Card } from "@repo/ui/card";
 import { authOptions } from "@/auth";
 import { Link } from "@/i18n/navigation";
@@ -95,8 +97,20 @@ async function Content() {
                   {r.toBuy && (
                     <>
                       <p className="text-sm" data-testid="price">
-                        {t("priceLine", { price: formatCents(r.toBuy.priceCents), max: formatCents(r.toBuy.maxCostCents) })} · {t("lockedOn", { date: day(r.toBuy.lockedAt) })}
+                        {t("priceLine", { price: formatCents(r.toBuy.priceCents), max: formatCents(r.toBuy.maxCostCents) })} · {t("lockedOn", { date: day(r.toBuy.lockedAt) })} ·{" "}
+                        <span data-testid="days-locked" data-days={r.toBuy.daysLocked}>{t("daysLocked", { days: r.toBuy.daysLocked })}</span>
                       </p>
+                      {/* Owner 2026-12-25 (margin): a secured gift keeps its price for ever, so a retailer price that rose
+                          since then comes out of Spirit of Santa's buffer. Loud, and these rows are listed first. */}
+                      {r.toBuy.nowPriceCents !== null &&
+                        (r.toBuy.nowPriceCents > r.toBuy.priceCents ? (
+                          <Alert tone="error">
+                            <span data-testid="price-drift" data-now={r.toBuy.nowPriceCents}>{t("priceDrift", { now: formatCents(r.toBuy.nowPriceCents), funded: formatCents(r.toBuy.priceCents) })}</span>
+                          </Alert>
+                        ) : (
+                          <p className="text-sm text-muted" data-testid="price-now" data-now={r.toBuy.nowPriceCents}>{t("priceNow", { now: formatCents(r.toBuy.nowPriceCents) })}</p>
+                        ))}
+                      {r.toBuy.daysLocked >= LOCKED_NOT_BOUGHT_ALERT_DAYS && <p className="text-sm font-semibold" data-testid="buy-late">{t("buyLate", { days: LOCKED_NOT_BOUGHT_ALERT_DAYS })}</p>}
                       {r.toBuy.productUrl ? (
                         // Admin-only link, re-checked on the server (https + allowlisted retailer host). noreferrer: the
                         // retailer never learns which admin page sent the visit.

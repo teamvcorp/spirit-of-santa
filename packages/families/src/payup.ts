@@ -21,20 +21,29 @@
  *    (giftWindow, until the freeze date), same $1.50 per point and same webhook. Only surprises: a child's own
  *    wishes are still paid up only in the December window. The webhook fills THAT gift first, so paying it
  *    off guarantees it (fully funded = secured).
+ *  - ELF SHOP gifts (soft prices, owner 2026-12-25: "check first, then take payment for the verified amount"): before
+ *    a Checkout is created for a gift Spirit of Santa buys itself, its item's price is validated NOW (outside any
+ *    transaction; nothing is read if it was validated within SOFT_PRICE_PAYUP_FRESH_HOURS) and the child's list is
+ *    settled, so the amount is the verified one. No fresh price (the check failed, found a jump, or the daily
+ *    lookup limit is used up) = NO payment is taken ("priceCheck": try again later). The gift is then HELD, not
+ *    dropped, at the end of pay-up (closeUnfunded). 12 h + a Checkout's ~24 h < the 36 h funding window, so a paid
+ *    gift locks on that same validated price.
  */
 import "server-only";
 import { ownFamilyId, type Parent } from "@repo/auth/family-owner";
 import { hitRateLimit } from "@repo/auth/rate-limit";
 import { Kid, User, WishListItem } from "@repo/db";
 import { normalizeObjectId } from "@repo/lib/ids";
-import { MAX_CHECKOUT_MS, MIN_CHECKOUT_MS } from "@repo/lib/limits";
+import { MAX_CHECKOUT_MS, MIN_CHECKOUT_MS, SOFT_PRICE_PAYUP_FRESH_HOURS } from "@repo/lib/limits";
 import { buildPaymentMetadata, checkoutReturnStatus, creditReturnState, CHECKOUT_EXCLUDED_METHODS, getStripe, paymentMethodConfig } from "@repo/payments/checkout";
 import { giftWindow } from "@repo/stores/season";
+import { settleKid } from "@repo/wishlists/engine";
 import { payUpCents, payUpWindow } from "@repo/wishlists/payup";
+import { checkPriceNow } from "./soft-price.ts";
 
 export type PayUpStart =
   | { ok: true; clientSecret: string; amountCents: number }
-  | { ok: false; error: "notFound" | "windowClosed" | "notNeeded" | "rateLimited" | "stripe" };
+  | { ok: false; error: "notFound" | "windowClosed" | "notNeeded" | "rateLimited" | "stripe" | /** Elf Shop gift: its price could not be validated right now; no payment taken. */ "priceCheck" };
 
 export async function startPayUp(
   parent: Parent,
@@ -54,10 +63,22 @@ export async function startPayUp(
   if (!(await hitRateLimit(`payup-start:${parent.id}`, 20, 900))) return { ok: false, error: "rateLimited" };
   const [fid, user] = await Promise.all([ownFamilyId(parent), User.findById(parent.id).select("email").lean()]);
   if (!fid) return { ok: false, error: "notFound" };
-  const w = await WishListItem.findOne({ _id: wishId, familyId: fid })
-    .select("kidId status seasonYear costCentipoints fundedCentipoints surprise")
-    .lean<{ kidId: unknown; status: string; seasonYear: number; costCentipoints: number; fundedCentipoints: number; surprise?: boolean }>();
+  const readGift = () =>
+    WishListItem.findOne({ _id: wishId, familyId: fid })
+      .select("kidId itemId status seasonYear costCentipoints fundedCentipoints surprise soft")
+      .lean<{ kidId: unknown; itemId: unknown; status: string; seasonYear: number; costCentipoints: number; fundedCentipoints: number; surprise?: boolean; soft?: boolean }>();
+  let w = await readGift();
   if (!w) return { ok: false, error: "notFound" };
+  if (w.soft && w.status === "active") {
+    // Check first, charge second (see the header). The check is a network call: never inside a transaction.
+    const checked = await checkPriceNow(String(w.itemId), { freshMs: SOFT_PRICE_PAYUP_FRESH_HOURS * 3_600_000 });
+    if (!checked.ok || checked.outcome !== "price") return { ok: false, error: "priceCheck" };
+    // The gift takes the validated price now (it may lock right here if it already had enough), then we re-read it:
+    // the amount below is computed from THAT row, never from an older one.
+    await settleKid(String(w.kidId));
+    w = await readGift();
+    if (!w) return { ok: false, error: "notFound" };
+  }
   // Outside the December pay-up window only a SURPRISE can be paid off (while giving is open).
   if (!win.open && !w.surprise) return { ok: false, error: "windowClosed" };
   const kid = await Kid.findOne({ _id: String(w.kidId), familyId: fid, archivedAt: null, "registration.status": "registered" }).select("_id").lean();

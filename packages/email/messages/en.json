@@ -126,7 +126,8 @@
       "magic": "{points} Christmas Magic",
       "snapMissed": "{count, plural, one {# Snap a Gift present Santa's elves couldn't get} other {# Snap a Gift presents Santa's elves couldn't get}}",
       "deeds": "{count, plural, one {# good deed thanked} other {# good deeds thanked}}",
-      "offersWaiting": "{count, plural, one {# good-deed offer is waiting for your answer in the parent area.} other {# good-deed offers are waiting for your answer in the parent area.}}"
+      "offersWaiting": "{count, plural, one {# good-deed offer is waiting for your answer in the parent area.} other {# good-deed offers are waiting for your answer in the parent area.}}",
+      "priceUp": "{count, plural, one {# gift needs a little more Christmas Magic because the shop's price went up} other {# gifts need a little more Christmas Magic because the shop's price went up}}"
     },
     "cutoffReminder": {
       "subject": "Wish lists freeze on {date}",

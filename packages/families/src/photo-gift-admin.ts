@@ -534,8 +534,9 @@ export async function tryAddReady(rawRequestId: string, { now = new Date(), acto
     .lean<Pick<RequestLite, "familyId" | "kidId" | "seasonYear" | "itemId" | "listing">>();
   if (!req || !req.itemId) return "gone";
   if (snapSeasonPending(req.seasonYear, await getSeasonState(now))) return "parked";
-  // Plan §8: a price older than PHOTO_GIFT_LISTING_DAYS is not bought blind; the admin re-prices it first.
-  if (isListingStale(req.listing?.capturedAt, now)) return "stale";
+  // Soft prices rule 8 (owner 2026-12-25): an old price no longer stops the add and needs no second manual pricing.
+  // The gift is added with all its Magic and, if the item's price check is older than the funding window, WAITS for
+  // a priority price check before it is secured (engine allocateForKid): it is never bought blind.
   const fam = await Family.findOne({ _id: String(req.familyId), deletionRequestedAt: null }).select("ownerUserId").lean<{ ownerUserId: unknown }>();
   if (!fam) return "gone";
   const kidId = String(req.kidId);

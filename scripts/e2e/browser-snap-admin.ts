@@ -37,7 +37,9 @@ import { processImage } from "@repo/storage/images";
 import { ensureHouseStore, getHouseStoreId } from "@repo/stores/house-store";
 import { getSeasonState } from "@repo/stores/season";
 import { FAKE_FIND, fakeVisionClient } from "@repo/vision";
+import { runPriceChecks } from "@repo/families/soft-price";
 import { lockGiftsInSession } from "@repo/wishlists/engine";
+import { adminPrivateWaiting } from "@repo/wishlists/favorites";
 import { adminFulfilment } from "@repo/wishlists/fulfilment";
 import { createMfaAdmin, makeChecks } from "./lib.ts";
 
@@ -320,14 +322,32 @@ try {
   const rm = await req(rMax);
   check("over the parent's max → rejected (over_parent_max), nothing on the list", a3.ok && a3.outcome === "rejected" && rm?.status === "rejected" && rm.rejectReason === "over_parent_max" && !(await WishListItem.exists({ kidId: kMax })));
 
-  // ── 9. Re-price: a listing older than 14 days is not added blind ──────────────────────────────────────────────
-  // A priced, covered request whose price was captured 15 days ago (seeded by hand: approval always stamps "now").
-  const staleItem = oid();
-  await Item.collection.insertOne({ _id: staleItem, storeId: new mongooseLib.Types.ObjectId(houseId), seasonYear: year, name: `Stale ${tag}`, priceCents: 3000, inventory: 1, status: "active", privateForKidId: new mongooseLib.Types.ObjectId(kOld), retailer: "lego", productUrl: FAKE_FIND.good[0].url, createdAt: new Date(), updatedAt: new Date() });
-  const rS = await mkRequest(kOld, { status: "ready_needs_magic", itemId: staleItem, listing: { retailer: "lego", listPriceCents: 2500, taxShipCents: 200, bufferBps: 1000, priceCents: 3000, exactMatch: true, displayName: "Stale", capturedAt: new Date(Date.now() - 15 * DAY_MS) } });
-  await Item.collection.updateOne({ _id: staleItem }, { $set: { photoRequestId: new mongooseLib.Types.ObjectId(rS) } });
-  check("a 15-day-old price is not added (stale)", (await tryAddReady(rS)) === "stale" && (await req(rS))?.status === "ready_needs_magic");
-  check("the queue flags it for re-pricing", (await adminPhotoGiftQueue()).rows.some((r) => r.id === rS && r.listing?.stale === true));
+  // ── 9. Soft prices rule 8 (owner 2026-12-25): an OLD price needs no second manual pricing, and is never bought blind ─
+  // A priced request whose price was captured 15 days ago (seeded by hand: approval always stamps "now"). The fake
+  // page check reads the retail price from the link ("price-2500"): $25.00 + $2.00 tax/shipping + 10% = $29.70.
+  const mkStale = async (kidId: string) => {
+    const it = oid();
+    await Item.collection.insertOne({ _id: it, storeId: new mongooseLib.Types.ObjectId(houseId), seasonYear: year, name: `Stale ${tag}`, priceCents: 2970, inventory: 1, status: "active", privateForKidId: new mongooseLib.Types.ObjectId(kidId), retailer: "lego", productUrl: `https://www.lego.com/en-us/product/stale-${tag}-${String(it).slice(-4)}-price-2500`, createdAt: new Date(), updatedAt: new Date() });
+    const r = await mkRequest(kidId, { status: "ready_needs_magic", itemId: it, listing: { retailer: "lego", listPriceCents: 2500, taxShipCents: 200, bufferBps: 1000, priceCents: 2970, exactMatch: true, displayName: "Stale", capturedAt: new Date(Date.now() - 15 * DAY_MS) } });
+    await Item.collection.updateOne({ _id: it }, { $set: { photoRequestId: new mongooseLib.Types.ObjectId(r) } });
+    return { it, r };
+  };
+  // (a) The child has the Magic: the gift goes on the list with all of it and WAITS for a price check.
+  const { it: waitItem, r: rW } = await mkStale(kOld);
+  const waitRow = () => WishListItem.findOne({ kidId: kOld, itemId: waitItem }).lean<{ status: string; costCentipoints: number; fundedCentipoints: number; priceCheckSince?: Date; ref?: string }>();
+  check("a 15-day-old price IS put on the list without a second pricing, but WAITS for its price check (not secured blind)",
+    (await tryAddReady(rW)) === "added" && (await req(rW))?.status === "added" && ((w) => w?.status === "active" && w.fundedCentipoints === 2970 && w.costCentipoints === 2970 && !!w.priceCheckSince && !w.ref)(await waitRow()));
+  check("…its item is queued for a priority check and the admin sees 'a child is waiting' for a private gift",
+    !!(await Item.findById(waitItem).lean<{ soft?: { priorityAt?: Date } }>())?.soft?.priorityAt && (await adminPrivateWaiting()).some((p) => p.id === String(waitItem) && p.childrenWaiting === 1));
+  const pc = await runPriceChecks(new Date(), { client: fakeVisionClient(), itemIds: [String(waitItem)] });
+  check("…the priority check reads its one page (old one-link private item) and the gift is secured at the validated price",
+    pc.priority === 1 && pc.lookups === 1 && ((w) => w?.status === "fully_funded" && w.costCentipoints === 2970 && !!w.ref)(await waitRow()), JSON.stringify(pc));
+  // (b) The manual re-price is still there (optional) for a request that is still waiting for Christmas Magic.
+  const kPoor = await mkKid("Pip");
+  const { it: staleItem, r: rS } = await mkStale(kPoor);
+  check("a 15-day-old price without enough Christmas Magic just keeps waiting for Magic (needsMagic, never 'stale')", (await tryAddReady(rS)) === "needsMagic" && (await req(rS))?.status === "ready_needs_magic");
+  await credit(kPoor, 15_000);
+  check("the queue still marks the old price (a re-price is possible, not required)", (await adminPhotoGiftQueue()).rows.some((r) => r.id === rS && r.listing?.stale === true));
   check("re-price naming another item is refused (changed)", ((r) => !r.ok && r.error === "changed")(await approvePhotoGift(admin.id, rS, input({ mode: "reprice", seenItemId: String(oid()), listPriceCents: 2600 }))));
   check("an 'approve' form on a stale priced request is refused (changed)", ((r) => !r.ok && r.error === "changed")(await approvePhotoGift(admin.id, rS, input({ listPriceCents: 2600 }))));
   check("the queue row carries the item a re-price must name", (await adminPhotoGiftQueue()).rows.some((r) => r.id === rS && r.itemId === String(staleItem)));

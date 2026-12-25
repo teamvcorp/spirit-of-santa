@@ -93,7 +93,7 @@ export async function WishListCard({ kidId, registered, cap, list, snap }: { kid
                   <p className="font-semibold">{w.name}</p>
                 )}
                 <p className="text-sm text-muted">
-                  {w.surprise ? t("surpriseNote") : t("fromStore", { store: w.storeName })} · {t(`status.${w.status}` as never)}
+                  {w.surprise ? t("surpriseNote") : t("fromStore", { store: w.storeName })} · {w.priceState === "checking" ? t("priceChecking") : t(`status.${w.status}` as never)}
                 </p>
                 {/* Same words for the bar's screen-reader text and the visible line under it. */}
                 <MagicBar value={w.fundedCentipoints} max={w.costCentipoints} label={t("progressLabel", { name: w.surprise ? t("surpriseName") : w.name })} valueText={t("progress", { funded: formatPoints(w.fundedCentipoints), cost: formatPoints(w.costCentipoints) })} />
@@ -101,6 +101,9 @@ export async function WishListCard({ kidId, registered, cap, list, snap }: { kid
                 {/* Fully funded = secured (owner 2026-11-07): held by the store, shipped in the December window. */}
                 {(w.status === "fully_funded" || w.status === "locked") && !w.needsSubstitute && <p className="text-sm text-muted" data-testid="secured">{t("secured")}</p>}
                 {w.needsSubstitute && <p className="text-sm">{t("needsSubstitute")}</p>}
+                {/* Soft prices (owner 2026-12-25): an Elf Shop gift's price is checked before it is secured, and may move a little. */}
+                {w.priceState === "checking" && <p className="text-sm" data-testid="price-checking">{t("priceCheckingNote")}</p>}
+                {w.priceState === "wentUp" && <p className="text-sm" data-testid="price-up">{t("priceUpNote", { points: formatPoints(w.costCentipoints - w.fundedCentipoints) })}</p>}
                 {w.removable && (
                   <Link href={`/kids/${kidId}/wishlist/${w.id}/remove`} className="self-start text-sm underline underline-offset-4">
                     {t("remove")}

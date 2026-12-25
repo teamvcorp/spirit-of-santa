@@ -10,9 +10,9 @@
 import { randomBytes } from "node:crypto";
 import mongooseLib from "mongoose";
 import { chromium, type Page } from "playwright-core";
-import { connectDb, Family, Item, Kid, RateLimit, Store, Transaction, trusted, User, WishListItem } from "@repo/db";
+import { connectDb, Family, Item, Kid, RateLimit, Season, Store, Transaction, trusted, User, WishListItem } from "@repo/db";
 import { hashSecret } from "@repo/auth/password";
-import { getSeasonYear } from "@repo/lib/season";
+import { calendarDateIn, getSeasonYear, isoDay } from "@repo/lib/season";
 import { makeChecks } from "./lib.ts";
 
 const [base] = process.argv.slice(2);
@@ -26,6 +26,10 @@ const oid = () => new mongooseLib.Types.ObjectId();
 
 const mongoose = await connectDb();
 if (!mongoose.connection.name.endsWith("_dev")) throw new Error("refusing: not a *_dev database");
+const savedSeason = await Season.collection.findOne({ year });
+// The script needs the season OPEN: open it in the dev database (run on any calendar day; restored in finally).
+await Season.collection.deleteOne({ year });
+await Season.collection.insertOne({ year, freezeDate: isoDay(calendarDateIn(new Date(Date.now() + 20 * 86_400_000))), forceFrozen: false });
 
 const mkFamily = async (name: string) => {
   const user = await User.create({ email: `e2e-wish-${name}-${tag}@spiritofsanta.test`, passwordHash: await hashSecret(PW), role: "parent", status: "active" });
@@ -186,6 +190,8 @@ try {
   check("no browser errors", errors.length === 0);
   if (errors.length) console.log(errors);
 } finally {
+  await Season.collection.deleteOne({ year });
+  if (savedSeason) await Season.collection.insertOne(savedSeason);
   await browser.close();
   const users = [A.user._id, B.user._id];
   await Promise.all([

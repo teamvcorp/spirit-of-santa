@@ -101,7 +101,9 @@ export async function payUpOptions(parent: Parent, now = new Date()): Promise<{ 
   const itemBy = new Map(items.map((i) => [String(i._id), i.name]));
   return {
     window,
-    options: rows.map((r) => {
+    // Soft prices rule 7: a gift that HAS all its Magic and only waits for its price check needs no money (and a
+    // "pay $0.50" button for it would be a charge for nothing): it is not offered.
+    options: rows.filter((r) => r.fundedCentipoints < r.costCentipoints).map((r) => {
       const missing = r.costCentipoints - r.fundedCentipoints;
       return { wishId: String(r._id), kidId: String(r.kidId), kidName: kidBy.get(String(r.kidId)) ?? "", itemName: itemBy.get(String(r.itemId)) ?? "", missingCentipoints: missing, cents: payUpCents(missing) };
     }),
@@ -116,8 +118,12 @@ export async function payUpCount(parent: Parent, now = new Date()): Promise<{ wi
   if (!fid) return { window, count: 0 };
   const kids = await Kid.find({ familyId: fid, archivedAt: null, "registration.status": "registered" }).select("_id").lean<{ _id: unknown }[]>();
   if (kids.length === 0) return { window, count: 0 };
-  const count = await WishListItem.countDocuments({ kidId: trusted({ $in: kids.map((k) => String(k._id)) }), seasonYear: window.seasonYear, status: "active" });
-  return { window, count };
+  // Counted in code (not countDocuments): a gift that only waits for its price check is not "unfinished" (see payUpOptions).
+  const rows = await WishListItem.find({ kidId: trusted({ $in: kids.map((k) => String(k._id)) }), seasonYear: window.seasonYear, status: "active" })
+    .limit(200)
+    .select("costCentipoints fundedCentipoints")
+    .lean<{ costCentipoints: number; fundedCentipoints: number }[]>();
+  return { window, count: rows.filter((r) => r.fundedCentipoints < r.costCentipoints).length };
 }
 
 /** Money for `missing` centipoints: $1.50/point rounded up, never below Stripe's minimum charge. */
@@ -138,6 +144,14 @@ export type CloseResult = {
   needsAttention: number;
   /** This season's pay-up is over by the calendar but the community share-out hasn't landed: NOTHING dropped (alert). */
   waitingForSplit: boolean;
+  /**
+   * Soft prices: Elf Shop gifts NOT dropped at the end of pay-up because their price is still being checked or waits
+   * for an admin's review (the family could not finish them through no fault of theirs). Loud: a human should look
+   * at /shop. They stay until the price is settled, at the latest until the season closes (Dec 26).
+   */
+  heldForPrice: number;
+  /** Of the dropped gifts: Elf Shop gifts that were still held for their price when the season CLOSED (alert). */
+  droppedWhileHeld: number;
 };
 
 /**
@@ -158,14 +172,32 @@ export async function closeUnfunded(now = new Date()): Promise<CloseResult> {
   const base = { status: "active" as const, seasonYear: trusted({ $lte: lastClosed }) };
   const [rows, needsAttention] = await Promise.all([
     WishListItem.find({ ...base, closeNeedsAttentionAt: null })
-      .select("kidId familyId seasonYear fundedCentipoints")
+      .select("kidId familyId seasonYear fundedCentipoints costCentipoints itemId soft priceCheckSince")
       .sort({ _id: 1 })
       .limit(5000)
-      .lean<{ _id: unknown; kidId: unknown; familyId: unknown; seasonYear: number; fundedCentipoints: number }[]>(),
+      .lean<{ _id: unknown; kidId: unknown; familyId: unknown; seasonYear: number; fundedCentipoints: number; costCentipoints: number; itemId: unknown; soft?: boolean; priceCheckSince?: Date | null }[]>(),
     WishListItem.countDocuments({ ...base, closeNeedsAttentionAt: trusted({ $ne: null }) }),
   ]);
-  const result: CloseResult = { seasons: [...new Set(rows.map((r) => r.seasonYear))], dropped: 0, forfeitedCentipoints: 0, failed: 0, needsAttention, waitingForSplit };
+  const result: CloseResult = { seasons: [...new Set(rows.map((r) => r.seasonYear))], dropped: 0, forfeitedCentipoints: 0, failed: 0, needsAttention, waitingForSplit, heldForPrice: 0, droppedWhileHeld: 0 };
+  // Soft prices (owner 2026-12-25): an Elf Shop gift is HELD (not dropped) while the season is still frozen if
+  //  - it has all its Magic and only waits for its price check (rule 7), or
+  //  - its item waits for an admin's price review (the parent could not pay it up: no payment is taken on an
+  //    unvalidated price).
+  // A gift must never be lost because OUR check was slow. Once the season has closed (Dec 26) nothing can be bought
+  // for Christmas any more: then it drops like every unfinished gift, counted separately and loudly.
+  const softItemIds = [...new Set(rows.filter((r) => r.soft).map((r) => String(r.itemId)))];
+  const flaggedItems = new Set(
+    softItemIds.length === 0
+      ? []
+      : (await Item.find({ _id: trusted({ $in: softItemIds }), $or: [{ "soft.flagReason": trusted({ $type: "string" }) }, { "favorite.flagReason": trusted({ $type: "string" }) }] }).select("_id").lean<{ _id: unknown }[]>()).map((i) => String(i._id)),
+  );
+  const isHeld = (r: (typeof rows)[number]) => !!r.soft && ((r.fundedCentipoints >= r.costCentipoints && r.costCentipoints > 0) || !!r.priceCheckSince || flaggedItems.has(String(r.itemId)));
   for (const r of rows) {
+    const held = isHeld(r);
+    if (held && r.seasonYear === s.year && s.phase !== "closed") {
+      result.heldForPrice += 1;
+      continue;
+    }
     try {
       await withTransaction(async (session) => {
         const res = await WishListItem.updateOne(
@@ -200,6 +232,7 @@ export async function closeUnfunded(now = new Date()): Promise<CloseResult> {
         }
       });
       result.dropped += 1;
+      if (held) result.droppedWhileHeld += 1;
       result.forfeitedCentipoints += r.fundedCentipoints;
     } catch (err) {
       // ledger-errors.ts: park ONLY on bad data; a concurrent change is skipped; a database blip stops this run

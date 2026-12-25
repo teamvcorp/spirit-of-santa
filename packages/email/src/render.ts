@@ -263,7 +263,7 @@ ${showIgnore ? `<p style="margin:0;color:${c.muted};font-size:13px">${e(tt("igno
  */
 export function digestLines(
   locale: unknown,
-  rows: { kid: string; centipoints?: number; deeds?: number; snapMissed?: number }[],
+  rows: { kid: string; centipoints?: number; deeds?: number; snapMissed?: number; /** Soft prices: Elf Shop gifts that came to need a little more (the retailer's price went up). */ priceUp?: number }[],
   /**
    * Deed helpers H3: good-deed offers/requests waiting for this parent's Yes/No (whole family, not one child), added as
    * its own last line. A count only: never who asked, the deed or the place (the parent reads those behind the PIN).
@@ -276,7 +276,9 @@ export function digestLines(
     .map((r) => {
       const parts = [(r.centipoints ?? 0) > 0 ? t("familyDigest.magic", { points: formatPoints(r.centipoints!, intlLocale(safeLocale)) }) : "", r.deeds ? t("familyDigest.deeds", { count: r.deeds }) : "",
         // Snap a Gift S5: photo gifts the elves couldn't get (rejected / expired) since the last summary.
-        r.snapMissed ? t("familyDigest.snapMissed", { count: r.snapMissed }) : ""].filter(Boolean);
+        r.snapMissed ? t("familyDigest.snapMissed", { count: r.snapMissed }) : "",
+        // Soft prices rule 5: the parent hears about a rise HERE (the daily summary), never through a push to the child.
+        r.priceUp ? t("familyDigest.priceUp", { count: r.priceUp }) : ""].filter(Boolean);
       return `${r.kid}: ${parts.join(" · ")}`;
     })
     .join("\n");

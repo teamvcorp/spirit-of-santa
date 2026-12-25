@@ -2261,6 +2261,56 @@ approves every one before a child sees it; the place (`where`) and a requester's
   - Left as is (owner/reviewer): re-sharing a product from a child's photo next year is an explicit tick; no scheduled
     recall re-check (owner deciding).
 
+## Elf Shop soft prices (owner 2026-12-25, plan docs/plans/soft-prices.md; local branch soft-prices)
+Owner: "price should be soft, meaning that it may change ... save the highest validated price from our suppliers"
+and "we don't have enough margin to play around". Partner-store gifts are NOT touched (own pipeline).
+- **Pure rules (one place, no database):** `packages/lib/src/soft-price.ts`: `validateOffer` (allow-listed retailer,
+  exact product, in stock, sold by the retailer, read recently), `softPrice` (HIGHEST valid offer + buffer),
+  `bufferedPriceCents`, `softMove` (same / within / beyond the 20% limit), `checkOutcome` (what a check does:
+  price / flag / retry), `offersOfItem` (an OLD one-link item reads as one offer: no data script), `isCheckFresh`.
+  Tests `packages/lib/test/soft-price.test.ts`.
+- **Model:** `Item.offers[]` (max `SOFT_PRICE_MAX_OFFERS` = 4) + `Item.soft` {confirmedCents (last ADMIN-confirmed
+  price: the 20% limit is measured from it), confirmedAt, checkedAt, priorityAt (a child is waiting), pendingCents +
+  flagReason + flaggedAt (hidden for the admin), failCount, checkingAt (one check at a time)}.
+  `WishListItem`: `soft` (Elf Shop row: follows the price while "active"), `priceCents` (price part of the cost),
+  `wrapCents` (wrapping part, P4), `priceCheckSince` (waiting for the price check), `priceUpAt` /
+  `priceUpFromCentipoints` (for the parent's daily summary). `PlatformSettings.priceBuffer` {bps, minCents}.
+  NEW INDEXES (owner step `npm run db:sync-indexes`; the code works without them, only slower):
+  Item partial `{ "soft.priorityAt": 1 }`; WishListItem partial `{ itemId: 1 }` where soft + active.
+- **The check** `@repo/families/soft-price`: `checkItemPrice` (reads each offer's page with the vision client,
+  OUTSIDE any transaction; writes with compare-and-set; audits old/new cents, never links), `runPriceChecks` (daily
+  job: PRIORITY items first, then oldest-checked routine ones; caps `SOFT_PRICE_LOOKUPS_PER_RUN`, 90 s budget),
+  `checkPriceNow` (pay-up; whole-site cap `SOFT_PRICE_INLINE_CHECKS_PER_DAY`), `risesAllowed` (no automatic rise in
+  the last 24 h of pay-up or later), `priceChanged` → `settleItemRows`, admin `addOffer` / `removeOffer` /
+  `reviewFlaggedPrice` (accept the new price / keep the old one). A child's PRIVATE photo-gift item gets no routine
+  check: only when a child waits, and it borrows a fresh check of the same product for free.
+- **Engine** `@repo/wishlists/engine` `allocateForKid`: (1) sync every ACTIVE row's cost = points(priceCents +
+  wrapCents), soft rows from the item's current price (a drop releases the surplus with a ledger "release"; a rise
+  stamps priceUpAt); (2) plan oldest-first; (3) a covered row completes, EXCEPT a soft row whose item is not fresh
+  (`softItemFresh`: active, not flagged, checked within `SOFT_PRICE_FUNDING_FRESH_HOURS` = 36): it WAITS (status
+  stays "active", Magic stays in escrow on it, `priceCheckSince`, `Item.soft.priorityAt`). Completion writes the Item
+  with a compare-and-set on priceCents, so a price change at the same moment makes the transaction retry.
+  `settleItemRows(itemId)` (after every price change) and `settleKid(kidId)`. Fully funded / locked rows are never
+  re-read: their price is fixed for good. Adding still needs BACKED Magic for the whole price (unchanged).
+- **Pay-up** `@repo/families/payup` `startPayUp`: Elf Shop row → `checkPriceNow` (fresh within 12 h) BEFORE any
+  Stripe call; not validated → error `priceCheck`, no payment. `@repo/wishlists/payup` `closeUnfunded` HOLDS soft
+  rows that are covered / waiting / on a flagged item (`heldForPrice`) until the season closes (`droppedWhileHeld`).
+- **Rule 8:** the 14-day price-freshness gate is gone (`favoriteGate`, `kidsFavorites`, `giftDetail`,
+  `setFavoriteShared`, `tryAddReady` never answers "stale", `kidSnapTiles`). Safety attestations, the recall-check
+  date, the kill switch, consent and caps are unchanged. A manual re-price stays possible (optional).
+- **Admin:** /shop (offers add/remove with verdict per offer, computed price, "waiting for a price check", "a child
+  is waiting" sorted first, flagged review accept / keep / stop sharing, private gifts waiting), /settings price
+  buffer form (`updatePriceBuffer`/`getPriceBuffer` in @repo/payments/settings; audited `settings.update` from/to), /fulfilment "to buy" (funded price, days waiting, current price when
+  it rose after the gift was secured, loud line; sorted most-drifted first). Daily job JSON `favorites` (the price check totals),
+  `lockedNotBought` + a loud `[cron] MARGIN WATCH` log line (counts only).
+- **Family:** gift page note (`Gifts.softPriceNote`), wish list "Checking the price" / "needs N more", pay-up error
+  `priceCheck`, the parent's daily summary line (`Email.familyDigest.priceUp`). No push, nothing to the child.
+  Terms paragraph in `Terms.sections.snap` (TERMS_VERSION 2026-12-25, display only); lawyer packet §5f.
+- **Tests:** unit `packages/lib/test/soft-price.test.ts`; E2E `scripts/e2e/browser-soft-prices.ts` (offers, limits,
+  admin screens) and `scripts/e2e/browser-soft-funding.ts` (engine, wait, pay-up, freeze, partner untouched), both
+  `<familyUrl> <adminUrl>` with servers AND the script started with `SOS_FAKE_VISION=1`. The fake page check reads
+  the price from a marker in the link: `price-<cents>`, `recheck-gone`, `recheck-3p`, `recheck-other`, `recheck-fail`.
+
 ## Open items / TODO
 
 - **No DB integration test yet.** `connectDb()` and auth flows are untested against a real MongoDB.

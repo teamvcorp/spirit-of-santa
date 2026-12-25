@@ -39,15 +39,19 @@ Jan 1 like we planned."
   server actions refuse as before.
 - **Approval parks**: tryAddReady answers "parked" for an early request, so admin approve, "Try adding now" and the
   parent's Yes all leave it ready_needs_magic. The daily retry adds it once the season is open and backed magic
-  covers it. Price freshness (14 days from the pricing day) is a money rule and is NOT shifted: a gift priced
-  Dec 27 needs a fresh price from Jan 10.
+  covers it. ~~Price freshness (14 days from the pricing day) is a money rule and is NOT shifted: a gift priced
+  Dec 27 needs a fresh price from Jan 10.~~ **Outdated 2026-12-25 (soft prices rule 8, docs/plans/soft-prices.md):**
+  the 14-day gate is gone and an early snap needs NO second manual pricing. It is added in January with all its
+  Magic and, because its December price check is older than 36 hours, waits in "checking the price" until the
+  automatic priority price check has read the retailer's page; then it is secured at the validated price.
 - **Timers** (14 days unanswered, 30 days priced) count from Jan 1 Central of the request's season.
 - **No new index, no new dependency.** Kill switch, consent, caps, money rules, purge dates unchanged.
 - **Tests**: scripts/e2e/browser-snap-early.ts (105 checks), unit test packages/lib/test/snap-early.test.ts.
 - **Review fixes (same day, second commit)**: the public Kids' favorite listing of an early snap goes into the
   calendar season (not next season); admin queue hides last season's magic on early rows and counts days from Jan 1;
   the early page reads only the child's first name; a request dated in a future season is closed by the expiry and
-  not retried; admin tip added (a price is only good for 14 days, so price from January 1); Spanish "agregar".
+  not retried; admin tip added (a price is only good for 14 days, so price from January 1; outdated by soft prices
+  2026-12-25: the tip now says the price is checked again before the gift is secured); Spanish "agregar".
   E2E now 118 checks.
 - **Not tested**: a literal Dec 27 server clock in the browser (the closed week is simulated with the Season
   document; services get an injected date), the real Anthropic call, a production build, the cron HTTP route.

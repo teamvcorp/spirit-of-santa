@@ -125,3 +125,42 @@ Season edges:
   any unfinished gift (counted separately, loud): the Jan 1 reset zeroes spare Magic anyway.
 - Pay-up: the price is checked INLINE (outside any transaction) before Checkout is created when the item's check is
   older than SOFT_PRICE_PAYUP_FRESH_HOURS; no fresh price = no payment taken.
+
+## As built (P1 - P3, 2026-12-25)
+Code map: docs/CODEMAP.md section "Elf Shop soft prices". Decisions, each with its reason:
+1. **Offers on the item, old items need no data script.** `Item.offers[]` (max 4). An item made before this work has
+   one link and one price and is read as ONE offer (`offersOfItem`); a child's private photo gift takes its retail +
+   tax/shipping from its request. If those parts are unknown the offer is "unchecked" and the first check hides the
+   item for the admin: fail closed, never a guessed price.
+2. **One pure pricing function** (`softPrice`): highest valid offer (retail + tax/shipping) + the admin's buffer
+   (percent + minimum cents, PlatformSettings, bounds 3% - 50% and $0 - $50, audited). No buffer number in code
+   except the defaults used until an admin saves one (10%, $0).
+3. **"Sold by the retailer" unknown = not valid.** The page read must say so; a page that doesn't tell fails closed.
+4. **20% limit measured from the last ADMIN-confirmed price**, not from yesterday's price, so many small automatic
+   steps can never add up to more than 20% without a person.
+5. **The "checking the price" state is an "active" row with all its Magic in escrow** plus `priceCheckSince`. No new
+   status value: every existing rule for unfinished gifts (remove, cap, ledger checks) keeps working unchanged.
+6. **Adding still needs BACKED Magic for the whole price** (existing rule, unchanged). So a gift only "needs a little
+   more" after a price check found a rise while it was waiting or after an admin accepted a higher price.
+7. **Margin rule:** a gift is secured only on a price validated within 36 h (`SOFT_PRICE_FUNDING_FRESH_HOURS`). The
+   check for a waiting gift is PRIORITY in the next run (and is inline, at once, in pay-up). Lookups are per ITEM:
+   while an item is fresh every child locks on it with no page read.
+8. **Pay-up:** price checked (fresh within 12 h) BEFORE the Stripe session is made; the amount is the missing part at
+   the checked price. 12 h + the 23.5 h a Checkout page can stay open is inside the 36 h window, so the paid gift locks (and if it ever were not, the gift waits for its check; it is never lost).
+9. **Season edges (safest reading of rule 7 at the freeze):** no automatic rise in the last 24 h of pay-up or after it
+   (nobody could react): flagged for the admin instead. A gift held only by OUR check or an admin review is not
+   dropped at the end of pay-up (`heldForPrice`, loud); at the Dec 26 close it drops like every unfinished gift
+   (`droppedWhileHeld`, loud).
+10. **Un-sharing an item is refused while children's gifts wait on it** (`childrenWaiting`); the admin first settles
+    the price (keep / accept), or removes the gifts. "Keep" is allowed for any flag (a person takes the difference);
+    "accept" only when there is a pending validated price.
+11. **Rule 8:** the 14-day gate is gone everywhere it blocked an add or hid an item. The admin's manual re-price of an
+    old photo listing stays as an option. Safety attestations and the recall-check date are unchanged.
+12. **Private photo gifts** get no routine check (cost: one per child): checked only when a child waits, and a fresh
+    check of the same product (the public listing) is reused for free.
+13. **Parent notice of a rise:** one line per child in the existing daily summary email. No new channel.
+14. **To-buy queue + counter:** funded price, days since secured, the current price when it rose after (loud),
+    most-drifted first; the daily job logs `[cron] MARGIN WATCH` (counts only) for gifts secured more than
+    `LOCKED_NOT_BOUGHT_ALERT_DAYS` (14) days ago and not bought. A locked gift is never reopened or charged again.
+No backfill: before this work an Elf Shop gift was fully funded in the same transaction that added it, so no "active"
+Elf Shop row exists. Two new partial indexes (see the code map); owner step `npm run db:sync-indexes`.

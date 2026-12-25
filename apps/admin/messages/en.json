@@ -927,7 +927,7 @@
     "intro": "Pictures children took of presents. The AI named each product; find it at one of our retailers, check it, and price it. The child never sees these words. The server sets the price: (retail + tax/shipping) + the buffer from Settings.",
     "switchOff": "Snap a Gift is switched off (Settings). Find it and Approve are paused.",
     "seasonShut": "The season isn't open, so nothing can be added to wish lists now.",
-    "earlyWindow": "The season is closed until January 1. Children can already snap gifts for next Christmas: you can find and price them now. Nothing is added to a wish list until the new season is open; after that the daily job adds each one once enough backed Christmas Magic covers it. Tip: a price is only good for 14 days, so in this week it is best to identify the gifts and reject the ones we can't get now, and to set prices from January 1.",
+    "earlyWindow": "The season is closed until January 1. Children can already snap gifts for next Christmas: you can find and price them now. Nothing is added to a wish list until the new season is open; after that the daily job adds each one once enough backed Christmas Magic covers it. You can set prices now: each price is checked again automatically before a gift is secured, so no second pricing is needed in January.",
     "early": "For next Christmas",
     "pendingTitle": "Waiting for the elves",
     "parentTitle": "Waiting for a parent's Yes",

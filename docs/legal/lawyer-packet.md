@@ -10,7 +10,8 @@ Dates below are the defaults; an admin can move the freeze date (Nov 1 – Dec 3
 Current text versions (shown at the top of each page; bump after any change you request):
 - Privacy policy: `2026-12-05b` (spiritofsanta.com/privacy; + "Snap a Gift" section, PENDING your review, see 5c)
 - Parental consent + children's privacy notice: `2026-12-05b` (accepted at sign-up; the notice now includes "Snap a Gift")
-- Terms of service: `2026-12-05` (spiritofsanta.com/terms; + "Snap a Gift" section, PENDING your review)
+- Terms of service: `2026-12-25` (spiritofsanta.com/terms; + "Snap a Gift" section, PENDING your review; + the
+  "prices can change until fully funded" paragraph in that section, PENDING your review, see 5f)
 - Snap a Gift per-child opt-in notice (parent area, behind the PIN): `snap-2026-12-05b` (PENDING your review)
 - Store discount and guarantee agreement: `2026-11-07` (accepted by stores at sign-up)
 - Text-message consent: `sms-2026-11-06b` (registered with the carriers)
@@ -256,6 +257,53 @@ Questions:
   never the push address or keys).
 - **Versions.** Privacy and the parent consent are now `2026-12-21` (new "Reminders on the phone" section; "share"
   names the push services), PENDING your review, no forced re-accept (§1.4).
+
+## 5f. Elf Shop prices can change until a gift is fully funded (new 2026-12-25, built on a branch, NOT yet live; plan docs/plans/soft-prices.md)
+
+**What is new.** Gifts that Spirit of Santa buys itself from large retailers (the "Elf Shop" and a child's snapped
+present) no longer have one fixed price. Partner-store gifts are NOT affected (the store sets and keeps its price).
+
+How it works, in plain words:
+1. For each such gift we keep one or more retailer pages (only the retailers on our fixed list). A daily job reads
+   them. The gift's price is the HIGHEST valid retailer price (retail + tax/shipping) plus a small percentage our admin
+   sets for price changes. A page counts only if it is the exact same product, in stock and sold by the retailer itself.
+2. While a child is still collecting Christmas Magic for the gift, the amount it needs follows that price: it can go
+   up or down a little. A change of more than 20% is never applied by the computer: the item is hidden and a person
+   on our team decides.
+3. When the price went UP for a gift a child is collecting for, the parent is told in the existing daily summary
+   email. The child gets no message. When it went DOWN, the extra Christmas Magic goes to the child's next gift, as
+   with any extra.
+4. Once a gift is FULLY FUNDED its price never changes, whatever the retailer does later. We carry that risk.
+5. A gift is only secured on a price read within the last 36 hours. If the last read is older, the gift waits in a
+   visible "Checking the price" state, with all its Christmas Magic still on it, until the check is done.
+6. December pay-up: before a parent can pay to complete such a gift, we check the price first and charge only the
+   checked amount. If we cannot check the price, no payment is taken ("Nothing was charged. Please try again").
+7. In the last 24 hours of the pay-up days, and after them, an increase is not applied automatically. A gift that was
+   only waiting for OUR price check when the pay-up days ended is not dropped: it is held until the check is done, at
+   the latest until the season closes (December 26).
+
+**Wording (EN + ES, source `apps/family/messages/*.json`), all PENDING YOUR REVIEW:**
+- Terms, section "Snap a Gift" (`Terms.sections.snap`), new paragraph: "The price of a present that Spirit of Santa
+  buys (a snapped present or one from the Elf Shop) follows the retailer's price. The Christmas Magic it needs can go
+  up or down a little until the present is fully funded. We check the price again before a present is secured; while we
+  check, it shows "Checking the price". Once a present is fully funded, its price never changes. Before you pay to
+  complete such a present in December, we check its price first."
+- On the gift's page, before the child adds it (`Gifts.softPriceNote`): "The Christmas Magic this gift needs can change
+  a little, up or down, when the shops change their prices. Once the gift is fully funded, its price never changes."
+- On the wish list (`Gifts.priceCheckingNote`, `Gifts.priceUpNote`): "This gift has all its Christmas Magic. Santa's
+  elves are checking the price, then it is secured." / "The shop's price went up a little. This gift needs N more
+  Christmas Magic."
+
+**Questions for you:**
+1. Is it acceptable that the amount a gift needs can rise after a family has started giving toward it, with the
+   disclosure above shown BEFORE the gift is added and in the Terms? Is any extra notice or a cap needed in your state?
+2. Is the daily summary email enough notice of an increase, or must the parent agree to the new amount?
+3. Christmas Magic is never refunded as cash (existing rule, section 3). If a price rises and the family does not add
+   more, the gift stays unfinished and follows the existing "unfinished gifts" rule. Is that still fine with this change?
+4. The Terms version is display-only (no forced re-accept). Is that enough for this change?
+
+No new personal data is collected or shared: the price check sends only product details (the retailer's page address and the product's name) to our AI
+provider's web-reading tool, never anything about a child or family. Audit records of price changes hold cents only, no links.
 
 ## 6. Store agreement
 

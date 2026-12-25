@@ -378,6 +378,12 @@ Order: 1 admin MFA (DONE, 531ebe3 + review fixes) → 2 season controls (DONE, c
   kids are split equally, whole-program gifts are unrestricted). testids family-teaser (data-families, data-percent),
   teaser-count, teaser-next. Unit test in packages/lib/test/donations.test.ts. Verified: turbo 51/51, browser-donate-year-round
   64/64, screenshots desktop/phone/ES. No E2E assertion on the teaser itself yet.
+  Review fixes (2026-12-25): copy says "We COUNT every $100 as one family's Christmas" + a normal-size note (a way to picture the
+  total, not where one gift goes; fee + unrestricted named) because the first wording overpromised; `./pool.ts` `getDonatePool`
+  = React cache() of donationWindow + poolDonationTotal, shared by page.tsx and the teaser (one read per request); title/body/
+  note render with the static shell, only `TeaserNumbers` suspends (min-h placeholder, no jump); the ask lines + bar hide when
+  giving is not open (same `open` test as the form); form card first in the DOM (h1), teaser placed by CSS order/grid; both
+  capped at max-w-xl below lg; bar has a border + aria-valuetext (`Community.teaser.barValue`).
 - **/donate (slice 2):** community/corporate gifts to "all kids" or one zip POOL and are split ONCE on Dec 1, in EQUAL
   shares among eligible (registered) kids. Admin-set platform fee % taken off the top at the split (platform revenue),
   stated plainly on the page. Tax receipt email for EVERY gift from The Von Der Becke Academy Corp (501(c)(3); Edynsgate is one of its projects, not the charity; legal name + EIN in admin).

@@ -632,11 +632,12 @@
     "raised": "Given toward the {year} season so far: {amount}",
     "teaser": {
       "title": "Fund a family's whole Christmas",
-      "body": "Every {amount} given is enough Christmas Magic for one family's Christmas.",
-      "count": "{count, plural, =0 {Be the first to support a family for Christmas {year}.} one {Gifts so far are enough to support # family for Christmas {year}.} other {Gifts so far are enough to support # families for Christmas {year}.}}",
-      "next": "{amount} more supports the next family.",
+      "body": "We count every {amount} given as one family's Christmas.",
+      "note": "It's a way to picture what gifts add up to, not a promise about where one gift goes. Gifts to kids near you are shared equally among the registered children there, after the fee shown on this page. Gifts to the whole program are unrestricted.",
+      "count": "{count, plural, =0 {Be the first to give toward Christmas {year}.} one {Gifts so far add up to Christmas for # family in {year}.} other {Gifts so far add up to Christmas for # families in {year}.}}",
+      "next": "{amount} more reaches the next family.",
       "barLabel": "Progress toward the next family",
-      "note": "This is an estimate. Gifts to kids are shared equally among the registered children; gifts to the whole program help wherever they are needed most."
+      "barValue": "{given} of {goal}"
     },
     "who": "Who should your gift help?",
     "all": "All children",

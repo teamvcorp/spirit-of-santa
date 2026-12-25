@@ -16,7 +16,6 @@ import { Suspense } from "react";
 import { CENTS_PER_POINT } from "@repo/lib/constants";
 import { formatCents, formatLongDate } from "@repo/lib/format";
 import { STORE_GIFT_PRESETS_CENTS } from "@repo/lib/limits";
-import { donationWindow, poolDonationTotal } from "@repo/payments/community";
 import { getPlatformSettings } from "@repo/payments/settings";
 import { peekStoreGift } from "@repo/stores/store-gifts";
 import { Alert } from "@repo/ui/alert";
@@ -24,6 +23,7 @@ import { Card } from "@repo/ui/card";
 import { intlLocale as toIntlLocale } from "@repo/lib/locales";
 import { CommunityDonateForm } from "./donate-form";
 import { FamilyTeaser } from "./family-teaser";
+import { getDonatePool } from "./pool";
 import { HiddenElf } from "@/components/hidden-elf";
 import { Illustration } from "@/components/illustration";
 import { PICTURES } from "@/lib/illustrations";
@@ -44,17 +44,16 @@ async function Content({ searchParams }: Pick<Props, "searchParams">) {
   // ?store=<token>: a store giving as itself through its single-use gift link (founding partners slice 3).
   const raw = (await searchParams).store;
   const storeToken = typeof raw === "string" ? raw.slice(0, 100) : undefined;
-  const [settings, win, t, locale, store, suggestedZip] = await Promise.all([
+  const [settings, { win, total }, t, locale, store, suggestedZip] = await Promise.all([
     getPlatformSettings(),
-    donationWindow(),
+    // Window + pool total, read once per request and shared with the teaser (./pool.ts).
+    getDonatePool(),
     getTranslations("Community"),
     getLocale(),
     storeToken ? peekStoreGift(storeToken) : null,
     // "Kids near me" pre-fill (parent's family ZIP, else Vercel's IP ZIP). Never for a store's gift link.
     storeToken ? undefined : suggestedDonationZip(),
   ]);
-  // "Raised" = the pool being collected now (in December: next Christmas's, not the one already shared out).
-  const total = await poolDonationTotal(win.poolYear);
   // The share-out moment is Central-Time midnight: show that calendar day in the page language. Next Christmas's day
   // carries its year too ("December 1, 2027"), so nobody reads it as the Dec 1 that just passed.
   const intlLocale = toIntlLocale(locale);
@@ -103,13 +102,12 @@ async function Content({ searchParams }: Pick<Props, "searchParams">) {
 export default function CommunityDonatePage({ searchParams }: Props) {
   return (
     // Two columns on a wide screen: the teaser on the LEFT, the giving form on the right (owner 2026-12-25). On a
-    // phone they stack, teaser first. The teaser has its own <Suspense>: it reads the total from the database.
+    // phone or tablet they stack, teaser first, both kept to the form's old width (max-w-xl) so nothing stretches.
+    // In the page's code the form comes FIRST (its h1 is the page title for screen readers); CSS `order` and the
+    // grid columns put the teaser first for the eye. Nothing in the teaser can be focused, so the two orders may differ.
     <main className="relative mx-auto grid w-full max-w-5xl flex-1 items-start gap-6 p-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,36rem)]">
-      <Suspense fallback={null}>
-        <FamilyTeaser />
-      </Suspense>
       {/* No <SeasonGate> here on purpose: community gifts are open all year (see the top of this file). */}
-      <Card className="lg:col-start-2">
+      <Card className="max-lg:mx-auto max-lg:w-full max-lg:max-w-xl lg:col-start-2 lg:row-start-1">
         {/* Secret Santa picture (Firefly 2026-12-05), decorative. */}
         <Illustration picture={PICTURES.secretSanta} sizes="(min-width: 640px) 528px, 90vw" className="mb-5 rounded-2xl" />
         <Heading />
@@ -117,6 +115,7 @@ export default function CommunityDonatePage({ searchParams }: Props) {
           <Content searchParams={searchParams} />
         </Suspense>
       </Card>
+      <FamilyTeaser className="order-first max-lg:mx-auto max-lg:w-full max-lg:max-w-xl lg:col-start-1 lg:row-start-1" />
       <HiddenElf page="donate" />
     </main>
   );

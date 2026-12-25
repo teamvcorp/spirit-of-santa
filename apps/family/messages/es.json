@@ -631,12 +631,13 @@
     "charity": "Spirit of Santa es un programa de {orgName} (EIN {ein}), una organización sin fines de lucro 501(c)(3). Recibirás un recibo para impuestos por correo electrónico.",
     "raised": "Donado para la temporada {year} hasta ahora: {amount}",
     "teaser": {
-      "title": "Financia toda la Navidad de una familia",
-      "body": "Cada {amount} donados alcanzan para la Magia Navideña de la Navidad de una familia.",
-      "count": "{count, plural, =0 {Sé la primera persona en apoyar a una familia para la Navidad de {year}.} one {Lo donado hasta ahora alcanza para apoyar a # familia en la Navidad de {year}.} other {Lo donado hasta ahora alcanza para apoyar a # familias en la Navidad de {year}.}}",
-      "next": "Con {amount} más se apoya a la siguiente familia.",
+      "title": "Regala toda la Navidad a una familia",
+      "body": "Contamos cada {amount} donados como la Navidad de una familia.",
+      "note": "Es una forma de imaginar lo que suman las donaciones, no una promesa sobre el destino de cada una. Lo donado a los niños cerca de ti se reparte en partes iguales entre los niños registrados ahí, después de la comisión que se indica en esta página. Lo donado a todo el programa no tiene restricciones.",
+      "count": "{count, plural, =0 {Sé la primera persona en donar para la Navidad de {year}.} one {Lo donado hasta ahora equivale a la Navidad de # familia en {year}.} other {Lo donado hasta ahora equivale a la Navidad de # familias en {year}.}}",
+      "next": "Con {amount} más se llega a la siguiente familia.",
       "barLabel": "Avance hacia la siguiente familia",
-      "note": "Es un cálculo aproximado. Lo donado a los niños se reparte por igual entre los niños registrados; lo donado a todo el programa ayuda donde más se necesita."
+      "barValue": "{given} de {goal}"
     },
     "who": "¿A quién quieres ayudar?",
     "all": "A todos los niños",

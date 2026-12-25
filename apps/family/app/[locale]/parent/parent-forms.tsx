@@ -8,7 +8,7 @@ import { Button } from "@repo/ui/button";
 import { TextField } from "@repo/ui/text-field";
 import { useHydrated } from "@repo/ui/use-hydrated";
 import { NICKNAME_MAX } from "@repo/families/schemas";
-import { aliasAction, deleteAccountAction, deleteKidAction, lockAction, saveKidAction, setPinAction, unlockAction, voteAction, type ParentFormState } from "./actions";
+import { aliasAction, giftWrapAction, deleteAccountAction, deleteKidAction, lockAction, saveKidAction, setPinAction, unlockAction, voteAction, type ParentFormState } from "./actions";
 
 const INITIAL: ParentFormState = { status: "idle" };
 
@@ -172,6 +172,36 @@ export function AliasForm({ alias, show }: { alias: string; show: boolean }) {
       </label>
       <Button type="submit" variant="secondary" pending={pending} disabled={!hydrated} className="self-start">
         {t("aliasSave")}
+      </Button>
+    </form>
+  );
+}
+
+/**
+ * Gift wrapping switch for the whole family (owner 2026-12-25). `points` = what wrapping adds to one gift, already
+ * formatted by the server (the browser never computes or sends an amount: the form posts only on / off).
+ */
+export function GiftWrapForm({ on, points }: { on: boolean; points: string }) {
+  const t = useTranslations("Parent");
+  const [state, action, pending] = useActionState(giftWrapAction, INITIAL);
+  const hydrated = useHydrated();
+  const checked = state.values ? state.values.wrap === "on" : on;
+  return (
+    <form key={state.nonce ?? "initial"} action={action} className="flex flex-col gap-3" data-testid="wrap-form">
+      {state.status === "done" && (
+        <Alert>
+          <span data-testid="wrap-saved" data-on={checked ? "yes" : "no"}>
+            {state.values?.later === "yes" ? t("wrapSavedLater") : checked ? t("wrapSavedOn", { points }) : t("wrapSavedOff")}
+          </span>
+        </Alert>
+      )}
+      {state.status === "error" && state.error && <Alert tone="error">{t(`errors.${state.error}` as never)}</Alert>}
+      <label className="flex items-center gap-2">
+        <input type="checkbox" name="wrap" defaultChecked={checked} className="size-5" data-testid="wrap-switch" />
+        {t("wrapOn")}
+      </label>
+      <Button type="submit" variant="secondary" pending={pending} disabled={!hydrated} className="self-start">
+        {t("wrapSave")}
       </Button>
     </form>
   );

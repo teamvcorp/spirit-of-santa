@@ -36,6 +36,21 @@ async function Content() {
   const admin = await requireRole(authOptions, "admin");
   const [f, t, format, shipTo] = await Promise.all([adminFulfilment(admin.id), getTranslations("Fulfilment"), getFormatter(), shippingAddress()]);
   const day = (d: Date | null) => (d ? format.dateTime(new Date(d), { month: "short", day: "numeric" }) : "");
+  /**
+   * Gift wrapping (owner 2026-12-25): WRAP / NO WRAP from the SNAPSHOT taken when the gift became fully funded (never
+   * from the family's switch today). A parent's surprise already has its own instruction ("keep it wrapped"), so a
+   * surprise never shows "NO WRAP": two opposite instructions on one row would be a packing mistake waiting to happen.
+   */
+  const wrapBadge = (r: AdminFulfilmentRow) =>
+    r.wrap ? (
+      <span className="ml-2 rounded border border-current px-2 py-0.5 text-xs font-bold" data-testid="wrap-badge" data-wrap="yes">
+        {t("wrap")}
+      </span>
+    ) : r.surprise ? null : (
+      <span className="ml-2 rounded border border-current px-2 py-0.5 text-xs" data-testid="wrap-badge" data-wrap="no">
+        {t("noWrap")}
+      </span>
+    );
   const head = (r: AdminFulfilmentRow) => (
     <p>
       <span className="font-semibold">{r.itemName}</span> · <span className="font-mono">{r.ref}</span> · {t("from", { store: r.storeName })}
@@ -45,6 +60,7 @@ async function Content() {
           {t("surprise")}
         </span>
       )}
+      {wrapBadge(r)}
     </p>
   );
   const who = (r: AdminFulfilmentRow) => <p className="text-sm">{t("forWhom", { kid: r.kidName ?? "", family: r.familyName ?? "", email: r.parentEmail ?? "" })}</p>;
@@ -88,6 +104,7 @@ async function Content() {
                         {t("surprise")}
                       </span>
                     )}
+                    {wrapBadge(r)}
                   </p>
                   {/* A deleted family's gift is never listed here (S3 review: nothing is bought for nobody). */}
                   <p className="text-sm" data-testid="for-whom">{t("forKid", { kid: r.kidName ?? "", family: r.familyName ?? "" })}</p>

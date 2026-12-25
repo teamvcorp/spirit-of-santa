@@ -20,7 +20,7 @@ import { buildPaymentMetadata } from "@repo/payments/checkout";
 import { lockFundedItems } from "@repo/wishlists/engine";
 import { expectedBalances } from "@repo/wishlists/ledger-check";
 import { closeUnfunded, payUpWindow } from "@repo/wishlists/payup";
-import { makeChecks } from "./lib.ts";
+import { makeChecks, noGiftWrap } from "./lib.ts";
 
 const [base] = process.argv.slice(2);
 if (!base) throw new Error("usage: browser-family-payup.ts <familyUrl>");
@@ -37,6 +37,8 @@ const dayIso = (offsetDays: number) => isoDay(calendarDateIn(new Date(Date.now()
 
 const mongoose = await connectDb();
 if (!mongoose.connection.name.endsWith("_dev")) throw new Error("refusing: not a *_dev database");
+// Gift wrapping fee off for this run (its amounts are plain prices); put back last in `finally`. See lib.ts.
+const restoreGiftWrap = await noGiftWrap();
 const oid = () => new mongoose.Types.ObjectId();
 const savedSeason = await Season.collection.findOne({ year });
 const setDates = (freeze: string, close: string) => Season.collection.updateOne({ year }, { $set: { year, freezeDate: freeze, closeDate: close, forceFrozen: false } }, { upsert: true });
@@ -221,6 +223,7 @@ try {
     User.deleteMany({ _id: trusted({ $in: [A.user._id, B.user._id] }) }),
     RateLimit.collection.deleteMany({ key: { $in: [`payup-start:${A.user._id}`] } }),
   ]);
+  await restoreGiftWrap();
   await mongoose.disconnect();
 }
 report();

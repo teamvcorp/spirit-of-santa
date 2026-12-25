@@ -26,8 +26,12 @@
  */
 import "server-only";
 import { createHash } from "node:crypto";
-import { AuditLog, Family, withTransaction } from "@repo/db";
+import { z } from "zod";
+import { AuditLog, connectDb, Family, Kid, withTransaction } from "@repo/db";
 import { ownFamilyId, type Parent } from "@repo/auth/family-owner";
+import { familyWrapOn } from "@repo/lib/gift-cost";
+import { settleKid } from "@repo/wishlists/engine";
+import { giftWrapCentsNow } from "@repo/wishlists/wrap";
 import { nicknamePlain, nicknameProblem, NICKNAME_MAX, type NicknameProblem } from "./schemas.ts";
 
 export type FamilySettings = { alias: string; show: boolean; review?: string; parentOk?: boolean };
@@ -99,4 +103,72 @@ export async function setFamilyAlias(parent: Parent, rawAlias: string, show: boo
     await AuditLog.create([{ actorUserId: parent.id, action: "family.alias", targetType: "family", targetId: fid, details: { shown: on } }], { session });
     return { ok: true };
   });
+}
+
+// ── Gift wrapping (owner 2026-12-25, docs/plans/soft-prices.md B) ────────────────────────────────────────────────
+
+/**
+ * What the parent area shows about gift wrapping. `feeCents` = the admin's fee per wrapped gift (0 = not offered: the
+ * switch is hidden); `on` = this family's switch (default ON); `wrapCents` = what ONE not-yet-funded gift of this
+ * family carries for wrapping right now (the fee if on and offered, else 0).
+ */
+export type GiftWrapView = { feeCents: number; on: boolean; wrapCents: number };
+
+/** The signed-in parent's own family only (ownFamilyId); null = no family. */
+export async function getGiftWrap(parent: Parent): Promise<GiftWrapView | null> {
+  const fid = await ownFamilyId(parent);
+  if (!fid) return null;
+  const [fam, feeCents] = await Promise.all([Family.findById(fid).select("giftWrap").lean<{ giftWrap?: boolean | null }>(), giftWrapCentsNow()]);
+  const on = familyWrapOn(fam?.giftWrap);
+  return { feeCents, on, wrapCents: on ? feeCents : 0 };
+}
+
+const giftWrapSchema = z.object({ on: z.boolean() });
+
+export type SetGiftWrapResult = { ok: true; kids: number; failed: number } | { ok: false; error: "invalid" | "noFamily" | "notOffered" };
+
+/**
+ * The parent switches gift wrapping on / off for the WHOLE family (parent area, behind the PIN: the caller checked the
+ * unlock). Applies to every gift that is NOT yet fully funded; a funded gift keeps the choice it was funded with.
+ *
+ * Security + money notes (teaching):
+ * - The family comes from the SESSION (ownFamilyId), never from the browser, and the write itself repeats the
+ *   ownership test (\`ownerUserId: parent.id\`, account not being deleted): a forged request for another family's id
+ *   has nothing to aim at, and a family that changed hands between the check and the write is still refused.
+ * - The switch and its audit row are one transaction. The audit holds on/off only (no names, nothing personal).
+ * - Then every child's list is settled (one transaction per child, the engine's own path): what each unfinished gift
+ *   needs is recomputed on the server; switching OFF releases any Christmas Magic above the new amount by the existing
+ *   surplus rule (it flows to the child's next gift), and a gift that is now covered becomes fully funded.
+ *   If a child's settle fails (a write conflict that kept failing), the switch is still saved and correct: the
+ *   engine re-reads it before ANY later allocation, so no gift can ever be completed on the old choice. \`failed\`
+ *   tells the page to say "saved; amounts update shortly".
+ * - Idempotent: saving the same value again just settles again (repairs a failed settle).
+ */
+export async function setGiftWrap(parent: Parent, raw: unknown, now = new Date()): Promise<SetGiftWrapResult> {
+  const parsed = giftWrapSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: "invalid" };
+  const on = parsed.data.on;
+  const fid = await ownFamilyId(parent);
+  if (!fid) return { ok: false, error: "noFamily" };
+  await connectDb();
+  // Not offered (the admin's fee is 0): there is nothing to choose, and the page shows no switch.
+  if ((await giftWrapCentsNow()) <= 0) return { ok: false, error: "notOffered" };
+  const saved = await withTransaction(async (session) => {
+    const res = await Family.updateOne({ _id: fid, ownerUserId: parent.id, deletionRequestedAt: null }, { $set: { giftWrap: on } }, { session });
+    if (res.matchedCount !== 1) return false;
+    await AuditLog.create([{ actorUserId: parent.id, action: "family.gift_wrap", targetType: "family", targetId: fid, details: { on } }], { session });
+    return true;
+  });
+  if (!saved) return { ok: false, error: "noFamily" };
+  const kids = await Kid.find({ familyId: fid, archivedAt: null }).select("_id").lean<{ _id: unknown }[]>();
+  let failed = 0;
+  for (const k of kids) {
+    try {
+      await settleKid(String(k._id), now);
+    } catch (err) {
+      failed++;
+      console.error("[families] gift wrap: settling a child's list failed (the engine re-syncs it at the next allocation):", err instanceof Error ? err.name : "unknown");
+    }
+  }
+  return { ok: true, kids: kids.length, failed };
 }

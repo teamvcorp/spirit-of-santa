@@ -15,7 +15,7 @@ import { hashSecret } from "@repo/auth/password";
 import { addressState, saveAddress } from "@repo/families/address";
 import { getSeasonYear } from "@repo/lib/season";
 import { adminFulfilment, markSentToFamily, purgeUnneededAddresses } from "@repo/wishlists/fulfilment";
-import { makeChecks } from "./lib.ts";
+import { makeChecks, noGiftWrap } from "./lib.ts";
 
 const [base] = process.argv.slice(2);
 if (!base) throw new Error("usage: browser-family-address.ts <familyUrl>");
@@ -28,6 +28,8 @@ const year = getSeasonYear();
 
 const mongoose = await connectDb();
 if (!mongoose.connection.name.endsWith("_dev")) throw new Error("refusing: not a *_dev database");
+// Gift wrapping fee off for this run (its amounts are plain prices); put back last in `finally`. See lib.ts.
+const restoreGiftWrap = await noGiftWrap();
 const oid = () => new mongoose.Types.ObjectId();
 const mkFamily = async (n: string) => {
   const user = await User.create({ email: `e2e-addr-${n}-${tag}@spiritofsanta.test`, passwordHash: await hashSecret(PW), role: "parent", status: "active" });
@@ -172,6 +174,7 @@ try {
     Family.deleteMany({ _id: trusted({ $in: fams }) }),
     User.deleteMany({ _id: trusted({ $in: [A.user._id, B.user._id, admin._id] }) }),
   ]);
+  await restoreGiftWrap();
   await mongoose.disconnect();
 }
 report();

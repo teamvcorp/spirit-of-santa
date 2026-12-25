@@ -9,7 +9,9 @@ import { randomUUID } from "node:crypto";
 import { refresh } from "next/cache";
 import { requireRole } from "@repo/auth";
 import { sendPendingReceipts } from "@repo/payments/receipts";
-import { percentToBps, setPhotoGiftsEnabled, updatePlatformSettings, updatePriceBuffer } from "@repo/payments/settings";
+import { getPlatformSettings, percentToBps, setPhotoGiftsEnabled, updateGiftWrap, updatePlatformSettings, updatePriceBuffer } from "@repo/payments/settings";
+import { getSeasonState } from "@repo/stores/season";
+import { resyncWrapFees } from "@repo/wishlists/engine";
 import { parseDollarsToCents } from "@repo/lib/format";
 import { authOptions } from "@/auth";
 
@@ -86,4 +88,29 @@ export async function saveBufferAction(_prev: BufferState, fd: FormData): Promis
   if (!r.ok) return fail();
   refresh();
   return { status: "done", nonce: randomUUID() };
+}
+
+export type GiftWrapState = { status: "idle" | "done" | "error"; error?: "wrap" | "wrapFrozen"; values?: { fee: string }; left?: boolean; nonce?: string };
+
+/**
+ * Gift wrapping fee (owner 2026-12-25). One amount in dollars (0 = not offered). The service checks the bounds again
+ * (Zod) and writes the audit row; then the unfinished gifts are brought in step with the new fee as far as a short
+ * time budget goes (`left` = the daily job finishes the rest). A fully funded gift is never touched.
+ */
+export async function saveGiftWrapAction(_prev: GiftWrapState, fd: FormData): Promise<GiftWrapState> {
+  const admin = await requireRole(authOptions, "admin");
+  const values = { fee: str(fd, "fee").trim().slice(0, 12) };
+  const fail = (error: "wrap" | "wrapFrozen" = "wrap"): GiftWrapState => ({ status: "error", error, values, nonce: randomUUID() });
+  const cents = parseDollarsToCents(values.fee);
+  if (cents === null) return fail();
+  // Safety (teaching): from the freeze to the end of the season parents are PAYING to complete gifts, at the amount
+  // the pay-up page showed them. A new fee would change what an unfinished gift needs under a payment that is already
+  // on its way, and that gift could then miss its amount and drop off. So the fee stays as it is until the season is
+  // open again. (Saving the same value is fine: nothing changes.)
+  if (cents !== (await getPlatformSettings()).giftWrapCents && (await getSeasonState()).phase === "frozen") return fail("wrapFrozen");
+  const r = await updateGiftWrap(admin.id, { cents });
+  if (!r.ok) return fail();
+  const sync = r.fromCents === r.toCents ? { left: false } : await resyncWrapFees();
+  refresh();
+  return { status: "done", left: sync.left, nonce: randomUUID() };
 }

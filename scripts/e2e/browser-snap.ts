@@ -23,7 +23,7 @@ import { calendarDateIn, getSeasonYear, isoDay } from "@repo/lib/season";
 import { setPhotoGiftsEnabled } from "@repo/payments/settings";
 import { getSeasonState } from "@repo/stores/season";
 import { fakeVisionClient, FAKE_VISION_WIDTHS as W, type VisionMessagesClient } from "@repo/vision";
-import { makeChecks } from "./lib.ts";
+import { makeChecks, noGiftWrap } from "./lib.ts";
 
 const [base] = process.argv.slice(2);
 if (!base) throw new Error("usage: browser-snap.ts <familyUrl>");
@@ -37,6 +37,8 @@ const IP = `203.0.113.${1 + (randomBytes(1)[0]! % 250)}`; // TEST-NET-3: never a
 
 const mongoose = await connectDb();
 if (!mongoose.connection.name.endsWith("_dev")) throw new Error("refusing: not a *_dev database");
+// Gift wrapping fee off for this run (its amounts are plain prices); put back last in `finally`. See lib.ts.
+const restoreGiftWrap = await noGiftWrap();
 const oid = () => new mongoose.Types.ObjectId();
 
 // ── Save what we change (restored in finally) ────────────────────────────────────────────────────────────────────
@@ -391,6 +393,7 @@ try {
     User.collection.deleteOne({ _id: user._id }),
   ]);
   await restore();
+  await restoreGiftWrap();
   await mongoose.disconnect();
 }
 process.exitCode = report();

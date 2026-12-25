@@ -305,6 +305,53 @@ How it works, in plain words:
 No new personal data is collected or shared: the price check sends only product details (the retailer's page address and the product's name) to our AI
 provider's web-reading tool, never anything about a child or family. Audit records of price changes hold cents only, no links.
 
+## 5g. Gift wrapping: an optional service fee chosen by the parent (new 2026-12-25, built on a branch, NOT yet live; plan docs/plans/soft-prices.md "B")
+
+**What is new.** Gift wrapping is now its own optional service with its own fee, instead of being part of what the
+Christmas Magic rate covers.
+
+How it works, in plain words:
+1. Our admin sets one wrapping fee per gift (default $3.00, limits $0 - $20; $0 means wrapping is not offered and
+   the choice is hidden). Changes are recorded in the audit log.
+2. Each FAMILY has one switch in the parent area (behind the parent PIN): wrap our gifts, yes or no. It is ON by
+   default, for new families and for families that signed up before this change. One sentence next to the switch
+   says what wrapping adds to each gift and that the choice applies to gifts that are not yet fully funded.
+3. While it is on, each gift needs its price PLUS the fee, counted in Christmas Magic (a $3.00 fee = 3 Christmas
+   Magic). The wrapping part is shown on the gift's page BEFORE the child adds it, on the wish list and in the parent
+   area. It applies to every kind of gift (partner-store gifts, Elf Shop gifts, a parent's surprise gift).
+4. When a gift becomes fully funded, the choice and the fee are fixed for that gift. Turning the switch off later, or
+   a new fee from our admin, only changes gifts that are not yet fully funded. When a parent turns it off, the
+   Christmas Magic that was held for wrapping on an unfinished gift goes to the child's next gift (as with any extra).
+5. The fee is Spirit of Santa's. It is never part of what a partner store is paid, never part of a retailer's price,
+   and it is not shown on a tax receipt. Our admin money summary shows it on its own line.
+
+Points to note (please check):
+- **Default ON.** A family that does nothing pays the fee on every gift. It is disclosed before each gift is added and
+  can be switched off at any time for gifts not yet fully funded. Is a default-on optional fee acceptable, or must a
+  parent switch it on (opt in)? The default is one constant in the code and easy to change.
+- **Existing families.** On the day this goes live, every gift that is not yet fully funded needs 3 more Christmas
+  Magic unless the parent switches wrapping off. We planned no separate notice beyond the parent area and the gift
+  pages. Is a notice (email) to existing parents needed first?
+- **The fee is paid in Christmas Magic.** Christmas Magic costs $1.50 each, so a "$3.00" fee is paid with 3 Christmas
+  Magic, which is $4.50 of giving. The family copy states the fee only in Christmas Magic ("adds 3 Christmas Magic"),
+  never as "$3". Is that clear enough?
+- **Donated Christmas Magic can pay it.** Christmas Magic from relatives' gifts and from community donations fills a
+  child's gifts, including the wrapping part. A donor to "kids near me" may therefore pay for wrapping. Does the
+  donation wording need to say so?
+- **Wording changed.** Terms "Christmas Magic" section and the surprise-gift note no longer say the rate "helps cover
+  ... gift wrapping". New Terms sentences (`Terms.sections.points`, EN; ES in `apps/family/messages/es.json`): "Gift
+  wrapping is an optional service: a parent can switch it on or off for the family in the parent area. While it is on,
+  each gift needs a little more Christmas Magic for wrapping (the amount is shown on the gift and in the parent area)
+  until the gift is fully funded; a fully funded gift keeps the choice it was funded with."
+- Parent area (`Parent.wrapIntro`): "We can wrap each gift before we send it. Wrapping adds N Christmas Magic to what
+  each gift needs. Your choice applies to gifts that are not yet fully funded; a gift that is already fully funded
+  keeps the choice it was funded with."
+- Gift page (`Gifts.wrapPart`): "+ N Christmas Magic for gift wrapping = T in all. Gift wrapping can be turned off in
+  the parent area."
+- The Terms version stays 2026-12-25 (display only, no forced re-accept), same question as 5f.4.
+
+No new personal data: the family's choice is one yes/no value on the family record; the audit record holds on/off only.
+
 ## 6. Store agreement
 
 Stores accept the agreement at sign-up. New in this version: held items are kept for the child and shipped to

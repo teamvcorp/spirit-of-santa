@@ -17,12 +17,14 @@ import { connectDb, Kid, Transaction, trusted, WishListItem } from "@repo/db";
 import { getSeasonYear } from "@repo/lib/season";
 import { lockFundedItems } from "@repo/wishlists/engine";
 import { ledgerProblems } from "@repo/wishlists/ledger-check";
-import { makeChecks } from "./lib.ts";
+import { makeChecks, noGiftWrap } from "./lib.ts";
 
 const { check, report } = makeChecks();
 const tag = randomBytes(4).toString("hex");
 const mongoose = await connectDb();
 if (!mongoose.connection.name.endsWith("_dev")) throw new Error("refusing: not a *_dev database");
+// Gift wrapping fee off for this run (its amounts are plain prices); put back last in `finally`. See lib.ts.
+const restoreGiftWrap = await noGiftWrap();
 const oid = () => new mongoose.Types.ObjectId();
 const year = getSeasonYear();
 const DAY = 86_400_000;
@@ -124,6 +126,7 @@ try {
     Transaction.collection.deleteMany({ familyId }),
     Kid.deleteMany({ _id: trusted({ $in: kidIds }) }),
   ]);
+  await restoreGiftWrap();
   await mongoose.disconnect();
 }
 process.exitCode = report();

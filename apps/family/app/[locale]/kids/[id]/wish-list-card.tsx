@@ -98,6 +98,8 @@ export async function WishListCard({ kidId, registered, cap, list, snap }: { kid
                 {/* Same words for the bar's screen-reader text and the visible line under it. */}
                 <MagicBar value={w.fundedCentipoints} max={w.costCentipoints} label={t("progressLabel", { name: w.surprise ? t("surpriseName") : w.name })} valueText={t("progress", { funded: formatPoints(w.fundedCentipoints), cost: formatPoints(w.costCentipoints) })} />
                 <p className="text-sm font-bold">{t("progress", { funded: formatPoints(w.fundedCentipoints), cost: formatPoints(w.costCentipoints) })}</p>
+                {/* Gift wrapping (owner 2026-12-25): say which part of the amount is the wrapping. */}
+                {w.wrapCentipoints > 0 && <p className="text-sm text-muted" data-testid="wrap-included">{t("wrapIncluded", { points: formatPoints(w.wrapCentipoints) })}</p>}
                 {/* Fully funded = secured (owner 2026-11-07): held by the store, shipped in the December window. */}
                 {(w.status === "fully_funded" || w.status === "locked") && !w.needsSubstitute && <p className="text-sm text-muted" data-testid="secured">{t("secured")}</p>}
                 {w.needsSubstitute && <p className="text-sm">{t("needsSubstitute")}</p>}

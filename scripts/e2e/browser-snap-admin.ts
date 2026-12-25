@@ -41,7 +41,7 @@ import { runPriceChecks } from "@repo/families/soft-price";
 import { lockGiftsInSession } from "@repo/wishlists/engine";
 import { adminPrivateWaiting } from "@repo/wishlists/favorites";
 import { adminFulfilment } from "@repo/wishlists/fulfilment";
-import { createMfaAdmin, makeChecks } from "./lib.ts";
+import { createMfaAdmin, makeChecks, noGiftWrap } from "./lib.ts";
 
 const [base] = process.argv.slice(2);
 if (!base) throw new Error("usage: browser-snap-admin.ts <adminUrl>");
@@ -52,6 +52,8 @@ const oid = () => new mongooseLib.Types.ObjectId();
 
 const mongoose = await connectDb();
 if (!mongoose.connection.name.endsWith("_dev")) throw new Error("refusing: not a *_dev database");
+// Gift wrapping fee off for this run (its amounts are plain prices); put back last in `finally`. See lib.ts.
+const restoreGiftWrap = await noGiftWrap();
 await Store.init(); // the "one house store" unique index must exist before seeding
 
 // ── Save what we change (restored in finally) ────────────────────────────────────────────────────────────────────
@@ -441,6 +443,7 @@ try {
   await User.collection.deleteMany({ _id: { $in: [parentUser._id, new mongooseLib.Types.ObjectId(admin.id)] } });
   await RateLimit.collection.deleteMany({ key: `snapfind:admin:${admin.id}` });
   await restore();
+  await restoreGiftWrap();
   await mongoose.disconnect();
 }
 process.exit(report());

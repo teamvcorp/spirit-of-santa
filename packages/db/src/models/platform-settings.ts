@@ -61,6 +61,12 @@ const platformSettingsSchema = new Schema(
       bps: { type: Number, min: 0, max: 10_000, validate: isSafeInt },
       minCents: { type: Number, min: 0, max: 100_000, validate: isSafeInt },
     },
+    /**
+     * GIFT WRAPPING FEE (owner 2026-12-25), in cents per wrapped gift. Missing = the default in @repo/lib/limits
+     * (GIFT_WRAP_DEFAULT_CENTS); 0 = wrapping is not offered (the parent's switch is hidden). Read ONLY through
+     * @repo/lib/gift-cost giftWrapSetting (bounds). Changing it affects gifts that are not yet fully funded only.
+     */
+    giftWrapCents: { type: Number, min: 0, max: 100_000, validate: isSafeInt },
     updatedByUserId: objectId("User", false),
   },
   { timestamps: true, versionKey: false },

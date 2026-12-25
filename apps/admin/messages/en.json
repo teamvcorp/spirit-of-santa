@@ -576,7 +576,8 @@
     "donation_review": "Community gift checked",
     "donation_receipts_retry": "Failed tax receipts retried",
     "shop_offer": "Elf Shop: retailer offer added or removed",
-    "shop_review": "Elf Shop: flagged price accepted or kept"
+    "shop_review": "Elf Shop: flagged price accepted or kept",
+    "family_gift_wrap": "Gift wrapping switched on or off"
   },
   "Moderation": {
     "title": "Deed text review",
@@ -649,7 +650,9 @@
       "shippingAddress": "Enter the address in up to 6 lines (300 characters).",
       "badge": "Enter the badge amount in dollars (for example 50000), or leave it blank.",
       "changed": "Someone else changed this meanwhile. Reload and try again.",
-      "buffer": "Check the buffer: a whole percentage inside the limits and a dollar amount."
+      "buffer": "Check the buffer: a whole percentage inside the limits and a dollar amount.",
+      "wrap": "Enter the fee in dollars, from 0 up to the limit shown.",
+      "wrapFrozen": "The wrapping fee can't be changed from the freeze date until the season opens again: parents are paying to complete gifts at the amounts they were shown. Change it after the season reopens."
     },
     "fromDay": "Receipts cover gifts from",
     "fromDayHint": "The day the charity arrangement took effect. Gifts before this day never get a receipt.",
@@ -675,7 +678,14 @@
     "bufferMin": "Minimum buffer per gift (dollars)",
     "bufferMinHint": "0 = percentage only. At most {max}.",
     "bufferSave": "Save the buffer",
-    "bufferSaved": "Buffer saved."
+    "bufferSaved": "Buffer saved.",
+    "wrapTitle": "Gift wrapping fee",
+    "wrapIntro": "What one wrapped gift adds to the amount it needs. Parents switch wrapping on or off for their family in the parent area (on by default). 1 dollar here = 1 Christmas Magic on the gift, the same as every gift price. A change applies only to gifts that are not yet fully funded; a fully funded gift keeps the wrapping choice and fee it was funded with. The fee is ours: it is never part of a store payout.",
+    "wrapLabel": "Fee per wrapped gift (dollars)",
+    "wrapHint": "0 = wrapping is not offered (parents see no switch). At most {max}.",
+    "wrapSave": "Save the wrapping fee",
+    "wrapSaved": "Wrapping fee saved. Gifts that are not yet fully funded now carry the new fee.",
+    "wrapSavedLater": "Wrapping fee saved. Gifts that are not yet fully funded are being updated; the daily job finishes the rest."
   },
   "Donations": {
     "title": "Community donations",
@@ -836,7 +846,9 @@
     "daysLocked": "{days, plural, =0 {secured today} one {# day waiting} other {# days waiting}}",
     "priceDrift": "The price is now {now}, above the {funded} this gift was funded at. Buy it first: the difference comes out of our buffer.",
     "priceNow": "Latest checked price: {now}.",
-    "buyLate": "Secured more than {days} days ago and not bought yet."
+    "buyLate": "Secured more than {days} days ago and not bought yet.",
+    "wrap": "WRAP",
+    "noWrap": "NO WRAP"
   },
   "Payouts": {
     "title": "Store payouts",
@@ -899,7 +911,8 @@
     "partnerFeesTitle": "Founding partner fees (business income, not donations)",
     "partnerFees": "Received this season by check, ACH or wire ({count, plural, one {# store} other {# stores}}); not in the net above",
     "boughtOnline": "Bought online by Spirit of Santa ({count, plural, one {# gift} other {# gifts}})",
-    "onlineMargin": "Online purchases: gift prices ({retail}) − what we paid"
+    "onlineMargin": "Online purchases: gift prices ({retail}) − what we paid",
+    "wrapFees": "Gift wrapping fees: {count, plural, one {# wrapped gift} other {# wrapped gifts}} ({magic} Christmas Magic, worth {value} at the Christmas Magic rate). Ours: in no store payout."
   },
   "SortLabels": {
     "title": "Sort labels",
@@ -920,7 +933,9 @@
     "addressMissing": "Address not given yet",
     "addressUnreadable": "Address unreadable: ask the parent",
     "addressAsOf": "Address as of {date}",
-    "printedOn": "Printed {date}"
+    "printedOn": "Printed {date}",
+    "wrap": "WRAP",
+    "noWrap": "NO WRAP"
   },
   "PhotoGifts": {
     "title": "Snap a Gift",

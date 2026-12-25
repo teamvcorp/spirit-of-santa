@@ -13,7 +13,7 @@ import { AuditLog, connectDb, Family, Item, Kid, Store, trusted, User, WishListI
 import { renderEmail } from "@repo/email";
 import { getSeasonYear } from "@repo/lib/season";
 import { markReceived, markSentToFamily, orderRef as ref, sendFamilyNotices } from "@repo/wishlists/fulfilment";
-import { createMfaAdmin, makeChecks } from "./lib.ts";
+import { createMfaAdmin, makeChecks, noGiftWrap } from "./lib.ts";
 
 const [base] = process.argv.slice(2);
 if (!base) throw new Error("usage: browser-admin-fulfilment.ts <adminUrl>");
@@ -23,6 +23,8 @@ const year = getSeasonYear();
 
 const mongoose = await connectDb();
 if (!mongoose.connection.name.endsWith("_dev")) throw new Error("refusing: not a *_dev database");
+// Gift wrapping fee off for this run (its amounts are plain prices); put back last in `finally`. See lib.ts.
+const restoreGiftWrap = await noGiftWrap();
 const oid = () => new mongoose.Types.ObjectId();
 const admin = await createMfaAdmin(`e2e-ful-${tag}@spiritofsanta.test`);
 
@@ -141,6 +143,7 @@ try {
     Family.deleteOne({ _id: fam._id }),
     User.deleteMany({ _id: trusted({ $in: [parent._id, admin.id] }) }),
   ]);
+  await restoreGiftWrap();
   await mongoose.disconnect();
 }
 report();

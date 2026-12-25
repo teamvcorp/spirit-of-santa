@@ -27,7 +27,7 @@ import { chromium, type Browser, type BrowserContext, type Page } from "playwrig
 import { connectDb, Family, Item, Kid, Store, trusted, User, WishListItem } from "@repo/db";
 import { hashSecret } from "@repo/auth/password";
 import { getSeasonYear } from "@repo/lib/season";
-import { createMfaAdmin, makeChecks, signIn } from "./lib.ts";
+import { createMfaAdmin, makeChecks, signIn, noGiftWrap } from "./lib.ts";
 
 const [family, store, admin, flag, shotsDir] = process.argv.slice(2);
 if (!family || !store || !admin) throw new Error("usage: browser-page-audit.ts <familyUrl> <storeUrl> <adminUrl> [--shots <dir>]");
@@ -39,6 +39,8 @@ const tag = randomBytes(4).toString("hex");
 const PW = `contrast pass ${tag}`;
 const mongoose = await connectDb();
 if (!mongoose.connection.name.endsWith("_dev")) throw new Error("refusing: not a *_dev database");
+// Gift wrapping fee off for this run (its amounts are plain prices); put back last in `finally`. See lib.ts.
+const restoreGiftWrap = await noGiftWrap();
 
 // --- Test data: a family with a registered child and a HALF-funded gift (no "Fully funded!" dialog). ---
 const oid = () => new mongoose.Types.ObjectId();
@@ -292,6 +294,7 @@ try {
     Family.deleteOne({ _id: fam._id }),
     User.deleteMany({ _id: trusted({ $in: [parent._id, owner._id, adminUser.id] }) }),
   ]);
+  await restoreGiftWrap();
   await mongoose.disconnect();
 }
 if (incompletes.length) console.log(`axe could not decide (text over images/gradients; look by eye):\n  ${incompletes.join("\n  ")}`);

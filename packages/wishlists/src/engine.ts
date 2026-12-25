@@ -33,15 +33,16 @@ import {
   Kid,
   PhotoGiftRequest,
   Store,
+  toObjectId,
   Transaction,
   trusted,
   WishListItem,
   withTransaction,
   type DbSession,
 } from "@repo/db";
+import { neededCentipoints, pricePartCents } from "@repo/lib/gift-cost";
 import { normalizeObjectId } from "@repo/lib/ids";
 import { MIN_CENTIPOINTS_TO_ADD_ITEM, SOFT_PRICE_FUNDING_FRESH_HOURS } from "@repo/lib/limits";
-import { itemPriceCentsToCentipoints } from "@repo/lib/points";
 import { isCheckFresh } from "@repo/lib/soft-price";
 import { isPlatformStore, privateItemVisibleTo } from "@repo/lib/store";
 import { getSeasonState } from "@repo/stores/season";
@@ -52,6 +53,7 @@ import { planAllocation } from "./plan.ts";
 import { CAP_STATUSES, isRemovable } from "./rules.ts";
 import { listFull, slotUse } from "./slots.ts";
 import { classifyFailure, LedgerDataError, RowChangedError } from "./ledger-errors.ts";
+import { giftWrapCentsNow, wrapForFamily } from "./wrap.ts";
 
 
 /**
@@ -77,6 +79,8 @@ type ActiveRow = {
   soft?: boolean | null;
   priceCents?: number | null;
   wrapCents?: number | null;
+  wrap?: boolean | null;
+  wrapOfCents?: number | null;
   priceCheckSince?: Date | null;
 };
 /** The parts of an Elf Shop item the allocation reads (inside the transaction: one snapshot with the gift rows). */
@@ -89,8 +93,8 @@ type ShopItem = {
   favorite?: { checkedAt?: Date | null; flagReason?: string | null } | null;
 };
 
-/** The price part of a gift row. Old rows stored only the cost: 1 cent = 1 centipoint, and they had no wrapping. */
-const rowPriceCents = (r: Pick<ActiveRow, "priceCents" | "costCentipoints" | "wrapCents">): number => r.priceCents ?? r.costCentipoints - (r.wrapCents ?? 0);
+/** The price part of a gift row (the ONE rule: @repo/lib/gift-cost). */
+const rowPriceCents = pricePartCents;
 
 /**
  * May a gift of this Elf Shop item LOCK right now (rule 7 + the owner's margin rule: never secure a gift below the
@@ -138,12 +142,17 @@ export async function allocateForKid(
   if (!kid) return 0;
   const items = await WishListItem.find({ kidId, status: "active", seasonYear })
     .sort({ createdAt: 1, _id: 1 })
-    .select("costCentipoints fundedCentipoints itemId seasonYear ref soft priceCents wrapCents priceCheckSince")
+    .select("costCentipoints fundedCentipoints itemId seasonYear ref soft priceCents wrapCents wrap wrapOfCents priceCheckSince")
     .session(session)
     .lean<ActiveRow[]>();
+  if (items.length === 0) return 0;
   const softRows = items.filter((i) => i.soft);
-  // The usual case all year: nothing to move and no Elf Shop gift that could need a sync or be waiting.
-  if (items.length === 0 || (kid.availableCentipoints <= 0 && softRows.length === 0)) return 0;
+  // Gift wrapping: the family's switch + the admin's fee, read in THIS transaction (wrap.ts). A row is "stale" when
+  // it was last synced with another choice or another fee (also: every unfinished gift from before the feature).
+  const wrapNow = await wrapForFamily(kid.familyId, session);
+  const wrapStale = (r: ActiveRow) => (r.wrapCents ?? 0) !== wrapNow.wrapCents || Boolean(r.wrap) !== wrapNow.wrap || r.wrapOfCents !== wrapNow.settingCents;
+  // The usual case all year: nothing to move, no Elf Shop gift that could need a sync or be waiting, wrapping in step.
+  if (kid.availableCentipoints <= 0 && softRows.length === 0 && !items.some(wrapStale)) return 0;
 
   // ── 1. Sync what each active gift needs ──────────────────────────────────────────────────────────────────────
   const shop = new Map<string, ShopItem>();
@@ -159,18 +168,22 @@ export async function allocateForKid(
     const item = row.soft ? shop.get(String(row.itemId)) : undefined;
     // A soft gift whose item has no usable price (deleted, bad data) keeps what it had: it can't lock anyway (not fresh).
     const priceCents = item?.priceCents && item.priceCents > 0 ? item.priceCents : rowPriceCents(row);
-    const wrapCents = row.wrapCents ?? 0;
-    const cost = itemPriceCentsToCentipoints(priceCents + wrapCents);
-    if (cost === row.costCentipoints) continue;
+    // The wrapping part follows the family's switch and the admin's fee until the gift is fully funded (then this
+    // loop never sees the row again: the choice and the fee are a snapshot).
+    const wrapCents = wrapNow.wrapCents;
+    const cost = neededCentipoints(priceCents, wrapCents);
+    if (cost === row.costCentipoints && !wrapStale(row) && row.priceCents === priceCents) continue;
     const surplus = Math.max(0, row.fundedCentipoints - cost);
-    const priceUp = cost > row.costCentipoints;
+    // "The shop's price went up" (the parent's daily summary) is about the PRICE part of an Elf Shop gift only: a
+    // parent switching wrapping on, or an admin changing the fee, is not a price rise.
+    const priceUp = !!row.soft && priceCents > rowPriceCents(row);
     // A gift that was waiting ("checking the price") and now needs MORE is collecting again: clear the wait mark,
     // or the family would keep reading "checking the price" and pay-up / the admin counts would skip it.
     const stopsWaiting = Boolean(row.priceCheckSince) && row.fundedCentipoints < cost;
     const res = await WishListItem.updateOne(
       { _id: String(row._id), status: "active", fundedCentipoints: row.fundedCentipoints, costCentipoints: row.costCentipoints },
       {
-        $set: { costCentipoints: cost, priceCents, wrapCents, ...(priceUp ? { priceUpAt: now, priceUpFromCentipoints: row.costCentipoints } : {}) },
+        $set: { costCentipoints: cost, priceCents, wrapCents, wrap: wrapNow.wrap, wrapOfCents: wrapNow.settingCents, ...(priceUp ? { priceUpAt: now, priceUpFromCentipoints: row.costCentipoints } : {}) },
         ...(surplus > 0 ? { $inc: { fundedCentipoints: -surplus } } : {}),
         ...(stopsWaiting ? { $unset: { priceCheckSince: "" } } : {}),
       },
@@ -184,6 +197,7 @@ export async function allocateForKid(
     }
     row.costCentipoints = cost;
     row.priceCents = priceCents;
+    row.wrapCents = wrapCents;
     if (stopsWaiting) row.priceCheckSince = undefined;
   }
 
@@ -569,7 +583,10 @@ async function addItem(
       // ONE slot rule for engine + pages (slots.ts, S4 review).
       const used = await slotUse(kidId, season.year, { session, excludeRequestId: photo && item.photoRequestId != null ? String(item.photoRequestId) : null });
       if (listFull(used, kid.itemCap)) return { ok: false, error: "cap" };
-      const cost = itemPriceCentsToCentipoints(item.priceCents);
+      // What the gift needs = price part + wrapping part (the family's switch + the admin's fee, read in THIS
+      // transaction): the ONE composed amount (@repo/lib/gift-cost). Every check below uses it.
+      const wrapNow = await wrapForFamily(fid, session);
+      const cost = neededCentipoints(item.priceCents, wrapNow.wrapCents);
       // Spirit of Santa BUYS photo gifts and Kids' favorites itself (S6: the same money rules for both).
       const bought = photo || favorite;
       if (bought) {
@@ -593,6 +610,9 @@ async function addItem(
             // What the gift needs = price part (+ wrapping, P4). An Elf Shop gift follows the item's soft price until
             // it is fully funded (`soft`); a partner-store gift keeps the store's price from this moment.
             priceCents: item.priceCents,
+            wrapCents: wrapNow.wrapCents,
+            wrap: wrapNow.wrap,
+            wrapOfCents: wrapNow.settingCents,
             ...(bought ? { soft: true } : {}),
             surprise,
             // S5: remember which Snap a Gift request this photo gift came from (clean-up after it is sent, S7).
@@ -861,6 +881,52 @@ export async function lockFundedItems(now = new Date(), opts: { timeBudgetMs?: n
   return out;
 }
 
+/** Children per run whose unfinished gifts still carry an older wrapping fee (the next run continues). */
+const WRAP_SWEEP_KIDS = 5000;
+
+/**
+ * Children with an unfinished gift that was last synced with ANOTHER wrapping fee than the one in force (an admin
+ * changed it; or the gift is from before the feature). Row-local on purpose (WishListItem.wrapOfCents): no family is
+ * read, so the cost grows with the gifts that really need a sync, not with all families.
+ * (aggregate: no sanitizeFilter, raw operators; the values are server-made numbers.)
+ */
+async function staleWrapKidIds(seasonYear: number, limit: number, kidIds?: string[]): Promise<string[]> {
+  const fee = await giftWrapCentsNow();
+  const rows = await WishListItem.aggregate<{ _id: unknown }>([
+    { $match: { status: "active", seasonYear, wrapOfCents: { $ne: fee }, ...(kidIds ? { kidId: { $in: kidIds.map(toObjectId) } } : {}) } },
+    { $group: { _id: "$kidId" } },
+    { $limit: limit },
+  ]);
+  return rows.map((r) => String(r._id));
+}
+
+/**
+ * After an admin changed the wrapping fee: bring the unfinished gifts in step NOW, as far as the time budget goes
+ * (the daily sweep continues the rest). Only gifts that are not yet fully funded change; a funded gift is never read.
+ * A gift whose amount went DOWN releases the extra Magic by the existing rule (and may become fully funded).
+ * `kidIds` limits it (E2E on a shared dev database).
+ */
+export async function resyncWrapFees(now = new Date(), { timeBudgetMs = 15_000, kidIds }: { timeBudgetMs?: number; kidIds?: string[] } = {}): Promise<{ kids: number; failed: number; left: boolean }> {
+  await connectDb();
+  const seasonYear = await fundingSeason(now);
+  if (seasonYear === null) return { kids: 0, failed: 0, left: false };
+  const started = Date.now();
+  const ids = await staleWrapKidIds(seasonYear, WRAP_SWEEP_KIDS, kidIds);
+  let done = 0;
+  let failed = 0;
+  for (const id of ids) {
+    if (Date.now() - started > timeBudgetMs) return { kids: done, failed, left: true };
+    try {
+      await withTransaction((session) => allocateForKid(id, session, now));
+      done++;
+    } catch (err) {
+      failed++;
+      console.error("[wishlist] wrap fee sync failed for a kid:", err instanceof Error ? err.name : "unknown");
+    }
+  }
+  return { kids: done, failed, left: ids.length === WRAP_SWEEP_KIDS };
+}
+
 /**
  * Daily safety net (and right after a donation split): any kid with available points AND
  * unfunded items gets them allocated. One transaction per kid; one failure doesn't stop the rest.
@@ -884,6 +950,12 @@ export async function sweepAllocations(
   // not (a missed settle after a price check is repaired here). Few rows: the small partial index serves it.
   const softKids = new Set(((await WishListItem.distinct("kidId", { soft: true, status: "active", seasonYear })) as unknown[]).map(String));
   for (const id of softKids) funded.push({ _id: id });
+  // Gift wrapping: children whose unfinished gifts still carry an older fee (allocateForKid syncs them).
+  for (const id of await staleWrapKidIds(seasonYear, WRAP_SWEEP_KIDS)) {
+    if (softKids.has(id)) continue;
+    softKids.add(id); // the set = "already queued" for the loop below
+    funded.push({ _id: id });
+  }
   for (const k of withPoints)
     if (
       !softKids.has(String(k._id)) &&

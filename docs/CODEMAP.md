@@ -2311,6 +2311,41 @@ and "we don't have enough margin to play around". Partner-store gifts are NOT to
   `<familyUrl> <adminUrl>` with servers AND the script started with `SOS_FAKE_VISION=1`. The fake page check reads
   the price from a marker in the link: `price-<cents>`, `recheck-gone`, `recheck-3p`, `recheck-other`, `recheck-fail`.
 
+## Gift wrapping fee (owner 2026-12-25, plan docs/plans/soft-prices.md "B" + "As built P4"; local branch soft-prices)
+Owner: "on parent page we need mark up for wrapping gifts, parents can toggle this on or off, default on, adding 3
+dollars per gift, but let that amount be set and changed in admin".
+- **ONE place for "what a gift needs":** `packages/lib/src/gift-cost.ts` (`@repo/lib/gift-cost`, pure, server only):
+  `neededCents(price, wrap)` / `neededCentipoints`, `giftWrapSetting` (unset or out of bounds = 300; 0 = not
+  offered), `familyWrapOn` (only an explicit `false` is off), `wrapCentsFor`, `pricePartCents(row)` (cost minus the
+  wrapping part: what stores / retailers / reports must use). Limits `GIFT_WRAP_DEFAULT_CENTS` 300 and
+  `GIFT_WRAP_MAX_CENTS` 2000 in `packages/lib/src/limits.ts`. Unit test `packages/lib/test/gift-cost.test.ts`.
+- **Data (no new index, no backfill):** `PlatformSettings.giftWrapCents`; `Family.giftWrap` (missing = ON);
+  `WishListItem.wrap` + `wrapCents` (the SNAPSHOT: fixed when the gift is fully funded) + `wrapOfCents` (engine
+  bookkeeping: the admin fee the row was last synced with; lets a fee change find the rows to re-sync).
+- **Readers:** `packages/wishlists/src/wrap.ts` (`@repo/wishlists/wrap`): `giftWrapCentsNow`, `wrapForFamily`, both
+  take the transaction session, so a gift can never complete on a fee that changed a moment before.
+- **Engine (`packages/wishlists/src/engine.ts`):** `allocateForKid` syncs every ACTIVE row to price + wrapping, then
+  fills, then completes (the snapshot); funded / locked rows are never touched. `addItem` / surprises create the row
+  with the wrapping part. `resyncWrapFees(now, {timeBudgetMs, kidIds})` re-settles children whose unfinished gifts
+  carry an old fee (called by the admin save; the daily sweep finishes what the time budget left). A parent's switch
+  is not a "price went up" (no daily-summary line).
+- **Parent switch:** `getGiftWrap` / `setGiftWrap` in `packages/families/src/settings.ts` (Zod `{on: boolean}`,
+  family from the session, ownership repeated in the write filter, audit `family.gift_wrap` {on} in the same
+  transaction, then `settleKid` per child); action `giftWrapAction` + `GiftWrapForm` (parent area, PIN). Card hidden
+  when the fee is 0.
+- **Admin:** /settings "Gift wrapping fee" (`wrap-form.tsx`, `saveGiftWrapAction`, `updateGiftWrap` in
+  `@repo/payments/settings`, audited `settings.update` from/to; a NEW fee is refused while the season is frozen,
+  error `wrapFrozen`: parents are paying to complete gifts at the shown amounts). /fulfilment lists show WRAP / NO WRAP, sort labels
+  print it (`SortLabel.wrap`), both from the snapshot. /payouts: own line "Gift wrapping fees"
+  (`SeasonMoney.wrapping`).
+- **The fee is ours:** store payout (`markReceived`, `fillMissingAmounts`), the retailer spending limit
+  (`markBoughtOnline`) and every "retail value" sum use `pricePartCents`, never the full cost.
+- **Family copy:** `Gifts.wrapPart` (gift page, before the add), `Gifts.wrapIncluded` (wish list, surprise list),
+  `Parent.wrap*`; Terms `sections.points` + `Surprise.rateNote` no longer say the rate covers wrapping. Lawyer
+  packet §5g.
+- **Tests:** E2E `scripts/e2e/browser-gift-wrap.ts <familyUrl> <adminUrl>`. Every OTHER E2E that touches gifts calls
+  `noGiftWrap()` (`scripts/e2e/lib.ts`) so its amounts stay plain prices; it puts the stored fee back in `finally`.
+
 ## Open items / TODO
 
 - **No DB integration test yet.** `connectDb()` and auth flows are untested against a real MongoDB.

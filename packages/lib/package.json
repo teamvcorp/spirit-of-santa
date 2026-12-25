@@ -30,6 +30,7 @@
     "./illustrations": "./src/illustrations.ts",
     "./photo-gifts": "./src/photo-gifts.ts",
     "./soft-price": "./src/soft-price.ts",
+    "./gift-cost": "./src/gift-cost.ts",
     "./deed-offers": "./src/deed-offers.ts",
     "./regex": "./src/regex.ts",
     "./donations": "./src/donations.ts",

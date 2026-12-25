@@ -98,6 +98,12 @@ async function Labels() {
               <p>{l.itemName}</p>
               <AddressBlock label={l} missing={t("addressMissing")} unreadable={t("addressUnreadable")} asOf={asOf(l)} />
               {l.surprise && <p className="font-semibold">{t("surprise")}</p>}
+              {/* Gift wrapping (owner 2026-12-25): from the snapshot taken at full funding. A surprise keeps its own line above. */}
+              {(l.wrap || !l.surprise) && (
+                <p className={l.wrap ? "text-lg font-bold" : "text-sm"} data-testid="label-wrap" data-wrap={l.wrap ? "yes" : "no"}>
+                  {t(l.wrap ? "wrap" : "noWrap")}
+                </p>
+              )}
               <p className="text-sm text-muted print:text-black" data-stage={l.stage}>
                 {t(l.stage)}
               </p>

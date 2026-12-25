@@ -180,7 +180,8 @@
       "notRegistered": "Register this child first (parent area).",
       "aliasChars": "Use ordinary letters, numbers and emoji only (no hidden characters or line breaks).",
       "aliasLink": "A nickname can't include a web or email address.",
-      "aliasNumber": "A nickname can't include a phone number or a long number."
+      "aliasNumber": "A nickname can't include a phone number or a long number.",
+      "wrapFailed": "We couldn't save that. Please reload the page and try again."
     },
     "registerKids": "Register children ($5 each)",
     "itemCap": "Wish-list item limit",
@@ -210,7 +211,14 @@
     "emailSettings": "Email settings",
     "deleteAccount": "Delete our family account",
     "ourData": "See what we store about your family",
-    "remindersLink": "Phone reminders"
+    "remindersLink": "Phone reminders",
+    "wrapTitle": "Gift wrapping",
+    "wrapIntro": "We can wrap each gift before we send it. Wrapping adds {points} Christmas Magic to what each gift needs. Your choice applies to gifts that are not yet fully funded; a gift that is already fully funded keeps the choice it was funded with.",
+    "wrapOn": "Wrap our gifts",
+    "wrapSave": "Save the wrapping choice",
+    "wrapSavedOn": "Saved: your gifts will be wrapped. Each gift that is not yet fully funded now includes {points} Christmas Magic for wrapping.",
+    "wrapSavedOff": "Saved: no gift wrapping. Gifts that are not yet fully funded no longer include it. Gifts that were already fully funded keep the wrapping they were funded with.",
+    "wrapSavedLater": "Saved. The amounts on the wish lists will update shortly."
   },
   "Register": {
     "title": "Register your children",
@@ -392,7 +400,9 @@
     "addedChecking": "Added to the wish list! Santa's elves are checking the price. The gift is secured as soon as they finish.",
     "priceChecking": "Checking the price",
     "priceCheckingNote": "This gift has all its Christmas Magic. Santa's elves are checking the price, then it is secured.",
-    "priceUpNote": "The shop's price went up a little. This gift needs {points} more Christmas Magic."
+    "priceUpNote": "The shop's price went up a little. This gift needs {points} more Christmas Magic.",
+    "wrapPart": "+ {points} Christmas Magic for gift wrapping = {total} in all. Gift wrapping can be turned off in the parent area.",
+    "wrapIncluded": "Includes {points} Christmas Magic for gift wrapping"
   },
   "Qr": {
     "payHint": "See Apple Pay or Google Pay at the top? Tap it to pay in one step. Or enter your card details, then tap the “Donate” button at the bottom of the form.",
@@ -525,7 +535,7 @@
     "none": "No surprise gifts yet. Find one below.",
     "fund": "Fund it now: {amount}",
     "fundFor": "Fund {item} now",
-    "rateNote": "Christmas Magic is {rate} each. That helps cover administration, good shipping rates and gift wrapping: costs families pay anyway, just not all at once.",
+    "rateNote": "Christmas Magic is {rate} each. That helps cover administration and good shipping rates: costs families pay anyway, just not all at once.",
     "findTitle": "Find a surprise",
     "findIntro": "Gifts from local stores. Only you see what you pick; {name} sees a wrapped gift.",
     "narrow": "Showing {shown} of {total} gifts. Search to narrow it down.",
@@ -726,7 +736,7 @@
       },
       "points": {
         "title": "Christmas Magic",
-        "body": "Christmas Magic is calculated by Spirit of Santa from money actually received (currently {rate} = 1 Christmas Magic). The rate also helps cover administration, good shipping rates and gift wrapping, costs families would pay anyway, spread over the year. Christmas Magic has no cash value, can't be exchanged for money and resets to zero every January 1."
+        "body": "Christmas Magic is calculated by Spirit of Santa from money actually received (currently {rate} = 1 Christmas Magic). The rate also helps cover administration and good shipping rates, costs families would pay anyway, spread over the year. Gift wrapping is an optional service: a parent can switch it on or off for the family in the parent area. While it is on, each gift needs a little more Christmas Magic for wrapping (the amount is shown on the gift and in the parent area) until the gift is fully funded; a fully funded gift keeps the choice it was funded with. Christmas Magic has no cash value, can't be exchanged for money and resets to zero every January 1."
       },
       "payments": {
         "title": "Payments",

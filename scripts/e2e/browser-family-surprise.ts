@@ -12,16 +12,16 @@
 import { randomBytes } from "node:crypto";
 import Stripe from "stripe";
 import { chromium, type Page } from "playwright-core";
-import { connectDb, Family, Item, Kid, Payment, RateLimit, Store, StripeEvent, Transaction, trusted, User, WishListItem } from "@repo/db";
+import { connectDb, Family, Item, Kid, Payment, RateLimit, Season, Store, StripeEvent, Transaction, trusted, User, WishListItem } from "@repo/db";
 import { hashSecret } from "@repo/auth/password";
 import { startPayUp } from "@repo/families/payup";
-import { getSeasonYear } from "@repo/lib/season";
+import { calendarDateIn, getSeasonYear, isoDay } from "@repo/lib/season";
 import { buildPaymentMetadata } from "@repo/payments/checkout";
 import { getSeasonState } from "@repo/stores/season";
 import { addSurprise, addToList, removeFromList } from "@repo/wishlists/engine";
 import { ledgerProblems } from "@repo/wishlists/ledger-check";
 import { payUpCents } from "@repo/wishlists/payup";
-import { makeChecks } from "./lib.ts";
+import { makeChecks, noGiftWrap } from "./lib.ts";
 
 const [base] = process.argv.slice(2);
 if (!base) throw new Error("usage: browser-family-surprise.ts <familyUrl>");
@@ -36,7 +36,21 @@ const year = getSeasonYear();
 
 const mongoose = await connectDb();
 if (!mongoose.connection.name.endsWith("_dev")) throw new Error("refusing: not a *_dev database");
-if ((await getSeasonState()).phase !== "open") throw new Error("the season must be OPEN for this test");
+// Gift wrapping fee off for this run (its amounts are plain prices); put back last in `finally`. See lib.ts.
+const restoreGiftWrap = await noGiftWrap();
+// The script needs the season OPEN: open it in the dev database (run on any calendar day; restored in finally).
+const savedSeason = await Season.collection.findOne({ year });
+await Season.collection.deleteOne({ year });
+await Season.collection.insertOne({ year, freezeDate: isoDay(calendarDateIn(new Date(Date.now() + 20 * 86_400_000))), forceFrozen: false });
+const restoreSeason = async () => {
+  await Season.collection.deleteOne({ year });
+  if (savedSeason) await Season.collection.insertOne(savedSeason);
+};
+if ((await getSeasonState()).phase !== "open") {
+  await restoreSeason();
+  await restoreGiftWrap();
+  throw new Error("the season must be OPEN for this test");
+}
 const oid = () => new mongoose.Types.ObjectId();
 
 const user = await User.create({ email: `e2e-surprise-${tag}@spiritofsanta.test`, passwordHash: await hashSecret(PW), role: "parent", status: "active" });
@@ -200,6 +214,7 @@ try {
   if (errors.length) console.log(errors);
 } finally {
   await browser.close();
+  await restoreSeason().catch((e) => console.error("SEASON RESTORE FAILED", e instanceof Error ? e.message : e));
   await Promise.all([
     WishListItem.collection.deleteMany({ kidId: { $in: [kid._id, kid2._id] } }),
     Transaction.collection.deleteMany({ kidId: { $in: [kid._id, kid2._id] } }),
@@ -212,6 +227,7 @@ try {
     User.deleteMany({ _id: trusted({ $in: [user._id] }) }),
     RateLimit.collection.deleteMany({ key: { $in: [`payup-start:${user._id}`] } }),
   ]);
+  await restoreGiftWrap();
   await mongoose.disconnect();
 }
 report();

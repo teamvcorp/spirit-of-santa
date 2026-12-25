@@ -21,7 +21,7 @@ import { PHOTO_GIFT_RETENTION_DAYS } from "@repo/lib/limits";
 import { PHOTO_GIFTS_CONSENT_VERSION } from "@repo/lib/photo-gifts";
 import { getSeasonYear } from "@repo/lib/season";
 import { DAY_MS } from "@repo/lib/time";
-import { makeChecks } from "./lib.ts";
+import { makeChecks, noGiftWrap } from "./lib.ts";
 
 const [base] = process.argv.slice(2);
 if (!base) throw new Error("usage: browser-snap-privacy.ts <familyUrl>");
@@ -35,6 +35,8 @@ const ago = (d: number) => new Date(now.getTime() - d * DAY_MS);
 
 const mongoose = await connectDb();
 if (!mongoose.connection.name.endsWith("_dev")) throw new Error("refusing: not a *_dev database");
+// Gift wrapping fee off for this run (its amounts are plain prices); put back last in `finally`. See lib.ts.
+const restoreGiftWrap = await noGiftWrap();
 const oid = () => new mongoose.Types.ObjectId();
 
 // ── Save what we change (restored in finally) ────────────────────────────────────────────────────────────────────
@@ -396,6 +398,7 @@ const r1 = await mkReq(B, "rejected", "Old Rejected", { rejectReason: "not_found
   await restore();
   const left = (await PhotoGiftRequest.collection.countDocuments({ kidId: { $in: kidOids } })) + (await Item.collection.countDocuments({ storeId })) + (await Kid.collection.countDocuments({ familyId: fam._id })) + (await PendingFileDelete.collection.countDocuments({ kidId: { $in: kidOids } }));
   check("cleanup: nothing left behind", left === 0);
+  await restoreGiftWrap();
   await mongoose.disconnect();
 }
 process.exitCode = report();

@@ -29,7 +29,7 @@ import { ensureHouseStore, getHouseStoreId } from "@repo/stores/house-store";
 import { ADDRESS_KEY } from "@repo/wishlists/delivery";
 import { allocateForKid } from "@repo/wishlists/engine";
 import { sendStoreDigests, storeOrders } from "@repo/wishlists/fulfilment";
-import { createMfaAdmin, makeChecks } from "./lib.ts";
+import { createMfaAdmin, makeChecks, noGiftWrap } from "./lib.ts";
 
 const [adminBase, storeBase] = process.argv.slice(2);
 if (!adminBase || !storeBase) throw new Error("usage: browser-warehouse-labels.ts <adminUrl> <storeUrl>");
@@ -38,6 +38,8 @@ const tag = randomBytes(4).toString("hex");
 const oid = () => new mongooseLib.Types.ObjectId();
 const mongoose = await connectDb();
 if (!mongoose.connection.name.endsWith("_dev")) throw new Error("refusing: not a *_dev database");
+// Gift wrapping fee off for this run (its amounts are plain prices); put back last in `finally`. See lib.ts.
+const restoreGiftWrap = await noGiftWrap();
 const season = await getSeasonState();
 if (season.phase !== "open" && season.phase !== "frozen") throw new Error(`refusing: gifts can't be funded now (phase ${season.phase})`);
 const year = season.year;
@@ -253,6 +255,7 @@ try {
   if (savedSettings) await PlatformSettings.collection.replaceOne({ key: "platform" }, savedSettings);
   else await PlatformSettings.collection.deleteOne({ key: "platform" });
   if (!houseBefore) await Store.collection.deleteOne({ _id: houseId });
+  await restoreGiftWrap();
   await mongoose.disconnect();
 }
 process.exitCode = report();

@@ -12,6 +12,8 @@ import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { getKid } from "@repo/families/kids";
 import { formatCents, formatPoints } from "@repo/lib/format";
+import { itemPriceCentsToCentipoints } from "@repo/lib/points";
+import { getGiftWrap } from "@repo/families/settings";
 import { normalizeObjectId } from "@repo/lib/ids";
 import { giftDetail, kidWishList } from "@repo/wishlists/catalog";
 import { payUpCents } from "@repo/wishlists/payup";
@@ -53,8 +55,11 @@ async function Content({ params }: Pick<Props, "params">) {
           : list.onList + list.waiting >= kid.itemCap // waiting snap requests hold slots too (engine/slots.ts)
             ? "cap"
             : null;
-  // What paying it off in one go would cost: the SAME rule as the checkout (payUpCents, $1.50 per Christmas Magic).
-  const fullCents = payUpCents(gift.costCentipoints);
+  // Gift wrapping (owner 2026-12-25): a surprise is a gift like any other, so the family's wrapping part is added.
+  const wrapPoints = itemPriceCentsToCentipoints((await getGiftWrap(parent))?.wrapCents ?? 0);
+  // What paying it off in one go would cost: the SAME rule as the checkout (payUpCents, $1.50 per Christmas Magic),
+  // on the whole amount the gift needs (price + wrapping).
+  const fullCents = payUpCents(gift.costCentipoints + wrapPoints);
 
   return (
     <>
@@ -75,6 +80,11 @@ async function Content({ params }: Pick<Props, "params">) {
               {g("cost", { points: formatPoints(gift.costCentipoints) })}
               {gift.soldOut && <span className="ml-2 rounded bg-foreground/10 px-2 py-0.5 text-sm font-medium">{g("soldOut")}</span>}
             </p>
+            {wrapPoints > 0 && (
+              <p className="text-sm" data-testid="wrap-part" data-total={gift.costCentipoints + wrapPoints}>
+                {g("wrapPart", { points: formatPoints(wrapPoints), total: formatPoints(gift.costCentipoints + wrapPoints) })}
+              </p>
+            )}
             {gift.description && <p className="whitespace-pre-line">{gift.description}</p>}
             <p className="text-sm">{t("how", { name: kid.firstName, amount: formatCents(fullCents) })}</p>
             <AddSurpriseForm kidId={kid.id} itemId={gift.id} blocked={blocked} cap={kid.itemCap} />

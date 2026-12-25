@@ -14,7 +14,7 @@ import { connectDb, Item, RateLimit, Store, trusted, User, WishListItem } from "
 import { hashSecret } from "@repo/auth/password";
 import { getSeasonYear } from "@repo/lib/season";
 import { recordItemView } from "@repo/stores/engagement";
-import { makeChecks } from "./lib.ts";
+import { makeChecks, noGiftWrap } from "./lib.ts";
 
 const [base] = process.argv.slice(2);
 if (!base) throw new Error("usage: browser-store-engagement.ts <storeUrl>");
@@ -25,6 +25,8 @@ const PW = `engagement pass ${tag}`;
 
 const mongoose = await connectDb();
 if (!mongoose.connection.name.endsWith("_dev")) throw new Error("refusing: not a *_dev database");
+// Gift wrapping fee off for this run (its amounts are plain prices); put back last in `finally`. See lib.ts.
+const restoreGiftWrap = await noGiftWrap();
 const oid = () => new mongoose.Types.ObjectId();
 const hash = await hashSecret(PW);
 const seasonYear = getSeasonYear();
@@ -190,6 +192,7 @@ try {
   await Item.collection.deleteMany({ storeId: { $in: stores } });
   await Store.collection.deleteMany({ _id: { $in: stores } });
   await User.collection.deleteMany({ email: { $regex: new RegExp(`-${tag}@spiritofsanta\\.test$`) } });
+  await restoreGiftWrap();
   await mongoose.disconnect();
 }
 process.exit(report());

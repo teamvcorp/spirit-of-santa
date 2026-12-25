@@ -164,3 +164,32 @@ Code map: docs/CODEMAP.md section "Elf Shop soft prices". Decisions, each with i
     `LOCKED_NOT_BOUGHT_ALERT_DAYS` (14) days ago and not bought. A locked gift is never reopened or charged again.
 No backfill: before this work an Elf Shop gift was fully funded in the same transaction that added it, so no "active"
 Elf Shop row exists. Two new partial indexes (see the code map); owner step `npm run db:sync-indexes`.
+
+## As built (P4 gift wrapping fee, 2026-12-25)
+1. **One formula:** needed = price (soft price for Elf Shop, store price for partner) + wrapping part (the admin fee
+   when the family's switch is on, else 0). `packages/lib/src/gift-cost.ts`, used by the engine, the pages and the reports.
+2. **Default ON = "missing means on":** no backfill. Existing families and new ones both read as on; only an explicit
+   `giftWrap: false` is off. The fee unset = $3.00; 0 = not offered (switch hidden, save refused).
+3. **Snapshot at fully funded:** `wrap` + `wrapCents` are written while the row is active and never again once it is
+   fully funded. Rows funded BEFORE this feature have no `wrap` value and read as NO WRAP (nobody paid for it).
+4. **Fee in Christmas Magic:** $3.00 = 3 Christmas Magic (the same cents-to-Magic identity as prices). At $1.50 per
+   Christmas Magic that is $4.50 of giving per wrapped gift. OWNER DECISION: keep, or set the fee to $2.00 to collect $3.00.
+5. **At deploy** every unfinished gift of a family with wrapping on needs 3 more Christmas Magic (the next settle or
+   the daily sweep applies it). A gift sitting exactly at its price is then no longer "about to be funded".
+6. **Turning OFF** releases the wrapping Magic of unfinished gifts by the existing surplus rule (it flows to the
+   child's next gift, in order); a gift that is thereby covered becomes fully funded without wrapping.
+7. **Surprises** carry the wrapping part like any gift (per the family's switch). The admin lists never print
+   "NO WRAP" on a surprise (the existing "keep it wrapped" rule wins). OWNER DECISION: should a surprise always be
+   wrapped, and so always carry the fee?
+8. **Parent's spending limit per gift** still compares the PRICE only (the fee is not part of the product's price).
+9. **Adding an Elf Shop gift** needs backed Christmas Magic for price + wrapping (the existing "whole amount" rule).
+10. **Fee change by the admin:** saved + audited, then unfinished gifts are re-synced (15 s budget in the request, the
+    daily sweep finishes). No new index: the re-sync finds rows by `wrapOfCents` with an aggregate over ACTIVE rows of
+    the open season (existing indexes).
+11. **Not built:** the family data download does not list the wrap choice; store-facing funding % counts the whole
+    amount a gift needs (price + wrapping).
+12. **No fee change from the freeze until the season reopens (safety, not in the owner's list):** the admin form
+    refuses a NEW fee while the season is frozen (`wrapFrozen`). Parents are then paying to complete gifts at the amount
+    shown to them; a new fee under a payment on its way could leave a paid gift short, and it would drop off.
+13. **Tests:** unit 6 (gift-cost), E2E `browser-gift-wrap.ts` 61 checks. Other gift E2Es run with the fee at 0 through
+    `noGiftWrap()` (scripts/e2e/lib.ts) so their amounts stay plain prices.

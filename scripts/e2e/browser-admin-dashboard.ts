@@ -10,7 +10,7 @@ import { randomBytes } from "node:crypto";
 import { chromium } from "playwright-core";
 import { AuditLog, connectDb, DeedType, Store, User } from "@repo/db";
 import { partnerStoreFilter, partnerStoreIdFilter } from "@repo/stores/house-store";
-import { createMfaAdmin, makeChecks } from "./lib.ts";
+import { createMfaAdmin, makeChecks, noGiftWrap } from "./lib.ts";
 
 const [base] = process.argv.slice(2);
 if (!base) throw new Error("usage: browser-admin-dashboard.ts <adminUrl>");
@@ -19,6 +19,8 @@ const tag = randomBytes(4).toString("hex");
 
 const mongoose = await connectDb();
 if (!mongoose.connection.name.endsWith("_dev")) throw new Error("refusing: not a *_dev database");
+// Gift wrapping fee off for this run (its amounts are plain prices); put back last in `finally`. See lib.ts.
+const restoreGiftWrap = await noGiftWrap();
 const admin = await createMfaAdmin(`e2e-dash-${tag}@spiritofsanta.test`);
 const browser = await chromium.launch({ channel: "msedge", headless: true });
 const errors: string[] = [];
@@ -85,6 +87,7 @@ try {
   await browser.close();
   await AuditLog.collection.deleteMany({ actorUserId: new mongoose.Types.ObjectId(admin.id) });
   await User.collection.deleteOne({ _id: new mongoose.Types.ObjectId(admin.id) });
+  await restoreGiftWrap();
   await mongoose.disconnect();
 }
 process.exit(report());

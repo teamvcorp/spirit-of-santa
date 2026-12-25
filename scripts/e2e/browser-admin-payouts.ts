@@ -14,7 +14,7 @@ import { AuditLog, connectDb, Item, Payment, Store, StorePayout, Transaction, tr
 import { getSeasonYear } from "@repo/lib/season";
 import { markReceived } from "@repo/wishlists/fulfilment";
 import { owedByStore, recordPayout, seasonMoney, storePayoutView } from "@repo/wishlists/payouts";
-import { createMfaAdmin, makeChecks } from "./lib.ts";
+import { createMfaAdmin, makeChecks, noGiftWrap } from "./lib.ts";
 
 const [base] = process.argv.slice(2);
 if (!base) throw new Error("usage: browser-admin-payouts.ts <adminUrl>");
@@ -24,6 +24,8 @@ const year = getSeasonYear();
 
 const mongoose = await connectDb();
 if (!mongoose.connection.name.endsWith("_dev")) throw new Error("refusing: not a *_dev database");
+// Gift wrapping fee off for this run (its amounts are plain prices); put back last in `finally`. See lib.ts.
+const restoreGiftWrap = await noGiftWrap();
 const oid = () => new mongoose.Types.ObjectId();
 const admin = await createMfaAdmin(`e2e-pay-${tag}@spiritofsanta.test`);
 const before = await seasonMoney(year);
@@ -160,6 +162,7 @@ try {
     Store.collection.deleteMany({ _id: { $in: [storeA, storeB] } }),
     User.deleteOne({ _id: admin.id }),
   ]);
+  await restoreGiftWrap();
   await mongoose.disconnect();
 }
 report();

@@ -58,11 +58,19 @@ const wishListItemSchema = new Schema(
      *  - priceCents: the PRICE part. A partner-store gift: the store's price when it was added (never changes). An
      *    Elf Shop gift (`soft`): the item's current soft price, followed until the gift is fully funded.
      *    Old rows have none: the price part is then costCentipoints (1 cent = 1 centipoint).
-     *  - wrapCents: the gift-wrapping part (P4), 0 or missing = none.
+     *  - wrapCents: the gift-wrapping part, 0 or missing = none. `wrap`: is this gift to be WRAPPED (the family's
+     *    switch, and the fee is offered)? While the gift is "active" both follow the family's switch and the admin's
+     *    fee; when it becomes fully funded they are a SNAPSHOT (the warehouse label and the admin lists read `wrap`;
+     *    a later change of the switch or the fee never touches a funded gift). Spirit of Santa's own service fee:
+     *    never part of a store payout or of what a retailer may cost (@repo/lib/gift-cost pricePartCents).
+     *  - wrapOfCents: engine bookkeeping. The admin's fee in force when this row was last synced, so the daily sweep
+     *    finds the unfinished gifts that still carry an older fee without reading every family.
      */
     soft: { type: Boolean },
     priceCents: { type: Number, min: 0, validate: { validator: Number.isInteger, message: "whole cents" } },
     wrapCents: { type: Number, min: 0, validate: { validator: Number.isInteger, message: "whole cents" } },
+    wrap: { type: Boolean },
+    wrapOfCents: { type: Number, min: 0, validate: { validator: Number.isInteger, message: "whole cents" } },
     /**
      * Rule 7: the gift HAS all its Christmas Magic (funded == cost) but its item's price check is too old (or the item
      * is waiting for an admin's price review), so it WAITS here, still "active", Magic kept in escrow on THIS gift,

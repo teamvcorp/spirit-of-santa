@@ -8,7 +8,9 @@ import "server-only";
 import { z } from "zod";
 import { sealKeyFingerprint } from "@repo/auth/sealed";
 import { AuditLog, connectDb, PlatformSettings, trusted, withTransaction, type DbSession } from "@repo/db";
+import { giftWrapSetting } from "@repo/lib/gift-cost";
 import {
+  GIFT_WRAP_MAX_CENTS,
   MAX_DONATION_FEE_BPS,
   MAX_STORE_GIFT_CENTS,
   SOFT_PRICE_BUFFER_DEFAULT_BPS,
@@ -39,6 +41,8 @@ export type PlatformSettingsView = {
   photoGiftsEnabled: boolean;
   /** Elf Shop price buffer (soft prices): what the ONE pricing function adds on top of the highest validated offer. */
   priceBuffer: PriceBuffer;
+  /** Gift wrapping fee per wrapped gift, cents (owner 2026-12-25). 0 = not offered. Never set = the default ($3.00). */
+  giftWrapCents: number;
 };
 
 /**
@@ -97,6 +101,36 @@ export async function updatePriceBuffer(adminUserId: string, raw: unknown): Prom
   return { ok: true };
 }
 
+export const giftWrapInputSchema = z.object({ cents: z.number().int().min(0).max(GIFT_WRAP_MAX_CENTS) });
+
+/**
+ * Admin: set the gift wrapping fee (cents per wrapped gift; 0 = wrapping is not offered and the parent's switch is
+ * hidden). Audited (settings.update, from/to) in the same transaction. The fee is part of what a gift NEEDS only
+ * while the gift is not yet fully funded: a funded gift keeps the fee it was funded with, always. This function only
+ * saves the number; the caller then runs @repo/wishlists/engine resyncWrapFees so unfinished gifts take the new fee
+ * (the daily sweep finishes what one run can't). Teaching note: the engine reads the fee inside its own transaction
+ * before it completes any gift, so even between this save and the resync no gift is funded on the old fee.
+ */
+export async function updateGiftWrap(adminUserId: string, raw: unknown): Promise<{ ok: true; fromCents: number; toCents: number } | { ok: false; error: "invalid" }> {
+  const parsed = giftWrapInputSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: "invalid" };
+  const cents = parsed.data.cents;
+  await connectDb();
+  const fromCents = await withTransaction(async (session) => {
+    const before = await PlatformSettings.findOne({ key: "platform" }).select("giftWrapCents").session(session).lean<{ giftWrapCents?: number | null }>();
+    const after = await PlatformSettings.findOneAndUpdate(
+      { key: "platform" },
+      { $set: { giftWrapCents: cents, updatedByUserId: adminUserId } },
+      { upsert: true, session, runValidators: true, returnDocument: "after", projection: { _id: 1 } },
+    );
+    if (!after) throw new Error("settings upsert returned nothing");
+    const from = giftWrapSetting(before?.giftWrapCents);
+    await AuditLog.create([{ actorUserId: adminUserId, action: "settings.update", targetType: "settings", targetId: String(after._id), details: { giftWrapCents: { from, to: cents } } }], { session });
+    return from;
+  });
+  return { ok: true, fromCents, toCents: cents };
+}
+
 export async function getPlatformSettings(): Promise<PlatformSettingsView> {
   await connectDb();
   const s = await PlatformSettings.findOne({ key: "platform" }).lean();
@@ -114,6 +148,7 @@ export async function getPlatformSettings(): Promise<PlatformSettingsView> {
     donorBadgeCents: typeof s?.donorBadgeCents === "number" ? s.donorBadgeCents : null,
     photoGiftsEnabled: s?.photoGiftsEnabled === true,
     priceBuffer: bufferFrom(s?.priceBuffer),
+    giftWrapCents: giftWrapSetting(s?.giftWrapCents),
   };
 }
 

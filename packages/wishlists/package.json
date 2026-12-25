@@ -17,7 +17,8 @@
     "./slots": "./src/slots.ts",
     "./favorites": "./src/favorites.ts",
     "./wished-by": "./src/wished-by.ts",
-    "./gift-ref": "./src/gift-ref.ts"
+    "./gift-ref": "./src/gift-ref.ts",
+    "./wrap": "./src/wrap.ts"
   },
   "scripts": {
     "lint": "eslint . --max-warnings 0",

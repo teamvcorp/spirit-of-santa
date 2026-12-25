@@ -39,7 +39,7 @@ import { getSeasonState } from "@repo/stores/season";
 import { browseGifts, giftDetail, parseGiftQuery } from "@repo/wishlists/catalog";
 import { addSurprise, addToList } from "@repo/wishlists/engine";
 import { owedByStore, recordPayout, seasonMoney } from "@repo/wishlists/payouts";
-import { createMfaAdmin, makeChecks } from "./lib.ts";
+import { createMfaAdmin, makeChecks, noGiftWrap } from "./lib.ts";
 
 const [familyBase, adminBase] = process.argv.slice(2);
 if (!familyBase || !adminBase) throw new Error("usage: browser-house-store.ts <familyUrl> <adminUrl>");
@@ -51,6 +51,8 @@ const oid = () => new mongooseLib.Types.ObjectId();
 
 const mongoose = await connectDb();
 if (!mongoose.connection.name.endsWith("_dev")) throw new Error("refusing: not a *_dev database");
+// Gift wrapping fee off for this run (its amounts are plain prices); put back last in `finally`. See lib.ts.
+const restoreGiftWrap = await noGiftWrap();
 await Store.init(); // dev builds indexes itself: wait for the unique "one house store" index before seeding
 
 // ── Seed ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -301,6 +303,7 @@ try {
   ]);
   // The house store: removed only if THIS run created it (a seeded dev house store stays).
   if (!preexisting) await Store.deleteOne({ _id: houseId, kind: "platform" });
+  await restoreGiftWrap();
   await mongoose.disconnect();
 }
 process.exit(report());

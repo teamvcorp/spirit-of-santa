@@ -16,6 +16,7 @@ import { authOptions } from "@/auth";
 import { SettingsForm } from "./settings-form";
 import { SnapSwitch } from "./snap-switch";
 import { BufferForm } from "./buffer-form";
+import { GiftWrapFeeForm } from "./wrap-form";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("Settings");
@@ -60,6 +61,12 @@ async function Content() {
         <h2 className="mb-1 text-lg font-semibold">{t("bufferTitle")}</h2>
         <p className="mb-4 text-sm text-muted">{t("bufferIntro")}</p>
         <BufferForm saved={{ percent: String(s.priceBuffer.bps / 100), min: (s.priceBuffer.minCents / 100).toFixed(2) }} />
+      </Card>
+      {/* Gift wrapping fee (owner 2026-12-25): what one wrapped gift adds; parents switch it per family. 0 = not offered. */}
+      <Card>
+        <h2 className="mb-1 text-lg font-semibold">{t("wrapTitle")}</h2>
+        <p className="mb-4 text-sm text-muted">{t("wrapIntro")}</p>
+        <GiftWrapFeeForm saved={(s.giftWrapCents / 100).toFixed(2)} />
       </Card>
       {/* Address key check (owner 2026-12-15): compares one-way codes, never the key (packages/payments/src/settings.ts). */}
       <Card>

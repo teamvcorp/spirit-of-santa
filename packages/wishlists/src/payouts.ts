@@ -16,6 +16,7 @@
 import "server-only";
 import { z } from "zod";
 import { AuditLog, connectDb, Payment, PAYOUT_METHODS, Store, StorePayout, Transaction, trusted, WishListItem, withTransaction } from "@repo/db";
+import { pricePartCents } from "@repo/lib/gift-cost";
 import { normalizeObjectId } from "@repo/lib/ids";
 import { centipointsToCents } from "@repo/lib/points";
 import { parseIsoDay } from "@repo/lib/season";
@@ -40,11 +41,11 @@ async function fillMissingAmounts(storeId?: string): Promise<void> {
     .select("discountBps")
     .lean<{ _id: unknown; discountBps: number }[]>();
   for (const s of priced) {
-    const rows = await WishListItem.find({ ...missing, storeId: String(s._id) }).select("costCentipoints").limit(5000).lean<{ _id: unknown; costCentipoints: number }[]>();
+    const rows = await WishListItem.find({ ...missing, storeId: String(s._id) }).select("costCentipoints priceCents wrapCents").limit(5000).lean<{ _id: unknown; costCentipoints: number; priceCents?: number | null; wrapCents?: number | null }[]>();
     if (rows.length === 0) continue;
     await WishListItem.bulkWrite(
       rows.map((r) => ({
-        updateOne: { filter: { _id: r._id, payoutOwedCents: null, payoutId: null }, update: { $set: { payoutOwedCents: owedAt(s.discountBps, r.costCentipoints) } } },
+        updateOne: { filter: { _id: r._id, payoutOwedCents: null, payoutId: null }, update: { $set: { payoutOwedCents: owedAt(s.discountBps, pricePartCents(r)) } } }, // price part only: never the wrapping fee
       })) as never,
     );
   }
@@ -197,6 +198,13 @@ export type SeasonMoney = {
   boughtOnline: { count: number; costCents: number; retailCents: number };
   /** Wholesale margin on received gifts = retail − wholesale. */
   wholesaleMarginCents: number;
+  /**
+   * Gift wrapping fees (owner 2026-12-25): gifts of this season that became fully funded WITH wrapping (the snapshot
+   * WishListItem.wrap + wrapCents). feeCents = the fees as set (1 cent = 1 centipoint of Christmas Magic spent on
+   * wrapping); valueCents = what that Magic cost families at the Christmas Magic rate. Spirit of Santa's own service
+   * fee: it is in no store payout, in no retail figure above and in no "most we pay the retailer" limit.
+   */
+  wrapping: { count: number; feeCents: number; valueCents: number };
   /** Breakage: points that were never spent, and their money value at $1.50/point. */
   breakage: { resetCentipoints: number; forfeitCentipoints: number; valueCents: number };
   /**
@@ -208,13 +216,19 @@ export type SeasonMoney = {
   /** Not yet included: card processing fees (see the Stripe dashboard). */
 };
 
+/**
+ * The PRICE part of a gift row inside an aggregation: the same rule as @repo/lib/gift-cost pricePartCents (stored
+ * price part, else cost minus the wrapping part, never negative).
+ */
+const PRICE_PART = { $ifNull: ["$priceCents", { $max: [0, { $subtract: ["$costCentipoints", { $ifNull: ["$wrapCents", 0] }] }] }] };
+
 export async function seasonMoney(seasonYear: number): Promise<SeasonMoney> {
   await connectDb();
   await fillMissingAmounts();
   // Store gifts = PARTNER stores' gifts: the house store's (bought online by Spirit of Santa, no wholesale) are left
   // out of these figures, so they never show as "without amount". S3: their real cost is the separate boughtOnline line.
   const notHouse = await partnerStoreIdFilter();
-  const [pay, gifts, ledger, online] = await Promise.all([
+  const [pay, gifts, ledger, online, wrapped] = await Promise.all([
     Payment.aggregate<{ _id: string; cents: number; refunded: number; lost: number }>([
       { $match: { seasonYear, status: "succeeded" } },
       {
@@ -234,7 +248,8 @@ export async function seasonMoney(seasonYear: number): Promise<SeasonMoney> {
           _id: null,
           count: { $sum: 1 },
           withoutAmount: { $sum: { $cond: ["$priced", 0, 1] } },
-          retail: { $sum: { $cond: ["$priced", "$costCentipoints", 0] } },
+          // Retail = the PRICE part (the wrapping fee is not the store's and not "retail value").
+          retail: { $sum: { $cond: ["$priced", PRICE_PART, 0] } },
           owed: { $sum: { $ifNull: ["$payoutOwedCents", 0] } },
           paid: { $sum: { $cond: [{ $ne: [{ $ifNull: ["$payoutId", null] }, null] }, { $ifNull: ["$payoutOwedCents", 0] }, 0] } },
         },
@@ -247,7 +262,13 @@ export async function seasonMoney(seasonYear: number): Promise<SeasonMoney> {
     // Only markBoughtOnline sets orderedOnline, and only on house-store gifts (aggregate: no sanitizeFilter, raw operators).
     WishListItem.aggregate<{ count: number; cost: number; retail: number }>([
       { $match: { seasonYear, "orderedOnline.at": { $ne: null } } },
-      { $group: { _id: null, count: { $sum: 1 }, cost: { $sum: "$orderedOnline.actualCostCents" }, retail: { $sum: "$costCentipoints" } } },
+      { $group: { _id: null, count: { $sum: 1 }, cost: { $sum: "$orderedOnline.actualCostCents" }, retail: { $sum: PRICE_PART } } },
+    ]),
+    // Wrapping fees: every gift of the season that was funded with wrapping (fullyFundedAt is set exactly once, when
+    // the snapshot is taken), whatever happened to it later.
+    WishListItem.aggregate<{ count: number; fee: number }>([
+      { $match: { seasonYear, wrap: true, fullyFundedAt: { $ne: null }, wrapCents: { $gt: 0 } } },
+      { $group: { _id: null, count: { $sum: 1 }, fee: { $sum: "$wrapCents" } } },
     ]),
   ]);
   const collected = Object.fromEntries(pay.map((p) => [p._id, p.cents]));
@@ -257,6 +278,7 @@ export async function seasonMoney(seasonYear: number): Promise<SeasonMoney> {
   const reset = ledger.find((l) => l._id === "season_reset")?.centipoints ?? 0;
   const forfeit = ledger.find((l) => l._id === "forfeit")?.centipoints ?? 0;
   const o = online[0] ?? { count: 0, cost: 0, retail: 0 };
+  const wr = wrapped[0] ?? { count: 0, fee: 0 };
   return {
     seasonYear,
     collected,
@@ -265,6 +287,7 @@ export async function seasonMoney(seasonYear: number): Promise<SeasonMoney> {
     gifts: { count: g.count, retailCents: g.retail, wholesaleOwedCents: g.owed - g.paid, wholesalePaidCents: g.paid, withoutAmount: g.withoutAmount },
     boughtOnline: { count: o.count, costCents: o.cost, retailCents: o.retail },
     wholesaleMarginCents: g.retail - g.owed,
+    wrapping: { count: wr.count, feeCents: wr.fee, valueCents: centipointsToCents(wr.fee) },
     breakage: { resetCentipoints: reset, forfeitCentipoints: forfeit, valueCents: centipointsToCents(reset + forfeit) },
     netCents: collectedTotal - givenBack - g.owed - o.cost,
   };

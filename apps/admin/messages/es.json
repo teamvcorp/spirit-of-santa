@@ -576,7 +576,8 @@
     "donation_review": "Donación de la comunidad revisada",
     "donation_receipts_retry": "Recibos de impuestos fallidos reintentados",
     "shop_offer": "Tienda de los duendes: oferta de una tienda agregada o quitada",
-    "shop_review": "Tienda de los duendes: precio marcado aceptado o mantenido"
+    "shop_review": "Tienda de los duendes: precio marcado aceptado o mantenido",
+    "family_gift_wrap": "Envoltura de regalos activada o desactivada"
   },
   "Moderation": {
     "title": "Revisión de textos de buenas acciones",
@@ -649,7 +650,9 @@
       "shippingAddress": "Escribe la dirección en hasta 6 líneas (300 caracteres).",
       "badge": "Escribe el monto de la insignia en dólares (por ejemplo 50000) o déjalo vacío.",
       "changed": "Otra persona cambió esto mientras tanto. Recarga la página e inténtalo otra vez.",
-      "buffer": "Revisa el margen: un porcentaje entero dentro de los límites y una cantidad en dólares."
+      "buffer": "Revisa el margen: un porcentaje entero dentro de los límites y una cantidad en dólares.",
+      "wrap": "Escribe la tarifa en dólares, desde 0 hasta el límite indicado.",
+      "wrapFrozen": "La tarifa de envoltura no se puede cambiar desde la fecha de congelación hasta que la temporada vuelva a abrir: los padres están pagando para completar regalos con las cantidades que se les mostraron. Cámbiala cuando la temporada vuelva a abrir."
     },
     "fromDay": "Los recibos cubren donaciones desde",
     "fromDayHint": "El día en que empezó el acuerdo con la organización. Las donaciones anteriores a ese día nunca tienen recibo.",
@@ -675,7 +678,14 @@
     "bufferMin": "Margen mínimo por regalo (dólares)",
     "bufferMinHint": "0 = solo el porcentaje. Como máximo {max}.",
     "bufferSave": "Guardar el margen",
-    "bufferSaved": "Margen guardado."
+    "bufferSaved": "Margen guardado.",
+    "wrapTitle": "Tarifa de envoltura de regalos",
+    "wrapIntro": "Lo que un regalo envuelto agrega a la cantidad que necesita. Los padres activan o desactivan la envoltura para su familia en el área de padres (activada de forma predeterminada). 1 dólar aquí = 1 de Magia Navideña en el regalo, igual que cualquier precio de regalo. Un cambio se aplica solo a los regalos que aún no están completos; un regalo completo conserva la opción de envoltura y la tarifa con las que se completó. La tarifa es nuestra: nunca forma parte de un pago a una tienda.",
+    "wrapLabel": "Tarifa por regalo envuelto (dólares)",
+    "wrapHint": "0 = no se ofrece envoltura (los padres no ven la opción). Máximo {max}.",
+    "wrapSave": "Guardar la tarifa de envoltura",
+    "wrapSaved": "Tarifa de envoltura guardada. Los regalos que aún no están completos ya llevan la nueva tarifa.",
+    "wrapSavedLater": "Tarifa de envoltura guardada. Los regalos que aún no están completos se están actualizando; la tarea diaria termina el resto."
   },
   "Donations": {
     "title": "Donaciones de la comunidad",
@@ -836,7 +846,9 @@
     "daysLocked": "{days, plural, =0 {asegurado hoy} one {# día esperando} other {# días esperando}}",
     "priceDrift": "El precio ahora es {now}, más que los {funded} con que se completó este regalo. Cómpralo primero: la diferencia sale de nuestro margen.",
     "priceNow": "Último precio revisado: {now}.",
-    "buyLate": "Asegurado hace más de {days} días y todavía sin comprar."
+    "buyLate": "Asegurado hace más de {days} días y todavía sin comprar.",
+    "wrap": "ENVOLVER",
+    "noWrap": "SIN ENVOLTURA"
   },
   "Payouts": {
     "title": "Pagos a tiendas",
@@ -899,7 +911,8 @@
     "partnerFeesTitle": "Cuotas de socios fundadores (ingreso comercial, no donaciones)",
     "partnerFees": "Recibidas esta temporada por cheque, ACH o transferencia ({count, plural, one {# tienda} other {# tiendas}}); no incluidas en el neto de arriba",
     "boughtOnline": "Comprados en línea por Spirit of Santa ({count, plural, one {# regalo} other {# regalos}})",
-    "onlineMargin": "Compras en línea: precios de los regalos ({retail}) − lo que pagamos"
+    "onlineMargin": "Compras en línea: precios de los regalos ({retail}) − lo que pagamos",
+    "wrapFees": "Tarifas de envoltura: {count, plural, one {# regalo envuelto} other {# regalos envueltos}} ({magic} de Magia Navideña, con un valor de {value} al precio de la Magia Navideña). Es nuestra: no está en ningún pago a tiendas."
   },
   "SortLabels": {
     "title": "Etiquetas de clasificación",
@@ -920,7 +933,9 @@
     "addressMissing": "Todavía no hay dirección de entrega",
     "addressUnreadable": "No se puede leer la dirección: pregunta al padre o la madre",
     "addressAsOf": "Dirección guardada el {date}",
-    "printedOn": "Impresa el {date}"
+    "printedOn": "Impresa el {date}",
+    "wrap": "ENVOLVER",
+    "noWrap": "SIN ENVOLTURA"
   },
   "PhotoGifts": {
     "title": "Foto de un regalo",

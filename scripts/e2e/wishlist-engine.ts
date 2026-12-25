@@ -16,7 +16,7 @@ import { calendarDateIn, getSeasonYear, isoDay } from "@repo/lib/season";
 import { buildPaymentMetadata } from "@repo/payments/checkout";
 import { addToList, lockFundedItems, removeFromList } from "@repo/wishlists/engine";
 import { expectedBalances } from "@repo/wishlists/ledger-check";
-import { makeChecks } from "./lib.ts";
+import { makeChecks, noGiftWrap } from "./lib.ts";
 
 const [base] = process.argv.slice(2);
 if (!base) throw new Error("usage: wishlist-engine.ts <familyUrl>");
@@ -32,6 +32,8 @@ const oid = () => new mongooseLib.Types.ObjectId();
 
 const mongoose = await connectDb();
 if (!mongoose.connection.name.endsWith("_dev")) throw new Error("refusing: not a *_dev database");
+// Gift wrapping fee off for this run (its amounts are plain prices); put back last in `finally`. See lib.ts.
+const restoreGiftWrap = await noGiftWrap();
 const savedSeason = await Season.collection.findOne({ year });
 // The script needs the season OPEN: open it in the dev database (run on any calendar day; restored in finally).
 await Season.collection.deleteOne({ year });
@@ -201,6 +203,7 @@ try {
   await Kid.collection.deleteOne({ _id: kid._id });
   await Family.collection.deleteOne({ _id: fam._id });
   await User.collection.deleteOne({ _id: user._id });
+  await restoreGiftWrap();
   await mongoose.disconnect();
 }
 process.exit(report());

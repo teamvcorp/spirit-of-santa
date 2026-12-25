@@ -25,6 +25,7 @@ import { z } from "zod";
 import { hitRateLimit } from "@repo/auth/rate-limit";
 import { AuditLog, connectDb, Item, Kid, trusted, WishListItem, withTransaction, type DbSession } from "@repo/db";
 import type { ITEM_STATUSES } from "@repo/db";
+import { neededCentipoints } from "@repo/lib/gift-cost";
 import { normalizeObjectId } from "@repo/lib/ids";
 import {
   FAVORITE_STOCK,
@@ -44,7 +45,6 @@ import {
   type PhotoAiAgeGrade,
   type RetailerId,
 } from "@repo/lib/photo-gifts";
-import { itemPriceCentsToCentipoints } from "@repo/lib/points";
 import { getPriceBuffer, photoGiftsSwitchOn } from "@repo/payments/settings";
 import { deletePublicImage, ImageUploadError, uploadPublicImage, type StoredImage } from "@repo/storage/images";
 import { MAX_IMAGE_BYTES } from "@repo/storage/image-rules";
@@ -85,14 +85,15 @@ export const favoriteGate: FavoriteGate = async ({ session, itemId }) => {
  * everything). Same order as the engine: the parent's max, then backed Christmas Magic. The CALLER checked the child
  * belongs to the signed-in parent. Read-only transaction (backing reads ledger + payments as one snapshot).
  */
-export async function favoriteAddHint(kidId: string, priceCents: number, now = new Date()): Promise<"overParentMax" | "notEnoughMagic" | null> {
+export async function favoriteAddHint(kidId: string, priceCents: number, now = new Date(), wrapCents = 0): Promise<"overParentMax" | "notEnoughMagic" | null> {
   const id = normalizeObjectId(kidId);
   if (!id) return null;
   await connectDb();
   const kid = await Kid.findById(id).select("photoGiftMaxCents").lean<{ photoGiftMaxCents?: number | null }>();
   if (kid?.photoGiftMaxCents != null && priceCents > kid.photoGiftMaxCents) return "overParentMax";
   const backed = await withTransaction((s) => backedAvailableCentipoints(id, s, now));
-  return backed < itemPriceCentsToCentipoints(priceCents) ? "notEnoughMagic" : null;
+  // The whole amount the gift needs: price part + the family's wrapping part (the engine's own sum, @repo/lib/gift-cost).
+  return backed < neededCentipoints(priceCents, wrapCents) ? "notEnoughMagic" : null;
 }
 
 // ── Seller picture (shared with approvePhotoGift) ────────────────────────────────────────────────────────────────

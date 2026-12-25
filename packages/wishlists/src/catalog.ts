@@ -318,6 +318,8 @@ export type WishRow = {
   viewable: boolean;
   /** Added by a parent as a surprise (owner 2026-11-08). Unless revealed, name/photo/store/itemId are blank. */
   surprise: boolean;
+  /** The gift-wrapping part INSIDE costCentipoints (0 = none), so the page can say "includes N for gift wrapping". */
+  wrapCentipoints: number;
   /**
    * Soft prices (Elf Shop gifts only, while still "active"): "checking" = it has all its Christmas Magic and waits
    * for its price check before it is secured (rule 7); "wentUp" = the price rose and it needs a little more.
@@ -360,6 +362,7 @@ export async function kidWishList(
     status: string;
     needsSubstitute?: boolean;
     surprise?: boolean;
+    wrapCents?: number | null;
     soft?: boolean;
     priceCheckSince?: Date | null;
     priceUpAt?: Date | null;
@@ -387,6 +390,7 @@ export async function kidWishList(
       removable: seasonOpen && isRemovable(w.status),
       viewable: w.item?.status === "active" && w.store?.status === "approved",
       surprise: Boolean(w.surprise),
+      wrapCentipoints: itemPriceCentsToCentipoints(w.wrapCents ?? 0),
       ...(w.soft && w.status === "active"
         ? w.fundedCentipoints >= w.costCentipoints || w.priceCheckSince
           ? { priceState: "checking" as const }

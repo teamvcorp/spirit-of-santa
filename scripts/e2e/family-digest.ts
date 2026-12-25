@@ -13,7 +13,7 @@ import { sendFamilyDigests, sendSeasonReminders } from "@repo/families/digest";
 import { calendarDateIn, getSeasonYear, isoDay } from "@repo/lib/season";
 import { formatLongDate } from "@repo/lib/format";
 import { payUpWindow } from "@repo/wishlists/payup";
-import { makeChecks } from "./lib.ts";
+import { makeChecks, noGiftWrap } from "./lib.ts";
 
 const { check, report } = makeChecks();
 const tag = randomBytes(4).toString("hex");
@@ -24,6 +24,8 @@ const dayIso = (offset: number) => isoDay(calendarDateIn(new Date(Date.now() + o
 
 const mongoose = await connectDb();
 if (!mongoose.connection.name.endsWith("_dev")) throw new Error("refusing: not a *_dev database");
+// Gift wrapping fee off for this run (its amounts are plain prices); put back last in `finally`. See lib.ts.
+const restoreGiftWrap = await noGiftWrap();
 const oid = () => new mongoose.Types.ObjectId();
 const savedSeason = await Season.collection.findOne({ year });
 
@@ -148,6 +150,7 @@ try {
     Family.deleteMany({ _id: trusted({ $in: fams }) }),
     User.deleteMany({ _id: trusted({ $in: [A, B, C, D, E].map((x) => x.user._id) }) }),
   ]);
+  await restoreGiftWrap();
   await mongoose.disconnect();
 }
 report();

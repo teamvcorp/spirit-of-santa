@@ -32,7 +32,7 @@ import { backedAvailableCentipoints } from "@repo/wishlists/backing";
 import { browseGifts, parseGiftQuery } from "@repo/wishlists/catalog";
 import { addPhotoGift, addSurprise, addToList, type FavoriteGate, type PhotoGiftGate } from "@repo/wishlists/engine";
 import { ledgerProblems } from "@repo/wishlists/ledger-check";
-import { makeChecks } from "./lib.ts";
+import { makeChecks, noGiftWrap } from "./lib.ts";
 
 const { check, report } = makeChecks();
 const tag = randomBytes(4).toString("hex");
@@ -42,6 +42,8 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
 const mongoose = await connectDb();
 if (!mongoose.connection.name.endsWith("_dev")) throw new Error("refusing: not a *_dev database");
+// Gift wrapping fee off for this run (its amounts are plain prices); put back last in `finally`. See lib.ts.
+const restoreGiftWrap = await noGiftWrap();
 await Store.init(); // the "one house store" unique index must exist before seeding
 
 // ── Open the season (dev DB only; restored in finally) ───────────────────────────────────────────────────────────
@@ -383,6 +385,7 @@ try {
   await Kid.collection.deleteMany({ _id: { $in: kids } });
   await Family.collection.deleteMany({ _id: { $in: fams } });
   await User.collection.deleteMany({ _id: { $in: users } });
+  await restoreGiftWrap();
   await mongoose.disconnect();
 }
 process.exit(report());

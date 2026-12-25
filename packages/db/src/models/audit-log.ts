@@ -104,6 +104,7 @@ export const AUDIT_ACTIONS = [
   "ledger.backfill_spend",
   "family.pin_set",
   "family.alias",
+  "family.gift_wrap", // the parent switched gift wrapping on / off for the family (on/off + counts only)
   "family.alias_review",
   "kid.vote",
   "kid.donation_link_reset",

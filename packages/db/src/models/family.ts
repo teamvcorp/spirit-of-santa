@@ -35,6 +35,14 @@ const familySchema = new Schema(
     deletionContactEnc: { type: String, maxlength: 2000, select: false },
 
     /**
+     * GIFT WRAPPING (owner 2026-12-25): the parent's per-FAMILY switch (parent area, behind the PIN). Missing = ON
+     * (every family from before the feature, and every new one); only an explicit false is off
+     * (@repo/lib/gift-cost familyWrapOn). It decides the wrapping part of every gift that is NOT yet fully funded;
+     * a funded gift keeps the choice it was funded with (WishListItem.wrap).
+     */
+    giftWrap: { type: Boolean },
+
+    /**
      * Parent email notifications (Phase 7). Missing = ON. Bookkeeping so nothing is sent twice:
      * lastDigestAt = news up to here was already emailed; *SentYear = that season's reminder went out.
      */

@@ -96,6 +96,8 @@ async function Content({ searchParams }: Pick<Props, "searchParams">) {
           {row(t("retailOut", { count: money.gifts.count }), money.gifts.retailCents, "retail")}
           {row(t("wholesaleMargin"), money.wholesaleMarginCents, "wholesale-margin")}
           {row(t("onlineMargin", { retail: formatCents(money.boughtOnline.retailCents) }), money.boughtOnline.retailCents - money.boughtOnline.costCents, "online-margin")}
+          {/* Gift wrapping fees (owner 2026-12-25): our own service fee, its own line; in no store payout and no retail figure. */}
+          {row(t("wrapFees", { count: money.wrapping.count, magic: formatPoints(money.wrapping.feeCents), value: formatCents(money.wrapping.valueCents) }), money.wrapping.feeCents, "wrap-fees")}
           {row(t("paidVsOwed", { paid: formatCents(money.gifts.wholesalePaidCents) }), money.gifts.wholesaleOwedCents, "still-owed")}
           {row(t("breakage", { reset: formatPoints(money.breakage.resetCentipoints), forfeit: formatPoints(money.breakage.forfeitCentipoints) }), money.breakage.valueCents, "breakage")}
         </dl>

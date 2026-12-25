@@ -29,6 +29,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { AuditLog, connectDb, Family, Item, Kid, PlatformSettings, Store, trusted, User, WishListItem, withTransaction, type DbSession } from "@repo/db";
 import { sendEmail } from "@repo/email";
+import { pricePartCents } from "@repo/lib/gift-cost";
 import { normalizeObjectId } from "@repo/lib/ids";
 import { localizePath } from "@repo/i18n/paths";
 import { DEFAULT_LOCALE, isLocale } from "@repo/lib/locales";
@@ -384,6 +385,11 @@ export type AdminFulfilmentRow = {
   itemName: string;
   /** A parent's surprise (2026-11-08): the team keeps it wrapped / unlabelled for the child. */
   surprise: boolean;
+  /**
+   * Gift wrapping (owner 2026-12-25): the family's choice as SNAPSHOTTED when the gift became fully funded
+   * (WishListItem.wrap). true = wrap it; false = no wrap (also every gift funded before the feature: no fee was paid).
+   */
+  wrap: boolean;
   storeName: string;
   storeEmail: string;
   status: string;
@@ -466,6 +472,7 @@ type AdminRaw = RawWish & {
   costCentipoints?: number;
   priceCents?: number | null;
   wrapCents?: number | null;
+  wrap?: boolean | null;
 };
 export const ADMIN_LIMIT = 300;
 
@@ -518,7 +525,7 @@ async function recipients(rows: { kidId: unknown; familyId: unknown }[]) {
  */
 export async function adminFulfilment(adminId: string, now = new Date()): Promise<AdminFulfilment> {
   await connectDb();
-  const fields = "itemId storeId kidId familyId status needsSubstitute fullyFundedAt lockedAt shippedAt trackingNote receivedAt deliveredAt familyNotifiedAt familyNoticeSkippedAt familyDeletedAt surprise costCentipoints priceCents wrapCents orderedOnline ref";
+  const fields = "itemId storeId kidId familyId status needsSubstitute fullyFundedAt lockedAt shippedAt trackingNote receivedAt deliveredAt familyNotifiedAt familyNoticeSkippedAt familyDeletedAt surprise costCentipoints priceCents wrapCents wrap orderedOnline ref";
   // Snap a Gift S3: the house store's ids (none before the seed script ran → `$in: []` matches nothing).
   const house = await platformStoreIds();
   const season = await getSeasonState(now);
@@ -562,7 +569,7 @@ export async function adminFulfilment(adminId: string, now = new Date()): Promis
   const toBuy = (r: AdminRaw): NonNullable<AdminFulfilmentRow["toBuy"]> => {
     const l = listings.get(String(r.itemId));
     // The PRICE part only (never the wrapping fee: that is ours and has nothing to do with what the retailer may cost).
-    const priceCents = r.priceCents ?? (r.costCentipoints ?? 0) - (r.wrapCents ?? 0);
+    const priceCents = pricePartCents({ priceCents: r.priceCents, costCentipoints: r.costCentipoints ?? 0, wrapCents: r.wrapCents });
     const securedAt = r.fullyFundedAt ?? r.lockedAt ?? null;
     const validatedLater = !!l?.checkedAt && !!securedAt && new Date(l.checkedAt).getTime() > new Date(securedAt).getTime();
     return {
@@ -587,6 +594,7 @@ export async function adminFulfilment(adminId: string, now = new Date()): Promis
       ref: giftRef(r),
       itemName: names.get(String(r.itemId)) ?? "",
       surprise: Boolean(r.surprise),
+      wrap: r.wrap === true,
       storeName: st?.name ?? "",
       storeEmail: st?.contact?.email ?? "",
       status: r.status,
@@ -702,11 +710,13 @@ export async function markReceived(adminId: string, rawId: string, now = new Dat
     id,
     { status: "shipped", receivedAt: null },
     async (session) => {
-      const w = await WishListItem.findById(id).select("storeId costCentipoints").session(session).lean<{ storeId: unknown; costCentipoints: number }>();
+      const w = await WishListItem.findById(id).select("storeId costCentipoints priceCents wrapCents").session(session).lean<{ storeId: unknown; costCentipoints: number; priceCents?: number | null; wrapCents?: number | null }>();
       // Explicit skip (owedForGift would also answer null today because the house store has no discount, but that
       // is an accident of data: an admin setting one by mistake must still never create a debt to ourselves).
       const house = w ? (await platformStoreIds(session)).some((h) => String(h) === String(w.storeId)) : false;
-      const owed = w && !house ? await owedForGift(w.storeId, w.costCentipoints, session) : null;
+      // The store is owed wholesale on the PRICE part only: the gift-wrapping fee is Spirit of Santa's own service
+      // fee and never part of a store payout (owner 2026-12-25).
+      const owed = w && !house ? await owedForGift(w.storeId, pricePartCents(w), session) : null;
       return { receivedAt: now, receivedByUserId: adminId, ...(owed !== null ? { payoutOwedCents: owed } : {}) };
     },
     {},
@@ -778,19 +788,21 @@ export async function markBoughtOnline(adminId: string, rawId: string, raw: unkn
   await connectDb();
   const house = await platformStoreIds();
   const w = await WishListItem.findOne({ _id: id, storeId: trusted({ $in: house }) })
-    .select("status needsSubstitute costCentipoints familyDeletedAt")
-    .lean<{ status: string; needsSubstitute?: boolean; costCentipoints: number; familyDeletedAt?: Date | null }>();
+    .select("status needsSubstitute costCentipoints priceCents wrapCents familyDeletedAt")
+    .lean<{ status: string; needsSubstitute?: boolean; costCentipoints: number; priceCents?: number | null; wrapCents?: number | null; familyDeletedAt?: Date | null }>();
   if (!w) return notFound;
   // Already bought / not locked yet / family deleted its account (S3 review: nobody to give it to, so nothing is
   // bought; the gift is no longer on the list): say so before judging the price (reload, don't re-type a cost).
   if (w.status !== "locked" || w.needsSubstitute || w.familyDeletedAt) return { ok: false, error: "changed" };
-  const priceCents = w.costCentipoints; // 1 centipoint = 1 retail cent (itemPriceCentsToCentipoints)
+  // The PRICE part (1 centipoint = 1 retail cent), never the wrapping fee: the most we pay the retailer is measured
+  // against what the gift itself was funded at.
+  const priceCents = pricePartCents(w);
   if (!withinAbsorbLimit(priceCents, v.actualCostCents)) return { ok: false, error: "overLimit", maxCents: maxOnlineCostCents(priceCents) };
   return adminStep(
     adminId,
     id,
     // familyDeletedAt: null too: a family deleting its account between the read above and this write is still refused.
-    { storeId: trusted({ $in: house }), status: "locked", needsSubstitute: trusted({ $ne: true }), costCentipoints: priceCents, familyDeletedAt: null },
+    { storeId: trusted({ $in: house }), status: "locked", needsSubstitute: trusted({ $ne: true }), costCentipoints: w.costCentipoints, familyDeletedAt: null },
     {
       status: "shipped",
       shippedAt: now,
@@ -811,6 +823,8 @@ export type SortLabel = {
   familyName: string;
   /** A parent's surprise: the team keeps it wrapped for the child. */
   surprise: boolean;
+  /** Gift wrapping: the family's choice as snapshotted at full funding (WRAP / NO WRAP on the label). */
+  wrap: boolean;
   /** "bought" = on its way from the retailer; "received" = at the warehouse, waiting for the December send-out. */
   stage: "bought" | "received";
   /** The family deleted its account: Spirit of Santa keeps the gift. */
@@ -856,10 +870,10 @@ export async function houseSortLabels(adminId: string): Promise<{ labels: SortLa
   const filter = { storeId: trusted({ $in: await platformStoreIds() }), status: "shipped" as const };
   const [rows, total] = await Promise.all([
     WishListItem.find(filter)
-      .select("itemId kidId familyId receivedAt familyDeletedAt surprise ref")
+      .select("itemId kidId familyId receivedAt familyDeletedAt surprise wrap ref")
       .sort({ shippedAt: 1, _id: 1 })
       .limit(LABELS_LIMIT)
-      .lean<{ _id: unknown; itemId: unknown; kidId: unknown; familyId: unknown; receivedAt?: Date | null; familyDeletedAt?: Date | null; surprise?: boolean; ref?: string | null }[]>(),
+      .lean<{ _id: unknown; itemId: unknown; kidId: unknown; familyId: unknown; receivedAt?: Date | null; familyDeletedAt?: Date | null; surprise?: boolean; wrap?: boolean | null; ref?: string | null }[]>(),
     WishListItem.countDocuments(filter),
   ]);
   // A deleted family's gift is kept by Spirit of Santa: its address (if any is left) is never decrypted.
@@ -875,6 +889,7 @@ export async function houseSortLabels(adminId: string): Promise<{ labels: SortLa
       kidName: w.kidName ?? "",
       familyName: w.familyName ?? "",
       surprise: Boolean(r.surprise),
+      wrap: r.wrap === true,
       stage: r.receivedAt ? "received" : "bought",
       familyDeleted: Boolean(r.familyDeletedAt),
       address: r.familyDeletedAt ? null : addressView(a ?? undefined),

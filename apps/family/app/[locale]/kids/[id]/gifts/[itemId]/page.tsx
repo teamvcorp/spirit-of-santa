@@ -22,6 +22,8 @@ import { MIN_CENTIPOINTS_TO_ADD_ITEM } from "@repo/lib/limits";
 import { recordItemView } from "@repo/stores/engagement";
 import { giftDetail, giftName, kidWishList } from "@repo/wishlists/catalog";
 import { favoriteAddHint } from "@repo/families/elf-shop";
+import { getGiftWrap } from "@repo/families/settings";
+import { itemPriceCentsToCentipoints } from "@repo/lib/points";
 import { photoGiftsSwitchOn } from "@repo/payments/settings";
 import { countsTowardCap } from "@repo/wishlists/rules";
 import { Card } from "@repo/ui/card";
@@ -47,6 +49,10 @@ async function Content({ params }: Pick<Props, "params">) {
   const [kid, gift, list] = await Promise.all([getKid(parent, id), giftDetail(itemId, undefined, { forKidId: id, favoritesOpen: shopOpen }), kidWishList(parent, id)]);
   if (!kid || !list) notFound();
   if (!gift) notFound(); // inactive item / store not approved / other season: same as missing
+  // Gift wrapping (owner 2026-12-25): what this family's wrapping adds to the gift, so the page shows the whole
+  // amount BEFORE the add (the engine composes the same sum on the server: @repo/lib/gift-cost).
+  const wrapCents = (await getGiftWrap(parent))?.wrapCents ?? 0;
+  const wrapPoints = itemPriceCentsToCentipoints(wrapCents);
 
   const viewer = { familyId: parent.familyId ?? undefined, ip: clientIp(await headers()) };
   if (!gift.favorite) after(() => recordItemView(gift.id, viewer)); // after the page is sent: never slows it down
@@ -64,7 +70,7 @@ async function Content({ params }: Pick<Props, "params">) {
           : list.onList + list.waiting >= kid.itemCap // waiting snap requests hold slots too (engine/slots.ts)
             ? "cap"
             : gift.favorite
-              ? await favoriteAddHint(kid.id, gift.costCentipoints) // same money rules as the engine's favorite mode
+              ? await favoriteAddHint(kid.id, gift.costCentipoints, undefined, wrapCents) // same money rules as the engine's favorite mode
               : kid.availableCentipoints < MIN_CENTIPOINTS_TO_ADD_ITEM
                 ? "noPoints"
                 : null;
@@ -93,6 +99,11 @@ async function Content({ params }: Pick<Props, "params">) {
               {t("cost", { points: formatPoints(gift.costCentipoints) })}
               {gift.soldOut && <span className="ml-2 rounded bg-foreground/10 px-2 py-0.5 text-sm font-medium">{t("soldOut")}</span>}
             </p>
+            {wrapPoints > 0 && (
+              <p className="text-sm" data-testid="wrap-part" data-total={gift.costCentipoints + wrapPoints}>
+                {t("wrapPart", { points: formatPoints(wrapPoints), total: formatPoints(gift.costCentipoints + wrapPoints) })}
+              </p>
+            )}
             {gift.wishedBy !== undefined && (
               <p className="text-sm text-muted" data-testid="wished-by">
                 {t("wishedBy", { count: gift.wishedBy })}

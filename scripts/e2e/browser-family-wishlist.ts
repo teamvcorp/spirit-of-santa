@@ -13,7 +13,7 @@ import { chromium, type Page } from "playwright-core";
 import { connectDb, Family, Item, Kid, RateLimit, Season, Store, Transaction, trusted, User, WishListItem } from "@repo/db";
 import { hashSecret } from "@repo/auth/password";
 import { calendarDateIn, getSeasonYear, isoDay } from "@repo/lib/season";
-import { makeChecks } from "./lib.ts";
+import { makeChecks, noGiftWrap } from "./lib.ts";
 
 const [base] = process.argv.slice(2);
 if (!base) throw new Error("usage: browser-family-wishlist.ts <familyUrl>");
@@ -26,6 +26,8 @@ const oid = () => new mongooseLib.Types.ObjectId();
 
 const mongoose = await connectDb();
 if (!mongoose.connection.name.endsWith("_dev")) throw new Error("refusing: not a *_dev database");
+// Gift wrapping fee off for this run (its amounts are plain prices); put back last in `finally`. See lib.ts.
+const restoreGiftWrap = await noGiftWrap();
 const savedSeason = await Season.collection.findOne({ year });
 // The script needs the season OPEN: open it in the dev database (run on any calendar day; restored in finally).
 await Season.collection.deleteOne({ year });
@@ -206,6 +208,7 @@ try {
     // Only this run's per-item view keys (the per-visitor daily cap key expires on its own).
     RateLimit.collection.deleteMany({ key: { $regex: `^view:(${itemIds.join("|")}):` } }),
   ]);
+  await restoreGiftWrap();
   await mongoose.disconnect();
 }
 report();

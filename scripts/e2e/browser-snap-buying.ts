@@ -23,7 +23,7 @@ import { getSeasonState } from "@repo/stores/season";
 import { ensureHouseStore, getHouseStoreId } from "@repo/stores/house-store";
 import { adminFulfilment, markBoughtOnline, markSentToFamily, orderRef as ref } from "@repo/wishlists/fulfilment";
 import { owedByStore, seasonMoney } from "@repo/wishlists/payouts";
-import { createMfaAdmin, makeChecks } from "./lib.ts";
+import { createMfaAdmin, makeChecks, noGiftWrap } from "./lib.ts";
 
 const [base] = process.argv.slice(2);
 if (!base) throw new Error("usage: browser-snap-buying.ts <adminUrl>");
@@ -39,6 +39,8 @@ const oid = () => new mongooseLib.Types.ObjectId();
 
 const mongoose = await connectDb();
 if (!mongoose.connection.name.endsWith("_dev")) throw new Error("refusing: not a *_dev database");
+// Gift wrapping fee off for this run (its amounts are plain prices); put back last in `finally`. See lib.ts.
+const restoreGiftWrap = await noGiftWrap();
 await Store.init(); // the "one house store" unique index must exist before seeding
 const houseBefore = await getHouseStoreId();
 const house = await ensureHouseStore();
@@ -275,6 +277,7 @@ try {
     User.deleteMany({ _id: trusted({ $in: [parent._id, admin.id] }) }),
   ]);
   if (!houseBefore) await Store.collection.deleteOne({ _id: houseId }); // we seeded it: leave the DB as we found it
+  await restoreGiftWrap();
   await mongoose.disconnect();
 }
 process.exitCode = report();

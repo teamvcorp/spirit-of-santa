@@ -53,7 +53,7 @@ import { adminPrivateWaiting, adminShopItems } from "@repo/wishlists/favorites";
 import { adminFulfilment, lockedNotBoughtCount } from "@repo/wishlists/fulfilment";
 import { expectedBalances } from "@repo/wishlists/ledger-check";
 import { closeUnfunded, payUpOptions, payUpWindow } from "@repo/wishlists/payup";
-import { createMfaAdmin, makeChecks } from "./lib.ts";
+import { createMfaAdmin, makeChecks, noGiftWrap } from "./lib.ts";
 
 const [familyBase, adminBase] = process.argv.slice(2);
 if (!familyBase || !adminBase) throw new Error("usage: browser-soft-funding.ts <familyUrl> <adminUrl>");
@@ -73,6 +73,8 @@ const H = 3_600_000;
 
 const mongoose = await connectDb();
 if (!mongoose.connection.name.endsWith("_dev")) throw new Error("refusing: not a *_dev database");
+// Gift wrapping fee off for this run (its amounts are plain prices); put back last in `finally`. See lib.ts.
+const restoreGiftWrap = await noGiftWrap();
 await Store.init();
 await Item.init();
 await WishListItem.init();
@@ -448,6 +450,7 @@ try {
   await Family.collection.deleteOne({ _id: fam._id });
   await User.collection.deleteMany({ _id: { $in: [adminOid, user._id] } });
   await restore();
+  await restoreGiftWrap();
   await mongoose.disconnect();
 }
 void trusted;

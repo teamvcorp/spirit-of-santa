@@ -254,6 +254,14 @@ export const SOFT_PRICE_BUFFER_MAX_MIN_CENTS = 5000;
  */
 export const LOCKED_NOT_BOUGHT_ALERT_DAYS = 14;
 
+/**
+ * GIFT WRAPPING FEE (owner 2026-12-25): what one wrapped gift adds to the amount it needs, in cents, until an admin
+ * chooses another amount on /settings (PlatformSettings.giftWrapCents). 0 there = wrapping is not offered.
+ * The maximum is a typo guard ($20.00): "300" typed as "3000" would add $30 to every unfinished gift.
+ */
+export const GIFT_WRAP_DEFAULT_CENTS = 300;
+export const GIFT_WRAP_MAX_CENTS = 2000;
+
 /** S6 most-wished counts: how long the family gift browser may reuse a computed total (milliseconds). */
 export const FAVORITE_COUNT_CACHE_MS = 2 * 60_000;
 

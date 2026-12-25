@@ -89,6 +89,7 @@ async function Content({ params, searchParams }: Pick<Props, "params" | "searchP
                     </p>
                     <MagicBar value={w.fundedCentipoints} max={w.costCentipoints} label={g("progressLabel", { name: w.name })} valueText={progress(w.fundedCentipoints, w.costCentipoints)} />
                     <p className="text-sm font-bold">{progress(w.fundedCentipoints, w.costCentipoints)}</p>
+                    {w.wrapCentipoints > 0 && <p className="text-sm text-muted" data-testid="wrap-included">{g("wrapIncluded", { points: formatPoints(w.wrapCentipoints) })}</p>}
                     {w.status === "active" && missing > 0 && list.seasonOpen && (
                       <PayUpForm wishId={w.id} cents={cents} label={t("fundFor", { item: w.name })} action={fundSurpriseAction} buttonText={t("fund", { amount: formatCents(cents) })} />
                     )}

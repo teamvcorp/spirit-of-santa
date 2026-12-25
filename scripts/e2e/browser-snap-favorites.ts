@@ -42,7 +42,7 @@ import { FAKE_RECHECK, fakeVisionClient } from "@repo/vision";
 import { browseGifts, giftDetail, parseGiftQuery } from "@repo/wishlists/catalog";
 import { addSurprise, addToList } from "@repo/wishlists/engine";
 import { kidsFavorites, mostWished } from "@repo/wishlists/favorites";
-import { createMfaAdmin, makeChecks } from "./lib.ts";
+import { createMfaAdmin, makeChecks, noGiftWrap } from "./lib.ts";
 
 const [familyBase, adminBase] = process.argv.slice(2);
 if (!familyBase || !adminBase) throw new Error("usage: browser-snap-favorites.ts <familyUrl> <adminUrl>");
@@ -56,6 +56,8 @@ const PW = `e2e favorites ${randomBytes(6).toString("hex")}`;
 
 const mongoose = await connectDb();
 if (!mongoose.connection.name.endsWith("_dev")) throw new Error("refusing: not a *_dev database");
+// Gift wrapping fee off for this run (its amounts are plain prices); put back last in `finally`. See lib.ts.
+const restoreGiftWrap = await noGiftWrap();
 await Store.init();
 await Item.init(); // the S6 "one public listing per product" unique index must exist
 
@@ -435,6 +437,7 @@ try {
   await User.collection.deleteMany({ _id: { $in: users } });
   await RateLimit.collection.deleteMany({ key: { $regex: `^snapfind:admin:${admin.id}` } });
   await restore();
+  await restoreGiftWrap();
   await mongoose.disconnect();
 }
 process.exit(report());

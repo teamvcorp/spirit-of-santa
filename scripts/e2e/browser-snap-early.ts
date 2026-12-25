@@ -47,7 +47,7 @@ import { getSeasonState } from "@repo/stores/season";
 import { FAKE_FIND, fakeVisionClient, FAKE_VISION_WIDTHS as W } from "@repo/vision";
 import { addToList } from "@repo/wishlists/engine";
 import { slotUse } from "@repo/wishlists/slots";
-import { createMfaAdmin, makeChecks } from "./lib.ts";
+import { createMfaAdmin, makeChecks, noGiftWrap } from "./lib.ts";
 
 const [base, adminBase] = process.argv.slice(2);
 if (!base) throw new Error("usage: browser-snap-early.ts <familyUrl> [adminUrl]");
@@ -61,6 +61,8 @@ const oid = (s?: string) => new mongooseLib.Types.ObjectId(s);
 
 const mongoose = await connectDb();
 if (!mongoose.connection.name.endsWith("_dev")) throw new Error("refusing: not a *_dev database");
+// Gift wrapping fee off for this run (its amounts are plain prices); put back last in `finally`. See lib.ts.
+const restoreGiftWrap = await noGiftWrap();
 await Store.init();
 
 const Y = getSeasonYear(new Date()); // the season that is ending
@@ -589,6 +591,7 @@ try {
   await restore();
   const back = await Kid.find({ _id: trusted({ $in: savedBalances.map((s) => s._id) }) }).select("availableCentipoints").lean<{ _id: unknown; availableCentipoints: number }[]>();
   console.log(`(restored ${back.filter((b) => b.availableCentipoints === savedBalances.find((s) => String(s._id) === String(b._id))?.availableCentipoints).length}/${savedBalances.length} saved balance(s))`);
+  await restoreGiftWrap();
   await mongoose.disconnect();
 }
 process.exit(report());

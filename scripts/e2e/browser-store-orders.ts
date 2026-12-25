@@ -22,7 +22,7 @@ import { calendarDateIn, getSeasonYear, isoDay } from "@repo/lib/season";
 import { getSeasonState } from "@repo/stores/season";
 import { lockFundedItems } from "@repo/wishlists/engine";
 import { markShipped, orderCounts, orderRef as ref, sendStoreDigests } from "@repo/wishlists/fulfilment";
-import { makeChecks } from "./lib.ts";
+import { makeChecks, noGiftWrap } from "./lib.ts";
 
 const [base] = process.argv.slice(2);
 if (!base) throw new Error("usage: browser-store-orders.ts <storeUrl>");
@@ -36,6 +36,8 @@ const KID_NAME = `Zebulon${tag}`; // must NEVER appear on store pages or emails
 
 const mongoose = await connectDb();
 if (!mongoose.connection.name.endsWith("_dev")) throw new Error("refusing: not a *_dev database");
+// Gift wrapping fee off for this run (its amounts are plain prices); put back last in `finally`. See lib.ts.
+const restoreGiftWrap = await noGiftWrap();
 const start = await getSeasonState();
 if (start.phase !== "open" || start.shipping.open) throw new Error(`refusing: needs an open season before its ship window (phase ${start.phase})`);
 const oid = () => new mongoose.Types.ObjectId();
@@ -228,6 +230,7 @@ try {
     Kid.deleteOne({ _id: kidId }),
     Transaction.collection.deleteMany({ kidId }),
   ]);
+  await restoreGiftWrap();
   await mongoose.disconnect();
 }
 process.exit(report());

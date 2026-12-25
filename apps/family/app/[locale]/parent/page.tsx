@@ -7,8 +7,8 @@ import { Card } from "@repo/ui/card";
 import { listKids } from "@repo/families/kids";
 import { Link } from "@/i18n/navigation";
 import { requireUnlockedPage } from "@/lib/parent";
-import { AliasForm, DeleteKidForm, LockButton, VoteButtons } from "./parent-forms";
-import { getFamilySettings, type FamilySettings } from "@repo/families/settings";
+import { AliasForm, DeleteKidForm, GiftWrapForm, LockButton, VoteButtons } from "./parent-forms";
+import { getFamilySettings, getGiftWrap, type FamilySettings } from "@repo/families/settings";
 import { familyTallies } from "@repo/families/votes";
 import { payUpCount } from "@repo/wishlists/payup";
 import { addressMissing } from "@repo/families/address";
@@ -59,6 +59,8 @@ async function Content() {
   const parent = await requireUnlockedPage();
   const [kids, t, tallies, settings, payUp, needAddress] = await Promise.all([listKids(parent), getTranslations("Parent"), familyTallies(parent), getFamilySettings(parent), payUpCount(parent), addressMissing(parent)]);
   const aliasNote = aliasNoteKey(settings);
+  // Gift wrapping (owner 2026-12-25): the family's switch + the admin's fee. A fee of 0 = not offered: no card at all.
+  const wrap = await getGiftWrap(parent);
   const format = await getFormatter();
   const kidT = await getTranslations("Kid");
   const pendingNotes = await listPendingThankNotes(parent, (await getLocale()) as "en" | "es", kidT("aDeed"));
@@ -258,6 +260,15 @@ async function Content() {
           </Link>
         )}
       </Card>
+      {wrap && wrap.feeCents > 0 && (
+        <Card className="mt-6" data-testid="wrap-card">
+          <h2 className="mb-1 text-lg font-semibold">{t("wrapTitle")}</h2>
+          <p className="mb-4 text-sm text-muted" data-testid="wrap-intro">
+            {t("wrapIntro", { points: formatPoints(itemPriceCentsToCentipoints(wrap.feeCents)) })}
+          </p>
+          <GiftWrapForm on={wrap.on} points={formatPoints(itemPriceCentsToCentipoints(wrap.feeCents))} />
+        </Card>
+      )}
       <Card className="mt-6">
         <h2 className="mb-1 text-lg font-semibold">{t("familyTitle")}</h2>
         <p className="mb-4 text-sm text-muted">{t("familyIntro")}</p>

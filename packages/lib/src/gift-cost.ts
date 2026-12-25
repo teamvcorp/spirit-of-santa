@@ -1,0 +1,61 @@
+/**
+ * WHAT A GIFT NEEDS, in one place (owner 2026-12-25, docs/plans/soft-prices.md "B. Gift wrapping fee").
+ *
+ *   needed cents  = price part + wrapping part
+ *   price part    = the store's price (partner gift, fixed when added) or the soft price (Elf Shop gift, follows the
+ *                   retailer until the gift is fully funded)
+ *   wrapping part = the admin's fee (PlatformSettings.giftWrapCents) when the FAMILY has wrapping on, else 0
+ *   needed Magic  = itemPriceCentsToCentipoints(needed cents): the SAME server conversion as every price
+ *
+ * Teaching notes:
+ * - Why one module: three places must agree to the cent (the add, the allocation engine that re-syncs unfinished
+ *   gifts, and the pages that show the amount). If each did its own sum, a rounding or a forgotten "+ wrap" in one of
+ *   them would show a family one number and charge another.
+ * - The two parts are stored SEPARATELY on the gift row (priceCents, wrapCents) because they belong to different
+ *   people: the price part pays the store or the retailer; the wrapping part is Spirit of Santa's own service fee.
+ *   Store payouts and the "most we pay the retailer" are computed from the price part only (pricePartCents).
+ * - SERVER-ONLY like points.ts: amounts are never computed in the browser.
+ */
+import "server-only";
+import { GIFT_WRAP_DEFAULT_CENTS, GIFT_WRAP_MAX_CENTS } from "./limits.ts";
+import { assertNonNegativeInt, itemPriceCentsToCentipoints } from "./points.ts";
+
+/**
+ * The admin's wrapping fee as stored → the fee in force. Never set = the default ($3.00). 0 = wrapping is not
+ * offered. A stored value that is not a whole number of cents inside the bounds (a hand edit) = the default too: a
+ * broken setting must never charge families an unchecked amount.
+ */
+export function giftWrapSetting(raw: number | null | undefined): number {
+  return typeof raw === "number" && Number.isSafeInteger(raw) && raw >= 0 && raw <= GIFT_WRAP_MAX_CENTS ? raw : GIFT_WRAP_DEFAULT_CENTS;
+}
+
+/**
+ * Is wrapping on for this family? The switch is per FAMILY and defaults to ON (owner): a family that never touched it
+ * (no stored value, every family from before the feature) has it on. Only an explicit `false` is off.
+ */
+export const familyWrapOn = (stored: boolean | null | undefined): boolean => stored !== false;
+
+/** The wrapping part of ONE gift for this family right now: the fee if the family has it on and it is offered. */
+export function wrapCentsFor(familyGiftWrap: boolean | null | undefined, settingCents: number): number {
+  assertNonNegativeInt(settingCents, "settingCents");
+  return familyWrapOn(familyGiftWrap) ? settingCents : 0;
+}
+
+/** price part + wrapping part, in cents. */
+export function neededCents(priceCents: number, wrapCents: number): number {
+  return assertNonNegativeInt(priceCents, "priceCents") + assertNonNegativeInt(wrapCents, "wrapCents");
+}
+
+/** What the gift needs in Christmas Magic (centipoints): the one conversion, applied to the composed amount. */
+export function neededCentipoints(priceCents: number, wrapCents: number): number {
+  return itemPriceCentsToCentipoints(neededCents(priceCents, wrapCents));
+}
+
+/**
+ * The PRICE part of a gift row (what a store payout or a retailer purchase is measured against; never the wrapping
+ * fee). Rows from before these fields existed stored only the cost and had no wrapping: 1 cent = 1 centipoint.
+ * Never negative (bad data must not turn into a negative payout).
+ */
+export function pricePartCents(row: { priceCents?: number | null; costCentipoints: number; wrapCents?: number | null }): number {
+  return Math.max(0, row.priceCents ?? row.costCentipoints - (row.wrapCents ?? 0));
+}

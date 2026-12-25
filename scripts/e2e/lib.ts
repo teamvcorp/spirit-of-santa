@@ -109,3 +109,50 @@ export async function createMfaAdmin(email: string) {
   }
   return { id, email, password, secret, nextCode };
 }
+
+/**
+ * Switch the GIFT WRAPPING FEE off for one E2E run (fee 0 = "not offered"), and get back the function that puts the
+ * stored value back. Call it right after the *_dev guard and call the returned function LAST in `finally`
+ * (after the script's own restore of PlatformSettings, just before the disconnect).
+ *
+ * Why (teaching): wrapping is ON by default for every family ($3.00 unless the admin changed it), so what a gift
+ * needs is "price + wrapping". Tests about OTHER rules (oldest first, pay-up, soft prices, payouts, ...) state their
+ * amounts as the plain price; running them with the fee at 0 keeps those amounts exact, without weakening a single
+ * check. The fee itself is proven in browser-gift-wrap.ts (and packages/lib/test/gift-cost.test.ts).
+ *
+ * A run that dies before `finally` (a refused start, a crash, a dropped connection) would leave the dev database at
+ * fee 0 for good. So the value from before is ALSO written next to it (`e2eGiftWrapBefore`, a test-only field the
+ * apps never read): the next run that calls this (or healGiftWrap) finds the note and puts the real value back first.
+ * *_dev only (the caller already refused anything else).
+ */
+const WRAP_NOTE = "e2eGiftWrapBefore";
+type WrapNote = { had: boolean; cents: number | null };
+
+/** Put back what an earlier, killed run left switched off (no note = nothing to do). */
+export async function healGiftWrap(): Promise<void> {
+  const { PlatformSettings } = await import("@repo/db");
+  const doc = await PlatformSettings.collection.findOne({ key: "platform" }, { projection: { [WRAP_NOTE]: 1 } });
+  const note = doc?.[WRAP_NOTE] as WrapNote | undefined;
+  if (!note) return;
+  if (!note.had) await PlatformSettings.collection.deleteOne({ key: "platform" });
+  else if (typeof note.cents === "number") await PlatformSettings.collection.updateOne({ key: "platform" }, { $set: { giftWrapCents: note.cents }, $unset: { [WRAP_NOTE]: "" } });
+  else await PlatformSettings.collection.updateOne({ key: "platform" }, { $unset: { giftWrapCents: "", [WRAP_NOTE]: "" } });
+}
+
+export async function noGiftWrap(): Promise<() => Promise<void>> {
+  const { PlatformSettings } = await import("@repo/db");
+  await healGiftWrap();
+  const before = await PlatformSettings.collection.findOne({ key: "platform" }, { projection: { giftWrapCents: 1 } });
+  const note: WrapNote = { had: !!before, cents: typeof before?.giftWrapCents === "number" ? before.giftWrapCents : null };
+  await PlatformSettings.collection.updateOne({ key: "platform" }, { $set: { giftWrapCents: 0, [WRAP_NOTE]: note } }, { upsert: true });
+  // The note is still in the document when the script put its own saved copy back, so healing IS the restore.
+  return async () => {
+    const left = await PlatformSettings.collection.findOne({ key: "platform" }, { projection: { [WRAP_NOTE]: 1 } });
+    if (left?.[WRAP_NOTE]) return healGiftWrap();
+    // The script's own restore removed the note (it put back a copy from before this helper ran, or deleted the
+    // document): apply the value from before directly.
+    if (!note.had) await PlatformSettings.collection.deleteOne({ key: "platform" });
+    else if (typeof note.cents === "number") await PlatformSettings.collection.updateOne({ key: "platform" }, { $set: { giftWrapCents: note.cents } });
+    else await PlatformSettings.collection.updateOne({ key: "platform" }, { $unset: { giftWrapCents: "" } });
+  };
+}

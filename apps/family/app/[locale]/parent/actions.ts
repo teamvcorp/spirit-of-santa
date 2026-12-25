@@ -5,6 +5,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { refresh } from "next/cache";
+import { z } from "zod";
 import { setParentPinWithPassword, unlockParentDashboard, lockParentDashboard } from "@repo/auth/parent-pin";
 import { fieldErrors } from "@repo/auth/schemas";
 import { addKid, getKid, updateKid } from "@repo/families/kids";
@@ -13,7 +14,7 @@ import { endSessionCookies } from "@repo/auth/end-session";
 import { verifyAccountPassword } from "@repo/auth/reauth";
 import { ownFamilyId } from "@repo/auth/family-owner";
 import { familyAliasSchema, kidSchema, voteSchema } from "@repo/families/schemas";
-import { setFamilyAlias } from "@repo/families/settings";
+import { setFamilyAlias, setGiftWrap } from "@repo/families/settings";
 import { castVote } from "@repo/families/votes";
 import { reviewThankNote } from "@repo/deeds/deeds";
 import { OBJECT_ID_RE } from "@repo/lib/ids";
@@ -157,6 +158,28 @@ export async function aliasAction(_prev: ParentFormState, fd: FormData): Promise
   if (!r.ok) return err("noFamily", values);
   refresh();
   return { status: "done", nonce: randomUUID() };
+}
+
+const giftWrapFormSchema = z.object({ wrap: z.enum(["on", "off"]) });
+
+/**
+ * Gift wrapping on / off for the family (owner 2026-12-25). A Server Action is a public POST, so everything is
+ * re-checked here and below: signed-in parent → PIN unlock → Zod (the form sends only "on" or "off"; NO family id and
+ * NO amount ever comes from the browser) → @repo/families/settings setGiftWrap (own family only, re-checked in the
+ * write; audited; every child's unfinished gifts are recomputed on the server).
+ * `values.wrap` echoes the choice so the form shows what was saved; `values.later` = a child's list could not be
+ * settled right now (the choice IS saved; amounts follow shortly).
+ */
+export async function giftWrapAction(_prev: ParentFormState, fd: FormData): Promise<ParentFormState> {
+  const values = { wrap: str(fd, "wrap") === "on" ? "on" : "off" };
+  const parent = await unlockedParentOrNull();
+  if (!parent) return err("locked", values);
+  const parsed = giftWrapFormSchema.safeParse(values);
+  if (!parsed.success) return err("wrapFailed", values);
+  const r = await setGiftWrap(parent, { on: parsed.data.wrap === "on" });
+  if (!r.ok) return err(r.error === "noFamily" ? "noFamily" : "wrapFailed", values);
+  refresh();
+  return { status: "done", values: { ...values, later: r.failed > 0 ? "yes" : "no" }, nonce: randomUUID() };
 }
 
 /** Words that confirm "delete my family account" (either language, any capitals). */

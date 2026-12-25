@@ -11,7 +11,7 @@ import { chromium, type Page } from "playwright-core";
 import { AuditLog, connectDb, Deed, Family, Kid, RateLimit, trusted, User, WishListItem } from "@repo/db";
 import { hashSecret } from "@repo/auth/password";
 import { MAX_KIDS_PER_FAMILY } from "@repo/lib/limits";
-import { makeChecks } from "./lib.ts";
+import { makeChecks, noGiftWrap } from "./lib.ts";
 
 const [base] = process.argv.slice(2);
 if (!base) throw new Error("usage: browser-family-kids.ts <familyUrl>");
@@ -22,6 +22,8 @@ const PIN = "4826";
 
 const mongoose = await connectDb();
 if (!mongoose.connection.name.endsWith("_dev")) throw new Error("refusing: not a *_dev database");
+// Gift wrapping fee off for this run (its amounts are plain prices); put back last in `finally`. See lib.ts.
+const restoreGiftWrap = await noGiftWrap();
 async function parent(n: string) {
   const u = await User.create({ email: `e2e-kids-${n}-${tag}@spiritofsanta.test`, passwordHash: await hashSecret(PW), role: "parent", status: "active" });
   const f = await Family.create({ ownerUserId: u._id, familyName: `Kids ${n}`, consent: { version: "test", acceptedAt: new Date(), emailVerifiedAt: new Date() } });
@@ -213,6 +215,7 @@ try {
   await RateLimit.collection.deleteMany({ key: trusted({ $in: users.map((u) => `pin-set:${u}`) }) });
   await Family.collection.deleteMany({ _id: { $in: fams } });
   await User.collection.deleteMany({ _id: { $in: users } });
+  await restoreGiftWrap();
   await mongoose.disconnect();
 }
 process.exit(report());

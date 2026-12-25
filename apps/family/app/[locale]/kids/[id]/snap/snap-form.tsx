@@ -37,11 +37,12 @@ async function shrinkToJpeg(file: File): Promise<Blob> {
 
 /**
  * `paused` (UX test 2026-12-25): the child can't send another picture right now, for a reason that is NOT a mistake:
- * "tooMany" = the elves are checking 2 pictures, "limit" = today's pictures are used up. The form stays mounted so the
+ * "tooMany" = the elves are checking 2 pictures, "full" = no free place on the list, "limit" = today's pictures are
+ * used up (the child's own 3 or the family's 10). The form stays mounted so the
  * answer to the picture just sent stays on screen; the camera button is replaced by one friendly line.
  * `leftToday` is display only (the server enforces the limit in submitSnap).
  */
-export function SnapForm({ kidId, leftToday, paused }: { kidId: string; leftToday: number; paused: "tooMany" | "limit" | null }) {
+export function SnapForm({ kidId, leftToday, paused }: { kidId: string; leftToday: number; paused: "tooMany" | "full" | "limit" | null }) {
   const t = useTranslations("Snap");
   const [state, action, pending] = useActionState(snapAction, INITIAL);
   const [unreadable, setUnreadable] = useState(false);
@@ -90,7 +91,7 @@ export function SnapForm({ kidId, leftToday, paused }: { kidId: string; leftToda
       {/* A label styled as a button opens the camera / photo picker; the input itself is visually hidden but focusable. */}
       {paused ? (
         !pending && (
-          <p className="font-semibold" data-testid="snap-paused" data-paused={paused}>
+          <p role="status" className="font-semibold" data-testid="snap-paused" data-paused={paused}>
             {t(`paused.${paused}`)}
           </p>
         )

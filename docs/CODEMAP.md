@@ -1168,6 +1168,12 @@ bottom of the spec. Charity on receipts = The Von Der Becke Academy Corp (EIN 46
     the title of the closed-week card (kids/[id]/page.tsx). Lower than that the floating menu bar covers it on a phone.
   - Fix 4, parent pointer: /parent child line shows a link "Snap a Gift: off (turn on)" (`Snap.parent.dashboardOff`, testid
     `snap-offer-<kid>`) to `/parent/kids/<id>#snap` (the Snap card has id="snap") when the switch is on and the child isn't opted in.
+  - Review fixes (2026-12-25): `full` is a friendly pause too (`paused="full"`; only off / closed show the red `snap-blocked`), so the
+    answer survives a picture that fills the last place; `leftToday` = min(child's rest, FAMILY's rest of 10); pause line has
+    role="status"; limit wording says "for now / later" (the counter's day is a UTC day, not the family's midnight);
+    `ScrollToSnap` (parent/kids/[id]/scroll-to-snap.tsx, client) scrolls to #snap because the card renders late inside Suspense.
+    Known gaps: the anchor is lost if the PIN unlock has lapsed; `full` pause has no E2E; an IP / site-wide limit still shows the red
+    "enough for today" answer after a try. browser-snap now 66/66.
   - Verified: turbo 51/51, browser-snap 63/63, browser-snap-early 118/118, browser-snap-privacy 68/68, 3-site build. Not judged:
     real camera / real AI wait, admin queue on a phone.
 - **EARLY SNAP A GIFT: opens Dec 26 for NEXT Christmas (DONE, branch snap-early-open, owner 2026-12-25; plan docs/plans/snap-early-open.md):**

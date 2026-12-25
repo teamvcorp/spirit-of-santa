@@ -44,10 +44,11 @@ async function Content({ params }: { params: PageProps<"/[locale]/kids/[id]/snap
       <p className="mb-4 text-sm font-semibold" data-testid="snap-disclosure">
         {t("disclosure")}
       </p>
-      {/* "tooMany" (2 pictures being checked) is NOT an error and keeps the form on screen (UX test 2026-12-25): it
-          is what a child sees right after a successful second picture, so the "elves are checking" answer must stay
-          and the pause is said in friendly words inside the form. Only off / closed / full replace the form. */}
-      {status.block && status.block !== "tooMany" ? (
+      {/* "tooMany" (2 pictures being checked) and "full" (the list has no free place) are NOT errors and keep the form
+          on screen (UX test + review 2026-12-25): both are what a child sees right after a SUCCESSFUL picture, so the
+          "elves are checking" answer must stay; the pause is said in friendly words inside the form. Only off /
+          closed replace the form. */}
+      {status.block === "off" || status.block === "closed" ? (
         <Alert tone="error">
           <span data-testid="snap-blocked" data-block={status.block}>
             {t(`errors.${status.block}`)}
@@ -63,7 +64,7 @@ async function Content({ params }: { params: PageProps<"/[locale]/kids/[id]/snap
           ) : (
             <p className="mb-4 text-sm text-muted">{t("lastDay", { date: formatLongDate(startOfDayInZone(status.lastDay), locale) })}</p>
           )}
-          <SnapForm kidId={kidId} leftToday={status.leftToday} paused={status.block === "tooMany" ? "tooMany" : status.leftToday === 0 ? "limit" : null} />
+          <SnapForm kidId={kidId} leftToday={status.leftToday} paused={status.block === "tooMany" || status.block === "full" ? status.block : status.leftToday === 0 ? "limit" : null} />
         </>
       )}
       <p className="mt-4 text-sm text-muted">{t("privacy")}</p>

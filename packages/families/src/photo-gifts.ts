@@ -86,7 +86,7 @@ export type SnapStatus = {
    */
   early: boolean;
   /**
-   * How many more pictures this child may send today (PHOTO_GIFT_PER_KID_DAY minus today's counted tries; refused
+   * How many more pictures this child may send today (the smaller of the child's and the family's daily rest; refused
    * pictures count, owner rule). For display only ("you can send N more today"): submitSnap enforces the limit.
    */
   leftToday: number;
@@ -112,10 +112,11 @@ export async function snapStatus(parent: Parent, rawKidId: string, now = new Dat
   const { gifts, waiting } = await slotUse(own.kidId, win.seasonYear);
   // Only consent to the CURRENT wording counts (S4 review): a bumped PHOTO_GIFTS_CONSENT_VERSION hides the link.
   const optedIn = hasCurrentSnapConsent(own.kid.photoGifts);
-  // Same key and window as submitSnap's reservation, read-only.
-  const usedToday = await rateLimitCount(`snap:kid:${own.kidId}`, DAY_SECONDS);
+  // Same keys and window as submitSnap's reservation, read-only. The FAMILY's daily limit counts too (review): with
+  // it used up, a child would otherwise read "3 more" beside a camera button that always answers "enough for today".
+  const [kidUsed, familyUsed] = [await rateLimitCount(`snap:kid:${own.kidId}`, DAY_SECONDS), await rateLimitCount(`snap:family:${own.fid}`, DAY_SECONDS)];
   return {
-    leftToday: Math.max(0, PHOTO_GIFT_PER_KID_DAY - usedToday),
+    leftToday: Math.max(0, Math.min(PHOTO_GIFT_PER_KID_DAY - kidUsed, PHOTO_GIFT_PER_FAMILY_DAY - familyUsed)),
     linkVisible: switchOn && optedIn && win.open,
     block: blockFor({ switchOn, optedIn, windowOpen: win.open, used: gifts + waiting, cap: own.kid.itemCap ?? 5, waiting }),
     lastDay: win.lastDay,

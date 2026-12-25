@@ -1048,7 +1048,8 @@
     "left": "{count, plural, one {Hoy puedes enviar # foto más.} other {Hoy puedes enviar # fotos más.}}",
     "paused": {
       "tooMany": "Los duendes están revisando tus fotos. Podrás enviar otra cuando terminen.",
-      "limit": "Ya enviaste todas tus fotos de hoy. ¡Mañana puedes enviar más!"
+      "full": "Tu lista de deseos está llena, así que por ahora no hay lugar para otra foto.",
+      "limit": "Ya enviaste todas tus fotos por ahora. ¡Más tarde podrás enviar más!"
     },
     "choose": "Toma o elige una foto",
     "sending": "Enviando a los duendes de Santa…",

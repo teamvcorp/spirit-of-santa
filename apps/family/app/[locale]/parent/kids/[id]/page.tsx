@@ -3,6 +3,7 @@ import { connection } from "next/server";
 import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { Card } from "@repo/ui/card";
+import { ScrollToSnap } from "./scroll-to-snap";
 import { notFound } from "next/navigation";
 import { getKid } from "@repo/families/kids";
 import { birthYearRange } from "@repo/families/schemas";
@@ -46,6 +47,7 @@ async function SnapCard({ params }: { params: PageProps<"/[locale]/parent/kids/[
   const [t, locale] = await Promise.all([getTranslations("Snap.parent"), getLocale()]);
   return (
     <Card id="snap" className="mt-6 scroll-mt-6" data-testid="snap-card">
+      <ScrollToSnap />
       <h2 className="mb-2 text-lg font-semibold">{t("title")}</h2>
       <p className="mb-2 text-sm">{t("intro", { name: kid.firstName })}</p>
       {/* The notice the opt-in records (PHOTO_GIFTS_CONSENT_VERSION: bump it whenever this wording changes). S7: + what is

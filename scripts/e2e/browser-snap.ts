@@ -138,6 +138,12 @@ try {
   await offer.waitFor({ timeout: 60_000 });
   check("parent dashboard: 'Snap a Gift: off (turn on)' links to the switch on the child's page", (await offer.innerText()).includes("Snap a Gift: off") && ((await offer.getAttribute("href")) ?? "").endsWith(`/parent/kids/${K}#snap`));
 
+  await offer.click();
+  await page.waitForURL((u) => u.pathname.endsWith(`/parent/kids/${K}`) && u.hash === "#snap", { timeout: 60_000 });
+  await page.locator('main:visible [data-testid="snap-card"]').waitFor({ timeout: 60_000 });
+  await page.waitForFunction(() => { const r = document.querySelector('main [data-testid="snap-card"]')?.getBoundingClientRect(); return !!r && r.top >= 0 && r.top < window.innerHeight / 2; }, undefined, { timeout: 10_000 }).catch(() => {});
+  check("…and the link scrolls the Snap a Gift card into view (it renders late, inside Suspense)", await page.evaluate(() => { const r = document.querySelector('main [data-testid="snap-card"]')?.getBoundingClientRect(); return !!r && r.top >= 0 && r.top < window.innerHeight / 2; }));
+
   // 3. Parent opts in (PIN area), with the consent text, and sets a highest price.
   await page.goto(`${base}/parent/kids/${K}`);
   const card = page.locator('main:visible [data-testid="snap-card"]');
@@ -232,7 +238,18 @@ try {
   // (before, the child found out only after taking a 4th picture). The server refusal is checked just above.
   const pausedLine = page.locator('main:visible [data-testid="snap-paused"]');
   await pausedLine.waitFor({ timeout: 60_000 });
-  check("today's pictures used up: friendly line, no camera button, no error box", (await pausedLine.getAttribute("data-paused")) === "limit" && (await pausedLine.innerText()).includes("all your pictures for today") && (await page.locator('main:visible [data-testid="snap-input"]').count()) === 0 && (await page.locator('main:visible [data-testid="snap-blocked"]').count()) === 0);
+  check("today's pictures used up: friendly line, no camera button, no error box", (await pausedLine.getAttribute("data-paused")) === "limit" && (await pausedLine.innerText()).includes("all your pictures for now") && (await page.locator('main:visible [data-testid="snap-input"]').count()) === 0 && (await page.locator('main:visible [data-testid="snap-blocked"]').count()) === 0);
+
+  // Review 2026-12-25: the FAMILY's daily limit counts in "pictures left" too (child has all 3 left, family has 0).
+  const dayStart = new Date(Math.floor(Date.now() / DAY_MS) * DAY_MS);
+  await resetKidCounters();
+  await RateLimit.collection.insertOne({ key: famKey, windowStart: dayStart, count: 10, expiresAt: new Date(dayStart.getTime() + DAY_MS) });
+  await page.goto(`${base}/kids/${K}/snap`);
+  await pausedLine.waitFor({ timeout: 60_000 });
+  check("family's 10 a day used up: the child sees the friendly line, not '3 more' beside a button that refuses", (await pausedLine.getAttribute("data-paused")) === "limit" && (await page.locator('main:visible [data-testid="snap-input"]').count()) === 0);
+  const famLimited = await snapNow(W.ok);
+  check("…and the server still refuses with 'limit' (the child's own try is given back)", !famLimited.ok && famLimited.error === "limit" && (await kidCount()) === 0, JSON.stringify(famLimited));
+  await resetKidCounters();
 
   // 7. At most 2 waiting per child: a second good one is saved, then the page says the elves are still checking.
   await resetKidCounters();

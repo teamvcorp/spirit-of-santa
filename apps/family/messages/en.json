@@ -1048,7 +1048,8 @@
     "left": "{count, plural, one {You can send # more picture today.} other {You can send # more pictures today.}}",
     "paused": {
       "tooMany": "The elves are checking your pictures. You can send another one when they're done.",
-      "limit": "That's all your pictures for today. You can send more tomorrow!"
+      "full": "Your wish list is full, so there's no room for another picture right now.",
+      "limit": "That's all your pictures for now. You can send more later!"
     },
     "choose": "Take or choose a picture",
     "sending": "Sending to Santa's elves…",

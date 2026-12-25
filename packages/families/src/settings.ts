@@ -30,6 +30,7 @@ import { z } from "zod";
 import { AuditLog, connectDb, Family, Kid, withTransaction } from "@repo/db";
 import { ownFamilyId, type Parent } from "@repo/auth/family-owner";
 import { familyWrapOn, wrapCentsFor } from "@repo/lib/gift-cost";
+import { isDateFrozen } from "@repo/lib/season";
 import { getSeasonState } from "@repo/stores/season";
 import { settleKid } from "@repo/wishlists/engine";
 import { giftWrapCentsNow } from "@repo/wishlists/wrap";
@@ -114,16 +115,28 @@ export async function setFamilyAlias(parent: Parent, rawAlias: string, show: boo
  * family carries for wrapping right now (the fee if on and offered, else 0); `surpriseWrapCents` = the same for a
  * parent's SURPRISE gift, which is always wrapped whatever the switch says (owner 2026-12-25): the fee if offered.
  */
-export type GiftWrapView = { feeCents: number; on: boolean; wrapCents: number; surpriseWrapCents: number };
+export type GiftWrapView = {
+  feeCents: number;
+  on: boolean;
+  wrapCents: number;
+  surpriseWrapCents: number;
+  /**
+   * The December freeze or the closed week (review 2, L5): no gift that is on a wish list now gets wrapping added
+   * (the frozen rule; nothing moves while closed), so the card says honestly that "on" counts from the next season.
+   * false in an open season and in an admin's emergency force-freeze (the engine still adds it then).
+   */
+  fromNextSeason: boolean;
+};
 
 /** The signed-in parent's own family only (ownFamilyId); null = no family. */
 export async function getGiftWrap(parent: Parent): Promise<GiftWrapView | null> {
   const fid = await ownFamilyId(parent);
   if (!fid) return null;
-  const [fam, feeCents] = await Promise.all([Family.findById(fid).select("giftWrap").lean<{ giftWrap?: boolean | null }>(), giftWrapCentsNow()]);
+  const [fam, feeCents, season] = await Promise.all([Family.findById(fid).select("giftWrap").lean<{ giftWrap?: boolean | null }>(), giftWrapCentsNow(), getSeasonState()]);
   const on = familyWrapOn(fam?.giftWrap);
+  const fromNextSeason = isDateFrozen(season) || season.phase === "closed";
   // The amounts come from the ONE rule (@repo/lib/gift-cost), the same the engine charges by.
-  return { feeCents, on, wrapCents: wrapCentsFor(fam?.giftWrap, feeCents), surpriseWrapCents: wrapCentsFor(fam?.giftWrap, feeCents, true) };
+  return { feeCents, on, wrapCents: wrapCentsFor(fam?.giftWrap, feeCents), surpriseWrapCents: wrapCentsFor(fam?.giftWrap, feeCents, true), fromNextSeason };
 }
 
 const giftWrapSchema = z.object({ on: z.boolean() });
@@ -149,7 +162,8 @@ export type SetGiftWrapResult = { ok: true; kids: number; failed: number } | { o
  *   together, so it is wrapped exactly as it was paid for. We accept that instead of making every allocation write
  *   to the family record, which would make all of a family's allocations collide with each other.) \`failed\`
  *   tells the page to say "saved; amounts update shortly".
- * - FROM THE FREEZE DATE UNTIL THE SEASON REOPENS, SWITCHING **ON** IS REFUSED ("frozen"; review 2026-12-26). The
+ * - IN THE DECEMBER FREEZE (from the freeze DATE until the season closes; not an admin's emergency force-freeze,
+ *   where the engine keeps its open-season rules: isDateFrozen, review 2) SWITCHING **ON** IS REFUSED ("frozen"). The
  *   engine would not raise an existing gift then anyway (its frozen rule), so "on" could change nothing for the
  *   gifts that exist; saying so plainly is better than a switch that reads "on" while every gift stays unwrapped.
  *   Switching OFF stays possible (it only lowers amounts). Saving "on" when it is already on is allowed (a no-op).
@@ -164,7 +178,7 @@ export async function setGiftWrap(parent: Parent, raw: unknown, now = new Date()
   await connectDb();
   // Not offered (the admin's fee is 0): there is nothing to choose, and the page shows no switch.
   if ((await giftWrapCentsNow()) <= 0) return { ok: false, error: "notOffered" };
-  if (on && (await getSeasonState(now)).phase === "frozen") {
+  if (on && isDateFrozen(await getSeasonState(now))) {
     const cur = await Family.findOne({ _id: fid, ownerUserId: parent.id }).select("giftWrap").lean<{ giftWrap?: boolean | null }>();
     if (!familyWrapOn(cur?.giftWrap)) return { ok: false, error: "frozen" };
   }

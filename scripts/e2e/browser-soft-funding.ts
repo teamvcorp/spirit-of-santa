@@ -148,7 +148,7 @@ const age = (id: string, hours: number) => {
   return Item.collection.updateOne({ _id: oid(id) }, { $set: { "soft.checkedAt": at, "favorite.checkedAt": at, "offers.0.checkedAt": at } });
 };
 const pageNow = (id: string, url: string) => Item.collection.updateOne({ _id: oid(id) }, { $set: { "offers.0.url": url } });
-type Row = { _id: unknown; status: string; costCentipoints: number; fundedCentipoints: number; soft?: boolean; priceCents?: number; priceCheckSince?: Date; priceUpAt?: Date; ref?: string; inventoryReserved?: boolean; lockedAt?: Date };
+type Row = { _id: unknown; status: string; costCentipoints: number; fundedCentipoints: number; soft?: boolean; priceCents?: number; priceCheckSince?: Date; priceUpAt?: Date; ref?: string; inventoryReserved?: boolean; needsSubstitute?: boolean; lockedAt?: Date };
 const rowOf = (kidId: string, itemId: string) => WishListItem.findOne({ kidId, itemId }).lean<Row>();
 const itemOf = (id: string) => Item.findById(id).lean<{ status: string; priceCents: number; soft?: { priorityAt?: Date; flagReason?: string; pendingCents?: number; checkedAt?: Date; confirmedCents?: number } }>();
 const kidOf = (id: string) => Kid.findById(id).lean<{ availableCentipoints: number; escrowedCentipoints: number }>();
@@ -386,12 +386,21 @@ try {
   const HOLD = await mkItem("Bell", 1000, "recheck-fail", 3); // its page won't load: a check can't complete
   const HOLD2 = await mkItem("Drum", 1000, "recheck-fail", 3);
   const HOLD3 = await mkItem("Horn", 1000, "recheck-fail", 3);
+  const kIvy = await mkKid("Ivy", 1_100);
+  const HOLD4 = await mkItem("Gong", 1000, "recheck-fail", 3); // review 2 (M2): flagged "out of stock" during the freeze
+  await add(kIvy, HOLD4);
   await add(kFay, HOLD);
   await add(kGil, HOLD2);
   await add(kHal, HOLD3);
   await give(kFay, 100, 10);
   const fayAdd = await add(kFay, String(PARTNER)); // an ordinary unfinished gift (1 of 90 Magic): dropped at the end of pay-up
   check("(open season) the three gifts wait for their price check", (await Promise.all([rowOf(kFay, HOLD), rowOf(kGil, HOLD2), rowOf(kHal, HOLD3)])).every((r) => r?.status === "active" && r.fundedCentipoints === 1100 && !!r.priceCheckSince));
+  // Review 2 (M1): an admin's EMERGENCY force-freeze (any time of year) must not secure a gift at a price nobody
+  // validated. Only the December freeze (by its date) waives the fresh price check.
+  await seasonDoc({ freezeDate: inDays(20), forceFrozen: true });
+  await settleKid(kFay);
+  const forcedRow = await rowOf(kFay, HOLD);
+  check("emergency force-freeze: a covered gift still WAITS for its price check (not secured)", ((s) => s.phase === "frozen" && s.phaseSource === "forced")(await getSeasonState()) && forcedRow?.status === "active" && forcedRow.fundedCentipoints === 1100 && !!forcedRow.priceCheckSince, JSON.stringify({ s: forcedRow?.status }));
   await seasonDoc({ freezeDate: TODAY, closeDate: inDays(10), forceFrozen: false }); // FROZEN, pay-up day 1
   const win = await payUpWindow();
   check("the season is frozen and pay-up is open (dev DB: no community gift waiting to be shared out)", (await getSeasonState()).phase === "frozen" && win.open, JSON.stringify({ open: win.open, waitingForSplit: win.waitingForSplit }));
@@ -429,6 +438,15 @@ try {
   const fayPay = await startPayUp(parent, String((await rowOf(kFay, HOLD))!._id), familyBase, (p) => p);
   const fayNow = await rowOf(kFay, HOLD);
   check("frozen: a covered gift that waited for its price check is SECURED at its stored amount at the next settle (its page still can't be read); nothing to pay", !fayPay.ok && fayPay.error === "notNeeded" && fayNow?.status === "fully_funded" && fayNow.costCentipoints === 1100 && !fayNow.priceCheckSince && (await ledgerOk(kFay)), JSON.stringify({ fayPay, s: fayNow?.status }));
+
+  // Review 2 (M2): the freeze waives only the FRESHNESS test. Ivy's Gong is flagged "out of stock" (hidden): her
+  // paid-for gift is still secured, but as "needs a substitute", and NO stock is taken: a person decides.
+  await Item.collection.updateOne({ _id: oid(HOLD4) }, { $set: { status: "hidden", "soft.flagReason": "out_of_stock", "soft.flaggedAt": new Date(), "favorite.flagReason": "out_of_stock", "favorite.flaggedAt": new Date() } });
+  const gongStock = (await Item.findById(HOLD4).lean<{ inventory: number }>())?.inventory;
+  await settleKid(kIvy);
+  const ivy = await rowOf(kIvy, HOLD4);
+  check("frozen + item flagged out of stock: the covered gift is secured as 'needs a substitute', no stock reserved, stock unchanged", ivy?.status === "fully_funded" && ivy.costCentipoints === 1100 && ivy.needsSubstitute === true && !ivy.inventoryReserved && (await Item.findById(HOLD4).lean<{ inventory: number }>())?.inventory === gongStock && (await ledgerOk(kIvy)), JSON.stringify({ s: ivy?.status, sub: ivy?.needsSubstitute, res: ivy?.inventoryReserved }));
+  check("…while Fay's gift (item still sold) took one from stock as always", ((r) => r?.inventoryReserved === true && !r.needsSubstitute)(await rowOf(kFay, HOLD)));
 
   // ── 8. The end of pay-up, and the close ───────────────────────────────────────────────────────────────────────
   await seasonDoc({ freezeDate: inDays(-5), closeDate: inDays(5), forceFrozen: false }); // frozen, pay-up over

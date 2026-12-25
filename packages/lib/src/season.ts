@@ -205,6 +205,18 @@ export function resolveSeason(at: Date = new Date(), o: SeasonOverrides = {}): S
 }
 
 /**
+ * Is the season frozen BY ITS DATE (the December freeze: Dec 1, or the admin's own freeze date)? false for the
+ * admin's emergency FORCE-freeze of an open season (review 2, 2026-12-26).
+ * Teaching note: everything that exists because "parents are now paying to complete gifts" (the frozen rule on gift
+ * amounts, securing a covered Elf Shop gift without a fresh price check, no wrapping ON, no new wrapping fee) hangs on
+ * the DATE, like pay-up and the donation share-out themselves. A force-freeze is an emergency brake that may be
+ * pulled in March: it must not secure gifts at prices nobody validated, or freeze amounts for the rest of a year.
+ */
+export function isDateFrozen(s: Pick<SeasonState, "phase" | "phaseSource">): boolean {
+  return s.phase === "frozen" && s.phaseSource !== "forced";
+}
+
+/**
  * May a store ship a LOCKED gift of season `giftSeasonYear` now? Decided PER GIFT (year-round critique):
  * an older season's gift is always shippable (never held another 11 months after Christmas); this
  * season's only once its December window opens. The ONE rule for the store pages, counts, digest and markShipped.

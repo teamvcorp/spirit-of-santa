@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { canShipGift, defaultSeasonDates, donationPoolYear, getSeasonPhase, getSeasonYear, isStoreItemWindowOpen, newestShippableYear, parseIsoDay, payUpPeriod, shipLate, resolveSeason, santaListStart, santaListYear, startOfDayInZone, validateSeasonDates } from "../src/season.ts";
+import { isDateFrozen, canShipGift, defaultSeasonDates, donationPoolYear, getSeasonPhase, getSeasonYear, isStoreItemWindowOpen, newestShippableYear, parseIsoDay, payUpPeriod, shipLate, resolveSeason, santaListStart, santaListYear, startOfDayInZone, validateSeasonDates } from "../src/season.ts";
 
 // Instants are given in UTC. Chicago is UTC-6 in Dec (CST) and UTC-5 in Oct (CDT).
 const at = (iso: string) => new Date(iso);
@@ -199,4 +199,18 @@ test("donationPoolYear: an admin-moved freeze date moves the switch; the emergen
 
 test("donationPoolYear refuses a season state from another year (programming error)", () => {
   assert.throws(() => donationPoolYear(at("2028-01-01T08:00:00Z"), resolveSeason(at("2027-12-31T12:00:00Z"))), RangeError);
+});
+
+test("isDateFrozen: the December freeze by date, never an admin's emergency force-freeze (review 2, M1)", () => {
+  const march = new Date("2027-03-10T18:00:00Z");
+  const dec = new Date("2027-12-05T18:00:00Z");
+  assert.equal(isDateFrozen(resolveSeason(march)), false); // open
+  const forced = resolveSeason(march, { forceFrozen: true });
+  assert.equal(forced.phase, "frozen");
+  assert.equal(forced.phaseSource, "forced");
+  assert.equal(isDateFrozen(forced), false); // frozen for families, but none of the December rules
+  assert.equal(isDateFrozen(resolveSeason(dec)), true); // calendar freeze
+  assert.equal(isDateFrozen(resolveSeason(dec, { forceFrozen: true })), true); // the switch changes nothing after the date
+  assert.equal(isDateFrozen(resolveSeason(march, { freezeDate: "2027-03-01", closeDate: "2027-12-26" })), true); // the admin's own freeze DATE counts
+  assert.equal(isDateFrozen(resolveSeason(new Date("2027-12-28T18:00:00Z"))), false); // closed
 });

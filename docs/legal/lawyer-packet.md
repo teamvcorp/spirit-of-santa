@@ -361,7 +361,7 @@ Points to note (please check):
   never needs more once the season is frozen). The parent area says so when they try.
 - Snap a Gift: the amount on the parent's Yes / No card and waiting list is price + wrapping, with a line saying which
   part is wrapping (`Snap.parent.wrapIncluded`).
-- The Terms version is now 2026-12-26 (display only, no forced re-accept), same question as 5f.4.
+- The Terms version is now 2026-12-25 (one version for soft prices + gift wrapping + review fixes; set to the real release date at push time; display only, no forced re-accept), same question as 5f.4.
 
 No new personal data: the family's choice is one yes/no value on the family record; the audit record holds on/off only.
 

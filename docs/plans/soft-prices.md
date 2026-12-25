@@ -237,7 +237,7 @@ stays as an extra).
   retailer rise after Dec 1 on a gift not yet secured is ours (buffer first, then up to `PHOTO_GIFT_ABSORB_CENTS` on
   buying day; above that the admin's purchase is refused and a person decides).
 - Removed constants: `SOFT_PRICE_PAYUP_FRESH_HOURS`, `SOFT_PRICE_NO_RISE_HOURS_BEFORE_PAYUP_END`. Terms sentence
-  replaced (TERMS_VERSION 2026-12-26). No new index, no backfill, no new dependency.
+  replaced (TERMS_VERSION: see "Review fixes 2"). No new index, no backfill, no new dependency.
 
 ## Owner decisions on gift wrap (2026-12-25, owner: "4.50 is fine on is fine yes to surprise gifts")
 1. **The fee stays as built.** The admin setting $3.00 = 3 Christmas Magic, which costs a giver $4.50. No change.
@@ -261,8 +261,45 @@ stays as an extra).
 - **Family pages:** surprise list says surprises are always wrapped and what it adds (`Surprise.alwaysWrapped`);
   the surprise gift page shows price + wrapping (`Surprise.wrapPart`, amount from `getGiftWrap().surpriseWrapCents`);
   the parent wrap card says the choice does not apply to surprise gifts (`Parent.wrapSurpriseNote`). Terms
-  `sections.points` gained one sentence (EN + ES); TERMS_VERSION stays 2026-12-26 (not yet released).
+  `sections.points` gained one sentence (EN + ES); TERMS_VERSION: see "Review fixes 2".
 - **Honest limits:** switching the family switch OFF never lowers a surprise. The "Gift wrapping fees" money line
   counts a surprise's fee like any other (wrap = true, wrapCents > 0).
 - **Tests:** `packages/lib/test/gift-cost.test.ts` (two new tests); `scripts/e2e/browser-gift-wrap.ts` section 7b
   (switch OFF: surprise needs price + fee, frozen rule, /fulfilment WRAP, parent pages).
+
+## Review fixes 2 (2026-12-25, second independent review of the frozen rule + surprise wrap; one commit)
+**Decision (M1): every "frozen" rule of this plan means the DECEMBER freeze by its DATE** (`isDateFrozen` in
+`packages/lib/src/season.ts`: phase frozen and not the admin's emergency force-freeze). In a force-freeze the engine
+keeps its open-season rules. Decided per case:
+- lock a covered Elf Shop gift without a fresh price check: date freeze only (the finding);
+- "no existing gift ever needs more": date freeze only too. Reason: if rises were skipped in a force-freeze while a
+  fresh check is still required, a gift would be secured BELOW the price that check just validated (margin rule);
+- price checks may raise a price by themselves in a force-freeze (`risesAllowed`), as in an open season;
+- parent wrap switch ON and a new admin wrap fee: refused in the date freeze only (in a force-freeze the engine
+  applies them, so refusing would be untrue). Both are allowed again in the closed week; the messages now say so.
+- **M2:** in the date freeze only the FRESHNESS test is waived. `frozenLockKind(item)` (`@repo/lib/soft-price`):
+  item shown, or flagged only price_jump / fetch_failed (also when that flag hid the public listing) → secured and one
+  taken from stock as always; item deleted / archived / draft / hidden by an admin (`hiddenAt`) / flagged
+  out_of_stock, no_valid_offer, over_price or anything unknown → secured with `needsSubstitute: true` and NO stock
+  taken (admin "Needs a substitute" list: a person decides).
+- **L1:** the frozen rule is applied PER PART (`syncedParts` in `@repo/lib/gift-cost`): price part and wrapping part
+  each min(stored, new) while date-frozen. A price drop is no longer lost when a wrapping rise waits on the same row.
+  When the wrapping rise is not applied, the row keeps its stored wrap flag and `wrapOfCents`.
+- **L3:** `wrapForFamily` reads the family and the fee one after the other (one operation at a time on a
+  transaction session).
+- **L4:** copy made true: `Parent.errors.wrapFrozen` ("once wish lists are no longer frozen"), admin
+  `Settings.errors.wrapFrozen`, `Shop.dueNote`, `Shop.dueRow`, `Shop.waitingCheck`, `Shop.childWaiting`,
+  `PhotoGifts.stale` (EN + ES); new `Parent.wrapFreezeNote` on the wrap card.
+- **L5:** `getGiftWrap().fromNextSeason` (date freeze or closed) shows `Parent.wrapNextSeason` on the wrap card.
+- **L6:** ONE Terms version for the whole branch: `TERMS_VERSION = "2026-12-25"` (main last used 2026-12-12). Set it
+  to the real release date at push time if that differs. Changelog entry for the surprise sentence added.
+- **L7:** a check that ends in "try again" saves the offers whose pages DID load and marks their read date on the
+  item (`Item.soft.partialAt`, new plain Date field, NO index, no backfill); the next run uses exactly those
+  readings (same date, definitive verdict, inside the freshness window) and pays only for the page that failed.
+- **L2, L8:** to be documented here by the coordinator: their text was not part of the task handed to the builder.
+- **Tests:** unit: isDateFrozen (season), syncedParts with the reviewer's numbers (gift-cost), frozenLockKind
+  (soft-price). E2E: browser-soft-funding (force-freeze does not secure; out-of-stock item → substitute, no stock),
+  browser-gift-wrap (all freezes are real freeze dates; force-freeze keeps ON working; card notes),
+  browser-soft-prices (partial failure → 1 page read on the next run).
+- **Note for E2Es:** scripts that open the dev season with only a future freezeDate rely on the default close date;
+  in the closed week (Dec 26 - 31) they will find the season closed and refuse or fail until Jan 1.

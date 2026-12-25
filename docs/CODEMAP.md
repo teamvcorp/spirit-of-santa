@@ -2355,6 +2355,12 @@ dollars per gift, but let that amount be set and changed in admin".
 - **Family copy:** `Gifts.wrapPart` (gift page, before the add), `Gifts.wrapIncluded` (wish list, surprise list),
   `Parent.wrap*`; Terms `sections.points` + `Surprise.rateNote` no longer say the rate covers wrapping. Lawyer
   packet §5g.
+- **Review fixes 2 (2026-12-25):** every "frozen" rule = the December freeze BY DATE, `isDateFrozen(season)`
+  (@repo/lib/season); an admin force-freeze keeps open-season rules (engine, `risesAllowed`, `setGiftWrap`, admin
+  fee). Frozen rule per part: `syncedParts` (gift-cost). Frozen lock: `frozenLockKind` (@repo/lib/soft-price) =
+  "reserve" or "substitute" (needsSubstitute, no stock). `wrapForFamily` reads sequentially. Wrap card:
+  `getGiftWrap().fromNextSeason` + `Parent.wrapNextSeason` / `wrapFreezeNote`. Price check: `Item.soft.partialAt`
+  (no index) lets a retry reuse the pages that loaded. TERMS_VERSION 2026-12-25 (one version for the branch).
 - **Surprises are ALWAYS wrapped (owner decisions 2026-12-25: "4.50 is fine", default ON fine, "yes to surprise
   gifts"):** `giftIsWrapped` / `wrapCentsFor(.., surprise)` in gift-cost; `wrapOfGift(wrapNow, surprise)` in
   wrap.ts picks the per-gift answer (engine add + sync); a surprise ignores the family switch, fee 0 = no fee.

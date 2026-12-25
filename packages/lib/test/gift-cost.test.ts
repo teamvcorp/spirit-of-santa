@@ -6,7 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DOLLARS_PER_POINT } from "../src/constants.ts";
-import { amountMayChange, familyWrapOn, giftIsWrapped, giftReadsWrap, giftWrapSetting, neededCentipoints, neededCents, pricePartCents, wrapCentsFor } from "../src/gift-cost.ts";
+import { syncedParts, amountMayChange, familyWrapOn, giftIsWrapped, giftReadsWrap, giftWrapSetting, neededCentipoints, neededCents, pricePartCents, wrapCentsFor } from "../src/gift-cost.ts";
 import { GIFT_WRAP_DEFAULT_CENTS, GIFT_WRAP_MAX_CENTS } from "../src/limits.ts";
 import { centipointsToCents } from "../src/points.ts";
 import { wholesaleCents } from "../src/store.ts";
@@ -114,4 +114,23 @@ test("the frozen rule: once the season is frozen the amount an existing gift nee
   assert.equal(amountMayChange(2500, 2500, true), true);
   assert.throws(() => amountMayChange(-1, 0, true));
   assert.throws(() => amountMayChange(0, 1.5, false));
+});
+
+test("frozen rule PER PART (review 2, L1): a price drop is applied even when a wrapping rise is waiting", () => {
+  // The reviewer's case: row needs 25 (price 25, no wrapping); the item drops to 23; wrapping would now be 3.
+  const r = syncedParts({ priceCents: 2500, wrapCents: 0 }, { priceCents: 2300, wrapCents: 300 }, true);
+  assert.deepEqual(r, { priceCents: 2300, wrapCents: 0, wrapKept: true });
+  assert.equal(neededCentipoints(r.priceCents, r.wrapCents), 2300); // the family gets the drop; no wrapping is added
+  // Open season: both parts follow (23 + 3 = 26).
+  assert.deepEqual(syncedParts({ priceCents: 2500, wrapCents: 0 }, { priceCents: 2300, wrapCents: 300 }, false), { priceCents: 2300, wrapCents: 300, wrapKept: false });
+  // Frozen: a price RISE is not applied, a wrapping drop (parent switched off) is.
+  assert.deepEqual(syncedParts({ priceCents: 2500, wrapCents: 300 }, { priceCents: 2700, wrapCents: 0 }, true), { priceCents: 2500, wrapCents: 0, wrapKept: false });
+  // Frozen, nothing may rise: the row stays exactly as stored.
+  assert.deepEqual(syncedParts({ priceCents: 2500, wrapCents: 0 }, { priceCents: 2600, wrapCents: 300 }, true), { priceCents: 2500, wrapCents: 0, wrapKept: true });
+  // Whatever comes in, the total never rises while frozen.
+  for (const [sp, sw, cp, cw] of [[2500, 0, 2300, 300], [1000, 300, 5000, 400], [1, 0, 0, 2000], [0, 0, 9, 9]] as const) {
+    const x = syncedParts({ priceCents: sp, wrapCents: sw }, { priceCents: cp, wrapCents: cw }, true);
+    assert.equal(amountMayChange(neededCentipoints(sp, sw), neededCentipoints(x.priceCents, x.wrapCents), true), true);
+  }
+  assert.throws(() => syncedParts({ priceCents: -1, wrapCents: 0 }, { priceCents: 1, wrapCents: 0 }, true), RangeError);
 });

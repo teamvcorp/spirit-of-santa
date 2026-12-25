@@ -41,7 +41,10 @@ export async function giftWrapCentsNow(session?: DbSession): Promise<number> {
 /** The wrapping part for one family (its switch + the admin's fee). A missing family = the default (on). */
 export async function wrapForFamily(familyId: unknown, session?: DbSession): Promise<WrapNow> {
   const q = Family.findById(String(familyId)).select("giftWrap");
-  const [fam, settingCents] = await Promise.all([(session ? q.session(session) : q).lean<{ giftWrap?: boolean | null }>(), giftWrapCentsNow(session)]);
+  // One after the other, never Promise.all: a MongoDB transaction session runs ONE operation at a time (two reads at
+  // once on the same session are not supported and can fail under load). Review 2, L3.
+  const fam = await (session ? q.session(session) : q).lean<{ giftWrap?: boolean | null }>();
+  const settingCents = await giftWrapCentsNow(session);
   return {
     settingCents,
     wrap: giftIsWrapped(fam?.giftWrap, settingCents),

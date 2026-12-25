@@ -92,6 +92,27 @@ export function pricePartCents(row: { priceCents?: number | null; costCentipoint
  *    or fee) would leave a PAID gift a little short, and it would drop off with the unfinished ones.
  * The same amount with other parts (price down, wrapping up by exactly as much) is allowed: nobody pays more.
  */
+/**
+ * The parts a not-yet-funded gift is synced to (review 2, 2026-12-26: the frozen rule PER PART).
+ *  - season open: the computed parts, as they are;
+ *  - December freeze: each part may only come DOWN: min(stored, computed) for the price part and for the wrapping
+ *    part. Why per part and not on the total: with "skip the row when the total would rise", a price DROP was lost
+ *    whenever a wrapping rise was waiting on the same row (price 25 → 23, wrapping 0 → 3: total 26 > 25, row skipped,
+ *    the family kept needing 25). Per part the family gets the drop (23) and the wrapping rise simply does not apply.
+ * `wrapKept` = the wrapping part stayed as stored although the computed one is higher: the caller keeps the row's
+ * stored wrap flag and "synced with fee" mark too, so the row is brought in step in the next open season.
+ * The total can therefore never rise while frozen (amountMayChange stays true for every result of this function).
+ */
+export function syncedParts(
+  stored: { priceCents: number; wrapCents: number },
+  computed: { priceCents: number; wrapCents: number },
+  frozen: boolean,
+): { priceCents: number; wrapCents: number; wrapKept: boolean } {
+  for (const [v, name] of [[stored.priceCents, "stored.priceCents"], [stored.wrapCents, "stored.wrapCents"], [computed.priceCents, "computed.priceCents"], [computed.wrapCents, "computed.wrapCents"]] as const) assertNonNegativeInt(v, name);
+  if (!frozen) return { ...computed, wrapKept: false };
+  return { priceCents: Math.min(stored.priceCents, computed.priceCents), wrapCents: Math.min(stored.wrapCents, computed.wrapCents), wrapKept: computed.wrapCents > stored.wrapCents };
+}
+
 export function amountMayChange(currentCentipoints: number, computedCentipoints: number, frozen: boolean): boolean {
   assertNonNegativeInt(currentCentipoints, "currentCentipoints");
   assertNonNegativeInt(computedCentipoints, "computedCentipoints");

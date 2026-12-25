@@ -92,6 +92,12 @@ const restore = async () => {
 await PlatformSettings.collection.updateOne({ key: "platform" }, { $set: { key: "platform", photoGiftsEnabled: true }, $unset: { giftWrapCents: "", priceBuffer: "" } }, { upsert: true });
 await Season.collection.deleteOne({ year });
 await Season.collection.insertOne({ year, freezeDate: inDays(20), forceFrozen: false });
+/**
+ * The DECEMBER freeze in the dev DB: a real freeze DATE (today), never the admin's emergency switch. Review 2 (M1):
+ * a force-freeze keeps the open-season rules, so it can no longer stand in for "frozen" in these checks.
+ */
+const dateFreeze = (on: boolean) =>
+  Season.collection.updateOne({ year }, on ? { $set: { freezeDate: TODAY, closeDate: inDays(10), forceFrozen: false } } : { $set: { freezeDate: inDays(20), forceFrozen: false }, $unset: { closeDate: "" } });
 
 // ── Fixtures ─────────────────────────────────────────────────────────────────────────────────────────────────────
 const admin = await createMfaAdmin(`e2e-wrap-admin-${tag}@spiritofsanta.test`);
@@ -278,16 +284,16 @@ try {
   check("gift page now says '+ 4 Christmas Magic for gift wrapping = 19 in all'", (await fam.locator('main:visible [data-testid="wrap-part"]').innerText()).includes("+ 4 Christmas Magic for gift wrapping = 19 in all"));
 
   // ── 3b. From the freeze on, the fee cannot be changed (parents are paying to complete gifts at the shown amounts) ─
-  await Season.collection.updateOne({ year }, { $set: { forceFrozen: true } });
+  await dateFreeze(true);
   check("(the dev season is frozen for a moment)", (await getSeasonState()).phase === "frozen");
   await adm.goto(`${adminBase}/settings`);
   await adm.locator('main:visible [data-testid="wrap-fee-form"]').waitFor({ timeout: 60_000 });
   await hydrated(adm);
   await adm.locator('main:visible [data-testid="wrap-fee-form"] [name="fee"]').fill("5");
   await adm.locator('main:visible [data-testid="wrap-fee-form"]').getByRole("button", { name: "Save the wrapping fee" }).click();
-  await adm.locator("main:visible").getByText("can't be changed from the freeze date").waitFor({ timeout: 60_000 });
+  await adm.locator("main:visible").getByText("can't be changed during the December freeze").waitFor({ timeout: 60_000 });
   check("frozen season: /settings refuses a NEW fee (still $4.00), and the unfinished gift is untouched", (await getPlatformSettings()).giftWrapCents === 400 && is(await rowOf(K1, BALL), "active", 1400, 200, 400, true));
-  await Season.collection.updateOne({ year }, { $set: { forceFrozen: false } });
+  await dateFreeze(false);
   check("(the dev season is open again)", (await getSeasonState()).phase === "open");
 
   // ── 4. Fee 0 = not offered ────────────────────────────────────────────────────────────────────────────────────
@@ -376,8 +382,17 @@ try {
   // Family B has wrapping OFF. Eve's Kite ($15.00) holds 2 of 15. Family A has it ON: Ana's Ball holds 2 of 13.
   const K6 = await mkKid(B, "Eve", 200);
   check("(open season) Eve's Kite needs 15, no wrapping", (await addToList(B.parent, K6, KITE)).ok && is(await rowOf(K6, KITE), "active", 1500, 200, 0, false));
+  // An admin's EMERGENCY force-freeze is not the December freeze (review 2, M1): the open-season rules stay.
   await Season.collection.updateOne({ year }, { $set: { forceFrozen: true } });
-  check("(the dev season is frozen)", (await getSeasonState()).phase === "frozen");
+  const forcedState = await getSeasonState();
+  check("emergency force-freeze: wrapping can still be switched ON and the unfinished gift follows (15 → 18), then OFF again (15)", forcedState.phase === "frozen" && forcedState.phaseSource === "forced" && (await setGiftWrap(B.parent, { on: true })).ok && is(await rowOf(K6, KITE), "active", 1800, 200, 300, true) && (await setGiftWrap(B.parent, { on: false })).ok && is(await rowOf(K6, KITE), "active", 1500, 200, 0, false));
+  await Season.collection.updateOne({ year }, { $set: { forceFrozen: false } });
+  await dateFreeze(true);
+  check("(the dev season is frozen by its DATE)", ((s) => s.phase === "frozen" && s.phaseSource !== "forced")(await getSeasonState()));
+  // The parent's wrap card while frozen (family A, wrapping on): honest about what "on" means now (review 2, L4 + L5).
+  await openParent();
+  check("frozen: the wrap card says gifts already on a list stay as they are (wrapping counts from the next season), and that OFF can't be undone during the freeze",
+    (await fam.locator('main:visible [data-testid="wrap-next-season"]').innerText()).includes("from the next season on") && (await fam.locator('main:visible [data-testid="wrap-freeze-note"]').innerText()).includes("not back on"));
   check("frozen: switching wrapping ON is refused ('frozen'); the family's choice and the gift are unchanged", ((r) => !r.ok && r.error === "frozen")(await setGiftWrap(B.parent, { on: true })) && (await Family.findById(B.fam._id).lean<{ giftWrap?: boolean }>())?.giftWrap === false && is(await rowOf(K6, KITE), "active", 1500, 200, 0, false));
   // The engine's own guard, whatever wrote the choice: force it ON in the database and settle.
   await Family.collection.updateOne({ _id: B.fam._id }, { $set: { giftWrap: true } });
@@ -387,7 +402,7 @@ try {
   check("frozen: saving ON when it is already on is fine (nothing changes)", (await setGiftWrap(A.parent, { on: true })).ok && is(await rowOf(K1, BALL), "active", 1300, 200, 300, true));
   check("frozen: switching OFF still works: the unfinished gift drops by the fee (13 → 10)", (await setGiftWrap(A.parent, { on: false })).ok && is(await rowOf(K1, BALL), "active", 1000, 200, 0, false));
   check("frozen: …and it can not be switched back ON until the season reopens", ((r) => !r.ok && r.error === "frozen")(await setGiftWrap(A.parent, { on: true })) && is(await rowOf(K1, BALL), "active", 1000, 200, 0, false));
-  await Season.collection.updateOne({ year }, { $set: { forceFrozen: false } });
+  await dateFreeze(false);
   check("(open again) ON works: the gift needs 13 again", (await getSeasonState()).phase === "open" && (await setGiftWrap(A.parent, { on: true })).ok && is(await rowOf(K1, BALL), "active", 1300, 200, 300, true));
   check("ledger agrees after the frozen steps", (await ledgerOk(K1)) && (await ledgerOk(K6)));
 
@@ -431,10 +446,10 @@ try {
   check("switch OFF: a surprise ($10.00) still needs 13 = price + wrapping, marked WRAP; the child's own Kite stays at 15 with no wrapping", s2.ok && (await sRow())?.surprise === true && is(await sRow(), "active", 1300, 0, 300, true) && is(await rowOf(K6, KITE), "active", 1500, 200, 0, false), JSON.stringify(await sRow()));
   // A surprise from BEFORE this rule (added with the switch off: 10, no wrapping), seen while the season is frozen.
   await WishListItem.collection.updateOne({ _id: (await sRow())!._id as never }, { $set: { costCentipoints: 1000, wrapCents: 0, wrap: false } });
-  await Season.collection.updateOne({ year }, { $set: { forceFrozen: true } });
+  await dateFreeze(true);
   await settleKid(K6);
   check("frozen rule: an existing surprise from before the rule does NOT rise while the season is frozen (still 10)", (await getSeasonState()).phase === "frozen" && is(await sRow(), "active", 1000, 0, 0, false));
-  await Season.collection.updateOne({ year }, { $set: { forceFrozen: false } });
+  await dateFreeze(false);
   await settleKid(K6);
   check("open season: the next sync brings it to 13 with wrapping", (await getSeasonState()).phase === "open" && is(await sRow(), "active", 1300, 0, 300, true));
   // Fund both of Eve's gifts (oldest first: Kite needs 13 more, then the surprise 13), send them, look at the team's list.
@@ -455,6 +470,7 @@ try {
   // The parent's pages (family A in the browser), with A's switch OFF.
   check("family A switches wrapping OFF", (await setGiftWrap(A.parent, { on: false })).ok);
   await openParent();
+  check("open season: the 'from the next season on' line is NOT shown", (await fam.locator('main:visible [data-testid="wrap-next-season"]').count()) === 0 && (await fam.locator('main:visible [data-testid="wrap-freeze-note"]').count()) === 1);
   check("parent area: the wrapping card says the choice does not apply to surprise gifts", (await fam.locator('main:visible [data-testid="wrap-surprise-note"]').innerText()).includes("does not apply to surprise gifts"));
   await fam.goto(`${familyBase}/kids/${K1}/surprise`);
   const always = fam.locator('main:visible [data-testid="surprise-always-wrapped"]');

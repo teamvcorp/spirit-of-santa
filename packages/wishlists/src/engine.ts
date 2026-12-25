@@ -40,10 +40,11 @@ import {
   withTransaction,
   type DbSession,
 } from "@repo/db";
-import { amountMayChange, neededCentipoints, pricePartCents } from "@repo/lib/gift-cost";
+import { neededCentipoints, pricePartCents, syncedParts } from "@repo/lib/gift-cost";
 import { normalizeObjectId } from "@repo/lib/ids";
 import { MIN_CENTIPOINTS_TO_ADD_ITEM, SOFT_PRICE_FUNDING_FRESH_HOURS } from "@repo/lib/limits";
-import { isCheckFresh } from "@repo/lib/soft-price";
+import { isDateFrozen } from "@repo/lib/season";
+import { frozenLockKind, isCheckFresh } from "@repo/lib/soft-price";
 import { isPlatformStore, privateItemVisibleTo } from "@repo/lib/store";
 import { getSeasonState } from "@repo/stores/season";
 import { partnerStoreFilter } from "@repo/stores/house-store";
@@ -65,7 +66,9 @@ import { giftWrapCentsNow, wrapForFamily, wrapOfGift } from "./wrap.ts";
  */
 async function fundingPhase(now: Date): Promise<{ year: number; frozen: boolean } | null> {
   const s = await getSeasonState(now);
-  return s.phase === "open" || s.phase === "frozen" ? { year: s.year, frozen: s.phase === "frozen" } : null;
+  // `frozen` = the DECEMBER freeze (by date) only. An admin's emergency force-freeze keeps the open-season rules
+  // here: amounts follow the price, and an Elf Shop gift still needs a fresh price check (review 2, M1).
+  return s.phase === "open" || s.phase === "frozen" ? { year: s.year, frozen: isDateFrozen(s) } : null;
 }
 async function fundingSeason(now: Date): Promise<number | null> {
   return (await fundingPhase(now))?.year ?? null;
@@ -96,6 +99,8 @@ type ShopItem = {
   inventory?: number | null;
   soft?: { checkedAt?: Date | null; flagReason?: string | null } | null;
   favorite?: { checkedAt?: Date | null; flagReason?: string | null } | null;
+  /** Set when an ADMIN hid the item (a price flag hides a public listing without it): frozenLockKind. */
+  hiddenAt?: Date | null;
 };
 
 /** The price part of a gift row (the ONE rule: @repo/lib/gift-cost). */
@@ -128,13 +133,17 @@ export function softItemFresh(it: Pick<ShopItem, "status" | "soft" | "favorite">
  *     the item is queued for a PRIORITY price check (Item.soft.priorityAt). The paid page read itself NEVER happens
  *     here (no network call inside a transaction): the price-check job does it and then calls settleItemRows, which
  *     runs this function again: same price → the gift locks; a little more → it needs a little more.
- * THE FROZEN RULE (review 2026-12-26, one rule instead of several special cases): ONCE THE SEASON IS FROZEN (Dec 1)
+ * THE FROZEN RULE (review 2026-12-26, one rule instead of several special cases): ONCE THE SEASON IS FROZEN BY ITS
+ * DATE (Dec 1; NOT an admin's emergency force-freeze, review 2: isDateFrozen)
  * THE AMOUNT AN EXISTING ACTIVE GIFT NEEDS NEVER GOES UP, whatever the reason: a retailer's price rise, an admin's
  * accept / re-price / new offer, a wrapping switch or fee. Drops still apply. Why: from the freeze on, parents PAY the
  * missing amount the pay-up page shows (a Checkout page can stay open ~24 h). If the amount could rise under such a
- * payment, a PAID gift would end a little short and drop off with the unfinished ones. So in step 1 a higher amount
- * is simply not written while frozen, and in step 3 a covered Elf Shop gift is secured at its stored amount without
- * waiting for a fresh price check (waiting could only ever raise it, which is ruled out). A rise seen while frozen is
+ * payment, a PAID gift would end a little short and drop off with the unfinished ones. So in step 1 each PART (price,
+ * wrapping) may only come down while frozen (syncedParts: a price drop is never lost because a wrapping rise is
+ * waiting), and in step 3 a covered Elf Shop gift is secured at its stored amount without waiting for a fresh price
+ * check (waiting could only ever raise it, which is ruled out). Only the FRESHNESS test is waived: a gift whose item
+ * is gone, hidden by an admin or flagged as not buyable is secured as "needs a substitute" with no stock taken, so a
+ * person decides (frozenLockKind, review 2 M2). A rise seen while frozen is
  * flagged for the admin (price check) and counts for gifts added later / next season; our buffer and the buying-day
  * limit (PHOTO_GIFT_ABSORB_CENTS) carry the difference for the gifts that exist.
  * Why it can't lock at a stale price under a race: the item is READ and (on completion) WRITTEN in this transaction
@@ -177,7 +186,7 @@ export async function allocateForKid(
   const shop = new Map<string, ShopItem>();
   if (softRows.length > 0) {
     const docs = await Item.find({ _id: trusted({ $in: [...new Set(softRows.map((r) => String(r.itemId)))] }) })
-      .select("status priceCents inventory soft.checkedAt soft.flagReason favorite.checkedAt favorite.flagReason")
+      .select("status priceCents inventory hiddenAt soft.checkedAt soft.flagReason favorite.checkedAt favorite.flagReason")
       .session(session)
       .lean<ShopItem[]>();
     for (const d of docs) shop.set(String(d._id), d);
@@ -186,14 +195,18 @@ export async function allocateForKid(
   for (const row of items) {
     const item = row.soft ? shop.get(String(row.itemId)) : undefined;
     // A soft gift whose item has no usable price (deleted, bad data) keeps what it had: it can't lock anyway (not fresh).
-    const priceCents = item?.priceCents && item.priceCents > 0 ? item.priceCents : rowPriceCents(row);
+    const itemPriceCents = item?.priceCents && item.priceCents > 0 ? item.priceCents : rowPriceCents(row);
     // The wrapping part follows the family's switch and the admin's fee until the gift is fully funded (then this
     // loop never sees the row again: the choice and the fee are a snapshot). A surprise ignores the switch.
-    const { wrap, wrapCents } = wrapOfGift(wrapNow, row.surprise);
+    const giftWrap = wrapOfGift(wrapNow, row.surprise);
+    // The FROZEN RULE (header), per PART: in the December freeze the price part and the wrapping part may each only
+    // come DOWN. A price drop is applied even when a wrapping rise is waiting on the same row (review 2, L1).
+    const { priceCents, wrapCents, wrapKept } = syncedParts({ priceCents: rowPriceCents(row), wrapCents: row.wrapCents ?? 0 }, { priceCents: itemPriceCents, wrapCents: giftWrap.wrapCents }, frozen);
+    // Wrapping rise not applied: the stored flag and "synced with fee" mark stay, so the next open season finds the row.
+    const wrap = wrapKept ? Boolean(row.wrap) : giftWrap.wrap;
+    const wrapOfCents = wrapKept ? row.wrapOfCents : wrapNow.settingCents;
     const cost = neededCentipoints(priceCents, wrapCents);
-    if (cost === row.costCentipoints && !wrapStale(row) && row.priceCents === priceCents) continue;
-    // The FROZEN RULE (header): never MORE once the season is frozen. The row keeps its stored price and wrapping.
-    if (!amountMayChange(row.costCentipoints, cost, frozen)) continue;
+    if (cost === row.costCentipoints && row.priceCents === priceCents && (row.wrapCents ?? 0) === wrapCents && Boolean(row.wrap) === wrap && row.wrapOfCents === wrapOfCents) continue;
     const surplus = Math.max(0, row.fundedCentipoints - cost);
     // "The shop's price went up" (the parent's daily summary) is about the PRICE part of an Elf Shop gift only: a
     // parent switching wrapping on, or an admin changing the fee, is not a price rise.
@@ -207,7 +220,7 @@ export async function allocateForKid(
     const res = await WishListItem.updateOne(
       { _id: String(row._id), status: "active", fundedCentipoints: row.fundedCentipoints, costCentipoints: row.costCentipoints },
       {
-        $set: { costCentipoints: cost, priceCents, wrapCents, wrap, wrapOfCents: wrapNow.settingCents, ...(priceUp ? { priceUpAt: now, priceUpFromCentipoints: row.costCentipoints } : {}) },
+        $set: { costCentipoints: cost, priceCents, wrapCents, wrap, ...(wrapOfCents != null ? { wrapOfCents } : {}), ...(priceUp ? { priceUpAt: now, priceUpFromCentipoints: row.costCentipoints } : {}) },
         ...(surplus > 0 ? { $inc: { fundedCentipoints: -surplus } } : {}),
         ...(Object.keys(unset).length > 0 ? { $unset: unset } : {}),
       },
@@ -249,8 +262,10 @@ export async function allocateForKid(
     if (take === 0 && !covered) continue;
     const item = it.soft ? shop.get(String(it.itemId)) : undefined;
     // An Elf Shop gift only locks on a FRESH validated price (rule 7); every other gift locks as it always did.
-    // While FROZEN it locks at its stored amount (the frozen rule: a check could only raise it, and it must not).
-    const mayLock = covered && (!it.soft || frozen || softItemFresh(item, now));
+    // In the DECEMBER freeze it locks at its stored amount (the frozen rule: a check could only raise it, and it
+    // must not). Only freshness is waived: frozenLockKind says whether stock is taken or a person must decide.
+    const frozenLock = it.soft && frozen ? frozenLockKind(item) : null;
+    const mayLock = covered && (!it.soft || frozenLock !== null || softItemFresh(item, now));
     const mustWait = covered && !mayLock;
     if (take > 0 || mayLock || (mustWait && !it.priceCheckSince)) {
       const res = await WishListItem.updateOne(
@@ -289,18 +304,23 @@ export async function allocateForKid(
     if (mayLock) {
       // Fully funded: reserve one unit of stock now (user decision), or flag for a substitute.
       // Elf Shop gift: compare-and-set on the price we just read as well (see "race" in the header).
-      const took = await Item.updateOne(
-        { _id: String(it.itemId), inventory: trusted({ $gt: 0 }), ...(it.soft && item ? { priceCents: item.priceCents } : {}) },
-        { $inc: { inventory: -1 } },
-        { session },
-      );
+      // December freeze + an item that is gone / hidden by an admin / flagged as not buyable (frozenLockKind
+      // "substitute"): the gift is secured (it is paid for) but NO stock is taken: a person decides what is bought.
+      const reserve = frozenLock !== "substitute";
+      const took = reserve
+        ? await Item.updateOne(
+            { _id: String(it.itemId), inventory: trusted({ $gt: 0 }), ...(it.soft && item ? { priceCents: item.priceCents } : {}) },
+            { $inc: { inventory: -1 } },
+            { session },
+          )
+        : null;
       // Same snapshot said there was stock at this price: a miss means our own read is stale. Abort, never guess.
-      if (took.modifiedCount !== 1 && it.soft && item && (item.inventory ?? 0) > 0) throw new Error("item changed during allocation");
+      if (took && took.modifiedCount !== 1 && it.soft && item && (item.inventory ?? 0) > 0) throw new Error("item changed during allocation");
       await WishListItem.updateOne(
         { _id: id },
         {
           $set:
-            took.modifiedCount === 1
+            took?.modifiedCount === 1
               ? { inventoryReserved: true }
               : { needsSubstitute: true },
         },

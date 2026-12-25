@@ -205,6 +205,24 @@ export function offersOfItem(it: OfferSource): OfferRow[] {
   return [{ retailer: it.retailer, url: it.productUrl, key, listPriceCents: list, taxShipCents: it.favorite?.taxShipCents ?? 0, checkedAt: it.favorite?.checkedAt ?? null, verdict: list === null ? "unchecked" : "ok", lastSeenCents: null }];
 }
 
+/**
+ * DECEMBER FREEZE only (review 2, M2): a covered Elf Shop gift is secured without waiting for a FRESH price check
+ * (the frozen rule: a check could only raise the amount, and that is ruled out). But "no fresh check needed" is all
+ * the freeze waives. What kind of securing is right depends on the item:
+ *  - "reserve": the item is still sold by us (shown, or only waiting for an admin's look at a price_jump / a page
+ *    that would not load): take one from stock as always.
+ *  - "substitute": the item is gone or can't be bought as it is (deleted, archived, hidden by an admin, or flagged
+ *    out_of_stock / no_valid_offer / over_price, or anything we don't recognise): the gift is still secured (the
+ *    family paid for it), but marked "needs a substitute" and NO stock is taken, so a person decides.
+ * `hiddenAt` = an admin hid it (moderation); a flag hides a public listing WITHOUT that date.
+ */
+export function frozenLockKind(it: { status: string; hiddenAt?: Date | string | null; soft?: { flagReason?: string | null } | null; favorite?: { flagReason?: string | null } | null } | null | undefined): "reserve" | "substitute" {
+  if (!it) return "substitute";
+  const flag = it.soft?.flagReason ?? it.favorite?.flagReason ?? null;
+  if (flag === "price_jump" || flag === "fetch_failed") return it.status === "active" || (it.status === "hidden" && !it.hiddenAt) ? "reserve" : "substitute";
+  return !flag && it.status === "active" ? "reserve" : "substitute";
+}
+
 /** Is the item's last full check recent enough to lock a gift on (rule 7)? A missing date is never fresh. */
 export function isCheckFresh(checkedAt: Date | string | null | undefined, now: Date, freshMs: number): boolean {
   if (!checkedAt) return false;

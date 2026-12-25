@@ -94,6 +94,9 @@ const offerSchema = new Schema(
  *                                (price_jump). The stored priceCents is NOT changed until an admin accepts.
  *  failCount     checks in a row where no page could be read.
  *  checkingAt    a check is running right now (a short claim so two runs never pay for the same pages twice).
+ *  partialAt     the last check ended in "try again" because a page did not load, and the offers that DID load were
+ *                saved with exactly this read date: the next run uses them instead of paying for those pages again
+ *                (review 2, L7). Cleared by every check that reaches a decision. No index.
  * Old items have none of this: they are read as one offer from retailer / productUrl / favorite.* (see
  * @repo/families/soft-price itemOffers), no data migration.
  */
@@ -108,6 +111,7 @@ const softSchema = new Schema(
     flaggedAt: Date,
     failCount: { type: Number, default: 0, min: 0 },
     checkingAt: Date,
+    partialAt: Date,
   },
   { _id: false },
 );

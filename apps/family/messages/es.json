@@ -182,7 +182,7 @@
       "aliasLink": "Un apodo no puede incluir una dirección web ni de correo electrónico.",
       "aliasNumber": "Un apodo no puede incluir un número de teléfono ni un número largo.",
       "wrapFailed": "No pudimos guardar eso. Vuelve a cargar la página e inténtalo de nuevo.",
-      "wrapFrozen": "La envoltura de regalos no se puede activar en este momento: las listas de deseos están congeladas, así que lo que necesita cada regalo ya no puede subir. Podrás activarla de nuevo cuando abra la nueva temporada el 1 de enero."
+      "wrapFrozen": "La envoltura de regalos no se puede activar en este momento: las listas de deseos están congeladas, así que lo que necesita cada regalo ya no puede subir. Podrás activarla de nuevo cuando las listas de deseos ya no estén congeladas."
     },
     "registerKids": "Registrar niños ($5 cada uno)",
     "itemCap": "Límite de artículos en la lista",
@@ -220,7 +220,9 @@
     "wrapSavedOn": "Guardado: tus regalos se envolverán. Cada regalo que aún no está completo ahora incluye {points} de Magia Navideña por la envoltura.",
     "wrapSavedOff": "Guardado: sin envoltura de regalos. Los regalos que aún no están completos ya no la incluyen. Los regalos que ya estaban completos conservan la envoltura con la que se completaron.",
     "wrapSavedLater": "Guardado. Las cantidades de las listas de deseos se actualizarán en breve.",
-    "wrapSurpriseNote": "Esta opción no se aplica a los regalos sorpresa: un regalo sorpresa siempre se envuelve y siempre incluye la envoltura."
+    "wrapSurpriseNote": "Esta opción no se aplica a los regalos sorpresa: un regalo sorpresa siempre se envuelve y siempre incluye la envoltura.",
+    "wrapFreezeNote": "Durante la congelación de diciembre puedes desactivar la envoltura, pero no volver a activarla: se podrá activar de nuevo cuando las listas de deseos ya no estén congeladas.",
+    "wrapNextSeason": "En este momento las listas de deseos están congeladas o la temporada está cerrada. Los regalos que ya están en una lista de deseos se quedan como están: la envoltura activada se agrega a los regalos a partir de la próxima temporada."
   },
   "Register": {
     "title": "Registra a tus hijos",

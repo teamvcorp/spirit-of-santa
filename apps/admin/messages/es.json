@@ -652,7 +652,7 @@
       "changed": "Otra persona cambió esto mientras tanto. Recarga la página e inténtalo otra vez.",
       "buffer": "Revisa el margen: un porcentaje entero dentro de los límites y una cantidad en dólares.",
       "wrap": "Escribe la tarifa en dólares, desde 0 hasta el límite indicado.",
-      "wrapFrozen": "La tarifa de envoltura no se puede cambiar desde la fecha de congelación hasta que la temporada vuelva a abrir: los padres están pagando para completar regalos con las cantidades que se les mostraron. Cámbiala cuando la temporada vuelva a abrir."
+      "wrapFrozen": "La tarifa de envoltura no se puede cambiar durante la congelación de diciembre (desde la fecha de congelación hasta que cierre la temporada): los padres están pagando para completar regalos con las cantidades que se les mostraron. Cámbiala después."
     },
     "fromDay": "Los recibos cubren donaciones desde",
     "fromDayHint": "El día en que empezó el acuerdo con la organización. Las donaciones anteriores a ese día nunca tienen recibo.",
@@ -959,7 +959,7 @@
     "listing": "{title} · {retailer} · {price} (precio {list} + impuestos/envío {taxShip} + margen)",
     "exact": "Coincidencia exacta",
     "close": "Coincidencia aproximada",
-    "stale": "Este precio tiene más de {days} días. Ya no bloquea el regalo: el precio se revisa automáticamente antes de asegurar el regalo. Aun así puedes ponerle un nuevo precio a mano aquí.",
+    "stale": "Este precio tiene más de {days} días. Ya no bloquea el regalo: el precio se revisa automáticamente antes de asegurar el regalo (en la congelación de diciembre el regalo se asegura con la cantidad mostrada, sin una nueva revisión). Aun así puedes ponerle un nuevo precio a mano aquí.",
     "needs": "Necesita {magic} de Magia Navideña (respaldada ahora: {backed}).",
     "findIt": "Buscar",
     "findHint": "Busca solo en nuestras tiendas en línea, con las palabras del producto de arriba (sin nombres de personas). Solo son sugerencias: revisa cada campo.",
@@ -1047,8 +1047,8 @@
     "addAnyTime": "La temporada no está abierta, así que los niños no pueden cambiar sus listas de deseos ahora. Aun así puedes agregar a la Tienda de los duendes: las familias ven un artículo compartido en cuanto la temporada esté abierta. Su precio se revisa de nuevo antes de asegurar cualquier regalo.",
     "staysNote": "Los artículos se quedan en la Tienda de los duendes año tras año. El 1 de enero, los artículos compartidos y los ocultos (que siguen ocultos) se copian a la nueva temporada con sus precios. Un artículo que dejas de compartir no se copia, así que ya no está desde el año siguiente.",
     "dueCount": "Revisión de precio de rutina pendiente: {count}.",
-    "dueNote": "Las familias los ven y pueden agregarlos. La tarea diaria revisa unos pocos cada día, y un regalo solo se asegura después de una revisión de precio reciente, así que nada se compra con un precio viejo.",
-    "dueRow": "Revisión de precio de rutina pendiente (la tarea diaria lo revisará; un regalo de este artículo solo se asegura después de una revisión reciente).",
+    "dueNote": "Las familias los ven y pueden agregarlos. La tarea diaria revisa unos pocos cada día y, mientras la temporada está abierta, un regalo solo se asegura después de una revisión de precio reciente, así que nada se compra con un precio viejo. En la congelación de diciembre, un regalo que ya tiene toda su Magia Navideña se asegura con la cantidad que se mostró a la familia, sin una nueva revisión.",
+    "dueRow": "Revisión de precio de rutina pendiente (la tarea diaria lo revisará; mientras la temporada está abierta, un regalo de este artículo solo se asegura después de una revisión reciente).",
     "carryTitle": "Artículos de la temporada pasada",
     "carryIntro": "{count, plural, one {# artículo de la Tienda de los duendes de la temporada pasada todavía no se ha copiado} other {# artículos de la Tienda de los duendes de la temporada pasada todavía no se han copiado}} a esta temporada. Normalmente esto pasa solo entre el 1 de enero y el 31 de marzo.",
     "carryButton": "Copiar ahora los artículos de la Tienda de los duendes de la temporada pasada",
@@ -1164,7 +1164,7 @@
     "reviewAccept": "Aceptar {pending}",
     "reviewKeep": "Mantener {price}",
     "reviewNote": "Aceptar: desde ahora las familias pagan el precio nuevo. Mantener: revisaste las páginas de las tiendas y el precio anterior se queda; Spirit of Santa paga la diferencia el día de la compra. En los dos casos los regalos en espera se resuelven de inmediato. Mientras la temporada está congelada (desde la fecha de congelación de diciembre), un precio más alto solo cuenta para los regalos agregados después: un regalo que un niño ya tiene nunca necesita más.",
-    "waitingCheck": "Un niño tiene suficiente Magia Navideña para este regalo y está esperando la revisión de precio.",
+    "waitingCheck": "Un niño tiene suficiente Magia Navideña para este regalo y está esperando la revisión de precio (en la congelación de diciembre se asegura sin ella la próxima vez que se actualice su lista).",
     "checkNow": "Revisar precios ahora",
     "checkNowDone": {
       "price": "Revisado: el precio es {price}.",
@@ -1174,7 +1174,7 @@
       "changed": "El artículo cambió durante la revisión. Vuelve a cargar la página.",
       "noOffers": "Este artículo no tiene ninguna oferta que se pueda revisar."
     },
-    "childWaiting": "{count, plural, one {Un niño está esperando: # regalo tiene toda su Magia Navideña y no se puede asegurar hasta que se resuelva este precio.} other {Hay niños esperando: # regalos tienen toda su Magia Navideña y no se pueden asegurar hasta que se resuelva este precio.}}",
+    "childWaiting": "{count, plural, one {Un niño está esperando: # regalo tiene toda su Magia Navideña y no se puede asegurar hasta que se resuelva este precio.} other {Hay niños esperando: # regalos tienen toda su Magia Navideña y no se pueden asegurar hasta que se resuelva este precio.}} En la congelación de diciembre esos regalos se aseguran de todos modos, con la cantidad mostrada; si el artículo no se puede comprar, quedan marcados como que necesitan un sustituto.",
     "childCollecting": "{count, plural, one {El regalo de # niño con este artículo necesita un poco más de Magia Navideña (el precio subió).} other {Los regalos de # niños con este artículo necesitan un poco más de Magia Navideña (el precio subió).}}",
     "privateTitle": "Regalos de foto de un solo niño: precio por resolver",
     "privateIntro": "Los regalos de foto hechos para un solo niño no aparecen en la lista de abajo. Estos tienen un regalo que espera su precio o que todavía está juntando Magia. Solo nombres de productos y precios: nada sobre el niño."

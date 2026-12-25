@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { FAVORITE_RECHECK_MAX_FAILS, SOFT_PRICE_AUTO_MOVE_BPS } from "../src/limits.ts";
 import { itemPriceCentsToCentipoints } from "../src/points.ts";
 import { photoGiftPriceCents } from "../src/photo-gifts.ts";
-import { bufferedPriceCents, checkOutcome, isCheckFresh, softMove, softPrice, validateOffer, verdictFromReading, type SoftOffer } from "../src/soft-price.ts";
+import { bufferedPriceCents, checkOutcome, frozenLockKind, isCheckFresh, softMove, softPrice, validateOffer, verdictFromReading, type SoftOffer } from "../src/soft-price.ts";
 
 const NOW = new Date("2027-03-10T12:00:00Z");
 const HOUR = 3_600_000;
@@ -185,4 +185,23 @@ test("a page that did not load never LOWERS the price: only a definitive reading
   assert.deepEqual(checkOutcome({ ...base, result: read({ listPriceCents: 5400 }, { verdict: "fetch_failed" }) }), { kind: "price", priceCents: 5940, moved: "up" });
   // Every page loaded: an ordinary drop is still applied.
   assert.deepEqual(checkOutcome({ ...base, result: read({ listPriceCents: 4600 }) }), { kind: "price", priceCents: 5060, moved: "down" });
+});
+
+test("December freeze (review 2, M2): only FRESHNESS is waived; an item that can't be bought needs a person", () => {
+  // Shown, or only waiting for an admin's look at the price / a page that would not load: take stock as always.
+  assert.equal(frozenLockKind({ status: "active" }), "reserve");
+  assert.equal(frozenLockKind({ status: "active", soft: { flagReason: "price_jump" } }), "reserve"); // a child's private copy stays active
+  assert.equal(frozenLockKind({ status: "hidden", soft: { flagReason: "price_jump" }, favorite: { flagReason: "price_jump" } }), "reserve"); // public listing hidden BY the flag
+  assert.equal(frozenLockKind({ status: "hidden", favorite: { flagReason: "fetch_failed" } }), "reserve");
+  // Gone, hidden by an admin, or flagged as not buyable: secured, but "needs a substitute" and no stock taken.
+  assert.equal(frozenLockKind(null), "substitute"); // deleted
+  assert.equal(frozenLockKind(undefined), "substitute");
+  assert.equal(frozenLockKind({ status: "archived" }), "substitute");
+  assert.equal(frozenLockKind({ status: "draft" }), "substitute");
+  assert.equal(frozenLockKind({ status: "hidden" }), "substitute"); // hidden without a price flag
+  assert.equal(frozenLockKind({ status: "hidden", hiddenAt: new Date(), soft: { flagReason: "price_jump" } }), "substitute"); // an ADMIN hid it
+  for (const flagReason of ["out_of_stock", "no_valid_offer", "over_price", "something_new"]) {
+    assert.equal(frozenLockKind({ status: "active", soft: { flagReason } }), "substitute");
+    assert.equal(frozenLockKind({ status: "hidden", favorite: { flagReason } }), "substitute");
+  }
 });

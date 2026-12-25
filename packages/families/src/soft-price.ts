@@ -42,6 +42,7 @@ import { checkOutcome, isCheckFresh, offersOfItem, softPrice, verdictFromReading
 import { DAY_MS } from "@repo/lib/time";
 import { getPriceBuffer, photoGiftsSwitchOn } from "@repo/payments/settings";
 import { getHouseStoreId } from "@repo/stores/house-store";
+import { isDateFrozen } from "@repo/lib/season";
 import { getSeasonState } from "@repo/stores/season";
 import { recheckListing, type VisionMessagesClient } from "@repo/vision";
 import { settleItemRows } from "@repo/wishlists/engine";
@@ -69,7 +70,7 @@ export type SoftItem = {
   photoRequestId?: unknown;
   favorite?: { source?: string; checkedAt?: Date | null; listPriceCents?: number | null; taxShipCents?: number | null; flagReason?: string | null } | null;
   offers?: { retailer: string; url: string; key: string; listPriceCents?: number | null; taxShipCents?: number | null; checkedAt?: Date | null; verdict: string; lastSeenCents?: number | null; addedBy?: unknown }[] | null;
-  soft?: { confirmedCents?: number | null; confirmedAt?: Date | null; checkedAt?: Date | null; priorityAt?: Date | null; pendingCents?: number | null; flagReason?: string | null; flaggedAt?: Date | null; failCount?: number | null; checkingAt?: Date | null } | null;
+  soft?: { confirmedCents?: number | null; confirmedAt?: Date | null; checkedAt?: Date | null; priorityAt?: Date | null; pendingCents?: number | null; flagReason?: string | null; partialAt?: Date | null; flaggedAt?: Date | null; failCount?: number | null; checkingAt?: Date | null } | null;
 };
 export const SOFT_FIELDS = "name status seasonYear priceCents retailer productUrl productKey privateForKidId photoRequestId favorite offers soft";
 
@@ -156,15 +157,18 @@ type Reading = { verdict: OfferVerdict; listPriceCents: number | null; seenCents
 export type ItemCheckResult = { outcome: CheckOutcome["kind"] | "changed" | "busy" | "noOffers"; lookups: number; borrowed: boolean; priceCents?: number; moved?: "same" | "up" | "down" };
 
 /**
- * May a check RAISE an item's price by itself right now? Only while the season is OPEN (review 2026-12-26, the
- * FROZEN RULE: once the season is frozen, Dec 1, the amount an existing unfinished gift needs never goes up).
+ * May a check RAISE an item's price by itself right now? While the season is OPEN, and during an admin's emergency
+ * force-freeze of an open season (the engine keeps its open-season rules then; review 2). Not in the December
+ * freeze (review 2026-12-26, the FROZEN RULE: from the freeze DATE the amount an existing unfinished gift needs
+ * never goes up), and not once the season is closed.
  * While frozen a rise is flagged for the admin instead (checkOutcome): the stored price stays. Whatever the admin
  * then decides only counts for gifts added later / next season: the engine (allocateForKid) never raises an existing
  * active gift while the season is frozen, so a parent who is paying, or has paid, the amount the pay-up page showed
  * always completes the gift. Our buffer and the buying-day limit carry the difference.
  */
 export async function risesAllowed(now: Date): Promise<boolean> {
-  return (await getSeasonState(now)).phase === "open";
+  const s = await getSeasonState(now);
+  return s.phase === "open" || (s.phase === "frozen" && !isDateFrozen(s));
 }
 
 /**
@@ -223,15 +227,29 @@ export async function checkItemPrice(
       borrowed = true;
     }
   }
-  if (!borrowed && readable.length > 0) {
-    if (readable.length > maxLookups) {
+  // Review 2, L7: the run before this one ended in "try again" (a page did not load). The pages that DID load then
+  // were saved with their read date (step 3) and the item remembers that date (soft.partialAt), so we don't pay to
+  // read them a second time: an offer read at EXACTLY that moment, with a definitive verdict and still inside the
+  // freshness window, counts as read. Nothing else is ever reused (not an older reading, not an admin's new offer).
+  // The item's check date stays honest: it is the OLDEST read used.
+  const partialAt = it.soft?.partialAt ? new Date(it.soft.partialAt).getTime() : 0;
+  if (!borrowed && partialAt > 0 && (it.soft?.failCount ?? 0) > 0) {
+    for (const o of readable) {
+      if (o.verdict === "fetch_failed" || o.verdict === "unchecked" || !o.checkedAt) continue;
+      if (new Date(o.checkedAt).getTime() === partialAt && isCheckFresh(o.checkedAt, now, FUNDING_FRESH_MS))
+        readings.set(o.key, { verdict: o.verdict as OfferVerdict, listPriceCents: o.listPriceCents ?? null, seenCents: o.lastSeenCents ?? null, at: new Date(o.checkedAt) });
+    }
+  }
+  const toRead = borrowed ? [] : readable.filter((o) => !readings.has(o.key));
+  if (toRead.length > 0) {
+    if (toRead.length > maxLookups) {
       await release();
       return { ...none, outcome: "busy" };
     }
     // All of this item's pages at once: the wait is one page's time, not the sum. Outside any transaction.
-    const read = await Promise.all(readable.map((o) => recheckListing({ retailer: o.retailer, url: o.url, title: it.name }, { client, totalTimeoutMs: timeoutMs })));
-    lookups = readable.length;
-    readable.forEach((o, i) => {
+    const read = await Promise.all(toRead.map((o) => recheckListing({ retailer: o.retailer, url: o.url, title: it.name }, { client, totalTimeoutMs: timeoutMs })));
+    lookups = toRead.length;
+    toRead.forEach((o, i) => {
       const r = read[i]!;
       const verdict = verdictFromReading(r);
       const seen = r.kind === "read" ? r.priceCents : null;
@@ -258,9 +276,18 @@ export async function checkItemPrice(
 
   // 3. The write (one short transaction) + audit. Compare-and-set on what we read.
   const set: Record<string, unknown> = { "soft.confirmedCents": confirmed };
-  const unset: Record<string, ""> = { "soft.checkingAt": "" };
+  // partialAt is cleared by every check that reaches a decision, and set again below when this one does not.
+  const unset: Record<string, ""> = { "soft.checkingAt": "", "soft.partialAt": "" };
   if (outcome.kind === "retry") {
     set["soft.failCount"] = failsBefore + 1;
+    // Pages paid for in THIS run that loaded (their offers get read date `now` below): remember the date.
+    if (toRead.some((o) => readings.get(o.key)?.verdict !== "fetch_failed")) {
+      set["soft.partialAt"] = now;
+      delete unset["soft.partialAt"];
+    }
+    // Keep what the pages that DID load said (L7); an offer whose page failed stays exactly as it was stored. The
+    // item's price and check date are not touched: nothing is decided on half a reading.
+    set.offers = offers.map((o, i) => (readings.has(o.key) && readings.get(o.key)!.verdict !== "fetch_failed" ? after[i]! : o));
   } else {
     set.offers = after;
     if (outcome.kind === "price") {

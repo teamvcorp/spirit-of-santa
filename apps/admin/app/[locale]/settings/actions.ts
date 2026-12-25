@@ -10,6 +10,7 @@ import { refresh } from "next/cache";
 import { requireRole } from "@repo/auth";
 import { sendPendingReceipts } from "@repo/payments/receipts";
 import { getPlatformSettings, percentToBps, setPhotoGiftsEnabled, updateGiftWrap, updatePlatformSettings, updatePriceBuffer } from "@repo/payments/settings";
+import { isDateFrozen } from "@repo/lib/season";
 import { getSeasonState } from "@repo/stores/season";
 import { resyncWrapFees } from "@repo/wishlists/engine";
 import { parseDollarsToCents } from "@repo/lib/format";
@@ -106,8 +107,9 @@ export async function saveGiftWrapAction(_prev: GiftWrapState, fd: FormData): Pr
   // Safety (teaching): from the freeze to the end of the season parents are PAYING to complete gifts, at the amount
   // the pay-up page showed them. A new fee would change what an unfinished gift needs under a payment that is already
   // on its way, and that gift could then miss its amount and drop off. So the fee stays as it is until the season is
-  // open again. (Saving the same value is fine: nothing changes.)
-  if (cents !== (await getPlatformSettings()).giftWrapCents && (await getSeasonState()).phase === "frozen") return fail("wrapFrozen");
+  // open again. (Saving the same value is fine: nothing changes.) Only the DECEMBER freeze (by date): during an
+  // emergency force-freeze nobody is paying to complete gifts, and the engine keeps its open-season rules (review 2).
+  if (cents !== (await getPlatformSettings()).giftWrapCents && isDateFrozen(await getSeasonState())) return fail("wrapFrozen");
   const r = await updateGiftWrap(admin.id, { cents });
   if (!r.ok) return fail();
   const sync = r.fromCents === r.toCents ? { left: false } : await resyncWrapFees();

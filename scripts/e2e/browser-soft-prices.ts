@@ -236,6 +236,25 @@ try {
   check("one failed page load → nothing changes, tried again", f1.retry === 1 && ((x) => x?.status === "active" && x.soft?.failCount === 1 && x.priceCents === 1100)(await itemOf(I3)), JSON.stringify(f1));
   const f2 = await runFor(I3);
   check("two in a row → hidden + fetch_failed", f2.flagged === 1 && ((x) => x?.status === "hidden" && x.soft?.flagReason === "fetch_failed")(await itemOf(I3)), JSON.stringify(f2));
+  // Review 2 (L7): two offers, ONE page fails. The run ends in "try again", but the page that DID load is saved, so
+  // the next run pays for one page read only (the one that failed).
+  const I7 = idOf(await addToShop(admin.id, shopInput({ productUrl: lego("harp-price-1000"), title: `Harp ${tag}` })));
+  created.push(I7);
+  await addOffer(admin.id, I7, offerInput({ retailer: "walmart", productUrl: walmart("harp-price-1000", 7), listPriceCents: 1000, seenPriceCents: 1100 }));
+  await pageNow(I7, "lego", lego("harp-price-900")); // lower: must NOT move the price while the other page is unknown (M7)
+  await pageNow(I7, "walmart", walmart("harp-recheck-fail", 7));
+  const p1 = await runFor(I7);
+  const h1 = await itemOf(I7);
+  const legoAfter = h1?.offers?.find((o) => o.retailer === "lego");
+  const walAfter = h1?.offers?.find((o) => o.retailer === "walmart");
+  check("one of two pages fails → try again, price unchanged; the page that loaded is SAVED ($9.00, read now), the failed offer is left as it was",
+    p1.retry === 1 && p1.lookups === 2 && h1?.priceCents === 1100 && h1.soft?.failCount === 1 && legoAfter?.listPriceCents === 900 && Date.now() - new Date(legoAfter.checkedAt ?? 0).getTime() < 5 * 60_000 && walAfter?.verdict === "ok" && walAfter.listPriceCents === 1000,
+    JSON.stringify({ p1, lego: legoAfter, wal: walAfter }));
+  await pageNow(I7, "walmart", walmart("harp-price-1000", 7));
+  const p2 = await runFor(I7);
+  const h2 = await itemOf(I7);
+  check("the next run reads ONLY the page that failed (1 page read, not 2) and finishes: highest offer $10.00 + 10% = $11.00, fail count back to 0",
+    p2.lookups === 1 && p2.checked === 1 && p2.retry === 0 && h2?.priceCents === 1100 && h2.soft?.failCount === 0 && h2.status === "active", JSON.stringify(p2));
   const keyOf = async (id: string, retailer: string) => (await itemOf(id))?.offers?.find((o) => o.retailer === retailer)?.key ?? "";
   check("an unknown offer key changes nothing", ((r) => !r.ok && r.error === "changed")(await removeOffer(admin.id, I1, { key: "nope", seenPriceCents: 1100 })));
   check("the last offer can't be removed (stop sharing the item instead)", ((r) => !r.ok && r.error === "lastOffer")(await removeOffer(admin.id, I3, { key: await keyOf(I3, "lego"), seenPriceCents: 1100 })));

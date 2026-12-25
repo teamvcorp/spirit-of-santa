@@ -278,6 +278,10 @@ async function Content() {
             {t("wrapIntro", { points: formatPoints(itemPriceCentsToCentipoints(wrap.feeCents)) })}
           </p>
           <GiftWrapForm on={wrap.on} points={formatPoints(itemPriceCentsToCentipoints(wrap.feeCents))} />
+          {/* Owner 2026-12-25: a surprise is always wrapped; the switch above is about the other gifts. */}
+          <p className="mt-3 text-sm text-muted" data-testid="wrap-surprise-note">
+            {t("wrapSurpriseNote")}
+          </p>
         </Card>
       )}
       <Card className="mt-6">

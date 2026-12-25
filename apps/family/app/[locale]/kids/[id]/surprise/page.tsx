@@ -16,7 +16,9 @@ import { connection } from "next/server";
 import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { getKid } from "@repo/families/kids";
+import { getGiftWrap } from "@repo/families/settings";
 import { CENTS_PER_POINT } from "@repo/lib/constants";
+import { itemPriceCentsToCentipoints } from "@repo/lib/points";
 import { formatCents, formatPoints } from "@repo/lib/format";
 import { normalizeObjectId } from "@repo/lib/ids";
 import { browseGifts, kidWishList, parseGiftQuery } from "@repo/wishlists/catalog";
@@ -50,6 +52,8 @@ async function Content({ params, searchParams }: Pick<Props, "params" | "searchP
   if (!kid || !list) notFound(); // another family's child looks the same as a missing one
   const surprises = list.rows.filter((r) => r.surprise);
   const canAdd = kid.registered && list.seasonOpen;
+  // Surprises are always wrapped (owner 2026-12-25): say so, with what it adds (0 = wrapping not offered: no note).
+  const surpriseWrapPoints = itemPriceCentsToCentipoints((await getGiftWrap(parent))?.surpriseWrapCents ?? 0);
   // Surprises are partner gifts only, and those never have a retailer: a stray ?retailer= must not empty the list.
   const query = { ...parseGiftQuery(sp), retailer: "" as const };
   const result = canAdd ? await browseGifts(query) : null;
@@ -67,6 +71,11 @@ async function Content({ params, searchParams }: Pick<Props, "params" | "searchP
       <Card className="mb-6">
         <h1 className="mb-1 text-2xl font-bold">{t("title")}</h1>
         <p className="mb-4 text-muted">{t("intro", { name: kid.firstName })}</p>
+        {surpriseWrapPoints > 0 && (
+          <p className="mb-4 text-sm text-muted" data-testid="surprise-always-wrapped">
+            {t("alwaysWrapped", { points: formatPoints(surpriseWrapPoints) })}
+          </p>
+        )}
         {!kid.registered ? <Alert className="mb-4">{g("why.notRegistered")}</Alert> : !list.seasonOpen ? <Alert className="mb-4">{g("why.seasonNotOpen")}</Alert> : null}
         {surprises.length === 0 ? (
           <p className="text-muted">{t("none")}</p>

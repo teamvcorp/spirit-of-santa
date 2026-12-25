@@ -4,7 +4,9 @@
  *   needed cents  = price part + wrapping part
  *   price part    = the store's price (partner gift, fixed when added) or the soft price (Elf Shop gift, follows the
  *                   retailer until the gift is fully funded)
- *   wrapping part = the admin's fee (PlatformSettings.giftWrapCents) when the FAMILY has wrapping on, else 0
+ *   wrapping part = the admin's fee (PlatformSettings.giftWrapCents) when the FAMILY has wrapping on, else 0.
+ *                   A parent's SURPRISE gift is always wrapped and always carries the fee, whatever the family's
+ *                   switch says (owner 2026-12-25); a fee of 0 (wrapping not offered) still means no fee.
  *   needed Magic  = itemPriceCentsToCentipoints(needed cents): the SAME server conversion as every price
  *
  * Teaching notes:
@@ -35,10 +37,31 @@ export function giftWrapSetting(raw: number | null | undefined): number {
  */
 export const familyWrapOn = (stored: boolean | null | undefined): boolean => stored !== false;
 
-/** The wrapping part of ONE gift for this family right now: the fee if the family has it on and it is offered. */
-export function wrapCentsFor(familyGiftWrap: boolean | null | undefined, settingCents: number): number {
+/**
+ * Is THIS gift wrapped for a fee? The one rule (owner 2026-12-25):
+ *  - wrapping not offered (fee 0): never;
+ *  - a parent's SURPRISE: always. A surprise only works wrapped (the child must not see what it is), so the family's
+ *    switch does not apply to it;
+ *  - every other gift: the family's switch (default on).
+ */
+export function giftIsWrapped(familyGiftWrap: boolean | null | undefined, settingCents: number, surprise: boolean | null | undefined = false): boolean {
   assertNonNegativeInt(settingCents, "settingCents");
-  return familyWrapOn(familyGiftWrap) ? settingCents : 0;
+  return settingCents > 0 && (surprise === true || familyWrapOn(familyGiftWrap));
+}
+
+/** The wrapping part of ONE gift right now, in cents: the fee when the gift is wrapped (giftIsWrapped), else 0. */
+export function wrapCentsFor(familyGiftWrap: boolean | null | undefined, settingCents: number, surprise: boolean | null | undefined = false): number {
+  return giftIsWrapped(familyGiftWrap, settingCents, surprise) ? settingCents : 0;
+}
+
+/**
+ * Does the WAREHOUSE wrap this gift (lists and labels)? The snapshot taken at full funding (row.wrap), and a surprise
+ * ALWAYS: also one that was funded before the "surprises always carry the fee" rule, or whose amount could not rise
+ * any more because the season was frozen. Teaching note: the label follows what the child must experience (a surprise
+ * arrives wrapped), not whether the fee was collected; the fee side is the stored wrapCents.
+ */
+export function giftReadsWrap(row: { wrap?: boolean | null; surprise?: boolean | null }): boolean {
+  return row.wrap === true || row.surprise === true;
 }
 
 /** price part + wrapping part, in cents. */

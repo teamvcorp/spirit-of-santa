@@ -9,7 +9,7 @@
  * that allocation retry; it may complete a gift on the value from a moment before. The next allocation uses the new one.)
  */
 import { Family, PlatformSettings, type DbSession } from "@repo/db";
-import { familyWrapOn, giftWrapSetting, wrapCentsFor } from "@repo/lib/gift-cost";
+import { giftIsWrapped, giftWrapSetting, wrapCentsFor } from "@repo/lib/gift-cost";
 
 export type WrapNow = {
   /** The admin's fee in force (0 = wrapping is not offered). */
@@ -18,7 +18,18 @@ export type WrapNow = {
   wrap: boolean;
   /** The wrapping part of ONE gift of this family, in cents. */
   wrapCents: number;
+  /**
+   * The same two answers for a parent's SURPRISE gift: always wrapped, always the fee, whatever the family's switch
+   * says (owner 2026-12-25). Only "not offered" (fee 0) turns it off. Read them through wrapOfGift().
+   */
+  surpriseWrap: boolean;
+  surpriseWrapCents: number;
 };
+
+/** The wrapping answers for ONE gift: a surprise ignores the family's switch (rule: @repo/lib/gift-cost giftIsWrapped). */
+export function wrapOfGift(w: WrapNow, surprise: boolean | null | undefined): { wrap: boolean; wrapCents: number } {
+  return surprise === true ? { wrap: w.surpriseWrap, wrapCents: w.surpriseWrapCents } : { wrap: w.wrap, wrapCents: w.wrapCents };
+}
 
 /** The admin's wrapping fee in force. Pass `session` to read it inside a transaction. */
 export async function giftWrapCentsNow(session?: DbSession): Promise<number> {
@@ -31,6 +42,11 @@ export async function giftWrapCentsNow(session?: DbSession): Promise<number> {
 export async function wrapForFamily(familyId: unknown, session?: DbSession): Promise<WrapNow> {
   const q = Family.findById(String(familyId)).select("giftWrap");
   const [fam, settingCents] = await Promise.all([(session ? q.session(session) : q).lean<{ giftWrap?: boolean | null }>(), giftWrapCentsNow(session)]);
-  const wrapCents = wrapCentsFor(fam?.giftWrap, settingCents);
-  return { settingCents, wrap: familyWrapOn(fam?.giftWrap) && settingCents > 0, wrapCents };
+  return {
+    settingCents,
+    wrap: giftIsWrapped(fam?.giftWrap, settingCents),
+    wrapCents: wrapCentsFor(fam?.giftWrap, settingCents),
+    surpriseWrap: giftIsWrapped(fam?.giftWrap, settingCents, true),
+    surpriseWrapCents: wrapCentsFor(fam?.giftWrap, settingCents, true),
+  };
 }

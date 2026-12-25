@@ -324,6 +324,10 @@ How it works, in plain words:
 3. While it is on, each gift needs its price PLUS the fee, counted in Christmas Magic (a $3.00 fee = 3 Christmas
    Magic). The wrapping part is shown on the gift's page BEFORE the child adds it, on the wish list and in the parent
    area. It applies to every kind of gift (partner-store gifts, Elf Shop gifts, a parent's surprise gift).
+   **A parent's surprise gift is always wrapped and always carries the fee, whatever the switch says** (owner decision
+   2026-12-25: a surprise only works wrapped). The surprise pages say so and show price + wrapping before the parent
+   adds or pays; the parent area says the switch does not apply to surprise gifts. Terms sentence: "A surprise gift is
+   always wrapped and always includes the wrapping, whatever that choice is."
 4. When a gift becomes fully funded, the choice and the fee are fixed for that gift. Turning the switch off later, or
    a new fee from our admin, only changes gifts that are not yet fully funded. When a parent turns it off, the
    Christmas Magic that was held for wrapping on an unfinished gift goes to the child's next gift (as with any extra).
@@ -331,14 +335,14 @@ How it works, in plain words:
    and it is not shown on a tax receipt. Our admin money summary shows it on its own line.
 
 Points to note (please check):
-- **Default ON.** A family that does nothing pays the fee on every gift. It is disclosed before each gift is added and
+- **Default ON** (owner decision 2026-12-25: default on, also for existing families). A family that does nothing pays the fee on every gift. It is disclosed before each gift is added and
   can be switched off at any time for gifts not yet fully funded. Is a default-on optional fee acceptable, or must a
   parent switch it on (opt in)? The default is one constant in the code and easy to change.
 - **Existing families.** On the day this goes live, every gift that is not yet fully funded needs 3 more Christmas
   Magic unless the parent switches wrapping off. We planned no separate notice beyond the parent area and the gift
   pages. Is a notice (email) to existing parents needed first?
 - **The fee is paid in Christmas Magic.** Christmas Magic costs $1.50 each, so a "$3.00" fee is paid with 3 Christmas
-  Magic, which is $4.50 of giving. The family copy states the fee only in Christmas Magic ("adds 3 Christmas Magic"),
+  Magic, which is $4.50 of giving (owner decision 2026-12-25: accepted as is). The family copy states the fee only in Christmas Magic ("adds 3 Christmas Magic"),
   never as "$3". Is that clear enough?
 - **Donated Christmas Magic can pay it.** Christmas Magic from relatives' gifts and from community donations fills a
   child's gifts, including the wrapping part. A donor to "kids near me" may therefore pay for wrapping. Does the

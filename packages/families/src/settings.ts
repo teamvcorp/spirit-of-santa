@@ -29,7 +29,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { AuditLog, connectDb, Family, Kid, withTransaction } from "@repo/db";
 import { ownFamilyId, type Parent } from "@repo/auth/family-owner";
-import { familyWrapOn } from "@repo/lib/gift-cost";
+import { familyWrapOn, wrapCentsFor } from "@repo/lib/gift-cost";
 import { getSeasonState } from "@repo/stores/season";
 import { settleKid } from "@repo/wishlists/engine";
 import { giftWrapCentsNow } from "@repo/wishlists/wrap";
@@ -111,9 +111,10 @@ export async function setFamilyAlias(parent: Parent, rawAlias: string, show: boo
 /**
  * What the parent area shows about gift wrapping. `feeCents` = the admin's fee per wrapped gift (0 = not offered: the
  * switch is hidden); `on` = this family's switch (default ON); `wrapCents` = what ONE not-yet-funded gift of this
- * family carries for wrapping right now (the fee if on and offered, else 0).
+ * family carries for wrapping right now (the fee if on and offered, else 0); `surpriseWrapCents` = the same for a
+ * parent's SURPRISE gift, which is always wrapped whatever the switch says (owner 2026-12-25): the fee if offered.
  */
-export type GiftWrapView = { feeCents: number; on: boolean; wrapCents: number };
+export type GiftWrapView = { feeCents: number; on: boolean; wrapCents: number; surpriseWrapCents: number };
 
 /** The signed-in parent's own family only (ownFamilyId); null = no family. */
 export async function getGiftWrap(parent: Parent): Promise<GiftWrapView | null> {
@@ -121,7 +122,8 @@ export async function getGiftWrap(parent: Parent): Promise<GiftWrapView | null> 
   if (!fid) return null;
   const [fam, feeCents] = await Promise.all([Family.findById(fid).select("giftWrap").lean<{ giftWrap?: boolean | null }>(), giftWrapCentsNow()]);
   const on = familyWrapOn(fam?.giftWrap);
-  return { feeCents, on, wrapCents: on ? feeCents : 0 };
+  // The amounts come from the ONE rule (@repo/lib/gift-cost), the same the engine charges by.
+  return { feeCents, on, wrapCents: wrapCentsFor(fam?.giftWrap, feeCents), surpriseWrapCents: wrapCentsFor(fam?.giftWrap, feeCents, true) };
 }
 
 const giftWrapSchema = z.object({ on: z.boolean() });

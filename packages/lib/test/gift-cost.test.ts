@@ -6,7 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DOLLARS_PER_POINT } from "../src/constants.ts";
-import { amountMayChange, familyWrapOn, giftWrapSetting, neededCentipoints, neededCents, pricePartCents, wrapCentsFor } from "../src/gift-cost.ts";
+import { amountMayChange, familyWrapOn, giftIsWrapped, giftReadsWrap, giftWrapSetting, neededCentipoints, neededCents, pricePartCents, wrapCentsFor } from "../src/gift-cost.ts";
 import { GIFT_WRAP_DEFAULT_CENTS, GIFT_WRAP_MAX_CENTS } from "../src/limits.ts";
 import { centipointsToCents } from "../src/points.ts";
 import { wholesaleCents } from "../src/store.ts";
@@ -38,6 +38,35 @@ test("wrapping part of one gift: the fee when the family has it on, 0 when off o
   assert.equal(wrapCentsFor(true, 0), 0);
   assert.throws(() => wrapCentsFor(true, -1), RangeError);
   assert.throws(() => wrapCentsFor(true, 1.5), RangeError);
+});
+
+test("a SURPRISE is always wrapped and always carries the fee, whatever the family's switch says (owner 2026-12-25)", () => {
+  // Family switch OFF: the family's other gifts carry nothing, a surprise still carries the fee.
+  assert.equal(wrapCentsFor(false, 300), 0);
+  assert.equal(wrapCentsFor(false, 300, true), 300);
+  assert.equal(giftIsWrapped(false, 300, true), true);
+  assert.equal(giftIsWrapped(false, 300), false);
+  // Switch on / never touched: the same fee, never twice.
+  assert.equal(wrapCentsFor(true, 300, true), 300);
+  assert.equal(wrapCentsFor(undefined, 300, true), 300);
+  // Wrapping NOT OFFERED (fee 0): no fee and no paid wrapping, surprise or not.
+  assert.equal(wrapCentsFor(false, 0, true), 0);
+  assert.equal(giftIsWrapped(true, 0, true), false);
+  // A $25.00 surprise in a switch-OFF family needs 28 Christmas Magic; the family's own $25.00 gift needs 25.
+  assert.equal(neededCentipoints(2500, wrapCentsFor(false, 300, true)), 2800);
+  assert.equal(neededCentipoints(2500, wrapCentsFor(false, 300, false)), 2500);
+  // The frozen rule still holds for a surprise that was added before this rule: 25 → 28 is refused while frozen.
+  assert.equal(amountMayChange(2500, 2800, true), false);
+  assert.equal(amountMayChange(2500, 2800, false), true);
+  assert.throws(() => giftIsWrapped(true, -1, true), RangeError);
+});
+
+test("warehouse: a surprise ALWAYS reads WRAP; other gifts read the snapshot taken at full funding", () => {
+  assert.equal(giftReadsWrap({ wrap: true, surprise: false }), true);
+  assert.equal(giftReadsWrap({ wrap: false, surprise: false }), false);
+  assert.equal(giftReadsWrap({ wrap: null }), false); // funded before the feature: no fee was paid
+  assert.equal(giftReadsWrap({ wrap: false, surprise: true }), true); // e.g. kept its amount under the frozen rule
+  assert.equal(giftReadsWrap({ surprise: true }), true);
 });
 
 test("needed = price part + wrapping part, converted ONCE with the server's price conversion", () => {

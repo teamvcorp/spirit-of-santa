@@ -2355,6 +2355,12 @@ dollars per gift, but let that amount be set and changed in admin".
 - **Family copy:** `Gifts.wrapPart` (gift page, before the add), `Gifts.wrapIncluded` (wish list, surprise list),
   `Parent.wrap*`; Terms `sections.points` + `Surprise.rateNote` no longer say the rate covers wrapping. Lawyer
   packet §5g.
+- **Surprises are ALWAYS wrapped (owner decisions 2026-12-25: "4.50 is fine", default ON fine, "yes to surprise
+  gifts"):** `giftIsWrapped` / `wrapCentsFor(.., surprise)` in gift-cost; `wrapOfGift(wrapNow, surprise)` in
+  wrap.ts picks the per-gift answer (engine add + sync); a surprise ignores the family switch, fee 0 = no fee.
+  `giftReadsWrap(row)` (snapshot OR surprise) feeds /fulfilment + labels. Frozen rule still applies (an old surprise
+  never rises while frozen). `getGiftWrap().surpriseWrapCents`; copy `Surprise.alwaysWrapped`, `Surprise.wrapPart`,
+  `Parent.wrapSurpriseNote`, one Terms sentence. E2E browser-gift-wrap section 7b.
 - **Review fixes 2026-12-26:** parent switch ON is refused while the season is frozen (`setGiftWrap` → "frozen";
   OFF works); Snap a Gift shows price + wrapping everywhere (`kidSnapTiles`, `parentSnapView.wrapCents`,
   `AdminQueueRow.wrapCents`). Honest limit: Family / PlatformSettings are only READ by the engine, so an allocation

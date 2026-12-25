@@ -15,6 +15,8 @@
  *     we pay a retailer for an Elf Shop gift is measured on the price part; the admin money summary has its own line.
  *  6. Elf Shop gift: backed Christmas Magic must cover price + wrapping; a parent's switch is not a "price went up".
  *  7. A parent's SURPRISE carries the wrapping part too.
+ *  7b. A surprise is ALWAYS wrapped and always carries the fee, also with the family's switch OFF (owner 2026-12-25);
+ *      the frozen rule still holds for a surprise from before that rule; the team's list reads WRAP for it.
  *  8. Warehouse labels + admin fulfilment lists show WRAP / NO WRAP from the SNAPSHOT (not from today's switch).
  * 6b. SNAP A GIFT counts the wrapping part too (review 2026-12-26): the child's tile, the parent's Yes/No and waiting
  *     list, and the admin's queue all show price + wrapping, the amount the engine really takes.
@@ -420,6 +422,49 @@ try {
   const feesRow = adm.locator('main:visible [data-testid="wrap-fees"]');
   await feesRow.waitFor({ timeout: 60_000 });
   check("/payouts shows the 'Gift wrapping fees' line", (await adm.locator("main:visible").innerText()).includes("Gift wrapping fees:") && (await adm.locator("main:visible").innerText()).includes("Ours: in no store payout"));
+
+  // ── 7b. A surprise is ALWAYS wrapped, whatever the family's switch says (owner 2026-12-25) ───────────────────────
+  // (After the money summary on purpose: this funds one more wrapped gift.)
+  check("family B switches wrapping OFF: its own gifts carry nothing, a surprise still carries the fee (parent view)", (await setGiftWrap(B.parent, { on: false })).ok && ((w) => w?.on === false && w.wrapCents === 0 && w.surpriseWrapCents === 300)(await getGiftWrap(B.parent)));
+  const s2 = await addSurprise(B.parent, K6, BALL);
+  const sRow = () => rowOf(K6, BALL);
+  check("switch OFF: a surprise ($10.00) still needs 13 = price + wrapping, marked WRAP; the child's own Kite stays at 15 with no wrapping", s2.ok && (await sRow())?.surprise === true && is(await sRow(), "active", 1300, 0, 300, true) && is(await rowOf(K6, KITE), "active", 1500, 200, 0, false), JSON.stringify(await sRow()));
+  // A surprise from BEFORE this rule (added with the switch off: 10, no wrapping), seen while the season is frozen.
+  await WishListItem.collection.updateOne({ _id: (await sRow())!._id as never }, { $set: { costCentipoints: 1000, wrapCents: 0, wrap: false } });
+  await Season.collection.updateOne({ year }, { $set: { forceFrozen: true } });
+  await settleKid(K6);
+  check("frozen rule: an existing surprise from before the rule does NOT rise while the season is frozen (still 10)", (await getSeasonState()).phase === "frozen" && is(await sRow(), "active", 1000, 0, 0, false));
+  await Season.collection.updateOne({ year }, { $set: { forceFrozen: false } });
+  await settleKid(K6);
+  check("open season: the next sync brings it to 13 with wrapping", (await getSeasonState()).phase === "open" && is(await sRow(), "active", 1300, 0, 300, true));
+  // Fund both of Eve's gifts (oldest first: Kite needs 13 more, then the surprise 13), send them, look at the team's list.
+  await give(B, K6, 2_600);
+  await settleKid(K6);
+  check("both fully funded: the surprise at 13 with WRAP, the Kite at 15 with NO WRAP (switch still off)", is(await sRow(), "fully_funded", 1300, 1300, 300, true) && is(await rowOf(K6, KITE), "fully_funded", 1500, 1500, 0, false) && (await ledgerOk(K6)));
+  await lock(B, K6, (await sRow())!);
+  await lock(B, K6, (await rowOf(K6, KITE))!);
+  await WishListItem.collection.updateMany({ kidId: oid(K6), status: "locked" }, { $set: { status: "shipped", shippedAt: new Date(), trackingNote: "e2e" } });
+  await adm.goto(`${adminBase}/fulfilment`);
+  const transit2 = adm.locator('main:visible [data-testid="in-transit"]');
+  await transit2.waitFor({ timeout: 60_000 });
+  const refSurprise = (await sRow())!.ref!;
+  const refKite = (await rowOf(K6, KITE))!.ref!;
+  check("/fulfilment: the surprise of a switch-OFF family shows WRAP; the same family's own gift shows NO WRAP",
+    (await transit2.locator(`li[data-ref="${refSurprise}"] [data-testid="wrap-badge"]`).getAttribute("data-wrap")) === "yes" && (await transit2.locator(`li[data-ref="${refSurprise}"] [data-testid="wrap-badge"]`).innerText()) === "WRAP" &&
+      (await transit2.locator(`li[data-ref="${refKite}"] [data-testid="wrap-badge"]`).getAttribute("data-wrap")) === "no");
+  // The parent's pages (family A in the browser), with A's switch OFF.
+  check("family A switches wrapping OFF", (await setGiftWrap(A.parent, { on: false })).ok);
+  await openParent();
+  check("parent area: the wrapping card says the choice does not apply to surprise gifts", (await fam.locator('main:visible [data-testid="wrap-surprise-note"]').innerText()).includes("does not apply to surprise gifts"));
+  await fam.goto(`${familyBase}/kids/${K1}/surprise`);
+  const always = fam.locator('main:visible [data-testid="surprise-always-wrapped"]');
+  await always.waitFor({ timeout: 60_000 });
+  check("surprise page (switch OFF): says surprises are always wrapped and what it adds (3)", ((s) => s.includes("always wrapped") && s.includes("3 Christmas Magic"))(await always.innerText()), await always.innerText());
+  await fam.goto(`${familyBase}/kids/${K1}/surprise/${BIKE}`);
+  const sPart = fam.locator('main:visible [data-testid="wrap-part"]');
+  await sPart.waitFor({ timeout: 60_000 });
+  check("surprise gift page (switch OFF): the $20.00 gift shows + 3 for wrapping = 23 in all, 'always wrapped'", (await sPart.getAttribute("data-total")) === "2300" && (await sPart.innerText()).includes("Surprise gifts are always wrapped"), await sPart.innerText());
+  check("family A switches wrapping back ON", (await setGiftWrap(A.parent, { on: true })).ok);
 
   // ── 9b. Spanish ───────────────────────────────────────────────────────────────────────────────────────────────
   await openParent("/es/parent");

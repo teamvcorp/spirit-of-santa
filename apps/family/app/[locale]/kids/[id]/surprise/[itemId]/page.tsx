@@ -55,8 +55,9 @@ async function Content({ params }: Pick<Props, "params">) {
           : list.onList + list.waiting >= kid.itemCap // waiting snap requests hold slots too (engine/slots.ts)
             ? "cap"
             : null;
-  // Gift wrapping (owner 2026-12-25): a surprise is a gift like any other, so the family's wrapping part is added.
-  const wrapPoints = itemPriceCentsToCentipoints((await getGiftWrap(parent))?.wrapCents ?? 0);
+  // Gift wrapping (owner 2026-12-25): a surprise is ALWAYS wrapped and always carries the wrapping part, whatever
+  // the family's switch says (only "not offered", fee 0, means none). Same rule as the engine: @repo/lib/gift-cost.
+  const wrapPoints = itemPriceCentsToCentipoints((await getGiftWrap(parent))?.surpriseWrapCents ?? 0);
   // What paying it off in one go would cost: the SAME rule as the checkout (payUpCents, $1.50 per Christmas Magic),
   // on the whole amount the gift needs (price + wrapping).
   const fullCents = payUpCents(gift.costCentipoints + wrapPoints);
@@ -82,7 +83,7 @@ async function Content({ params }: Pick<Props, "params">) {
             </p>
             {wrapPoints > 0 && (
               <p className="text-sm" data-testid="wrap-part" data-total={gift.costCentipoints + wrapPoints}>
-                {g("wrapPart", { points: formatPoints(wrapPoints), total: formatPoints(gift.costCentipoints + wrapPoints) })}
+                {t("wrapPart", { points: formatPoints(wrapPoints), total: formatPoints(gift.costCentipoints + wrapPoints) })}
               </p>
             )}
             {gift.description && <p className="whitespace-pre-line">{gift.description}</p>}

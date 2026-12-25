@@ -173,14 +173,14 @@ Elf Shop row exists. Two new partial indexes (see the code map); owner step `npm
 3. **Snapshot at fully funded:** `wrap` + `wrapCents` are written while the row is active and never again once it is
    fully funded. Rows funded BEFORE this feature have no `wrap` value and read as NO WRAP (nobody paid for it).
 4. **Fee in Christmas Magic:** $3.00 = 3 Christmas Magic (the same cents-to-Magic identity as prices). At $1.50 per
-   Christmas Magic that is $4.50 of giving per wrapped gift. OWNER DECISION: keep, or set the fee to $2.00 to collect $3.00.
+   Christmas Magic that is $4.50 of giving per wrapped gift. DECIDED (owner 2026-12-25: "4.50 is fine"): stays as built.
 5. **At deploy** every unfinished gift of a family with wrapping on needs 3 more Christmas Magic (the next settle or
    the daily sweep applies it). A gift sitting exactly at its price is then no longer "about to be funded".
 6. **Turning OFF** releases the wrapping Magic of unfinished gifts by the existing surplus rule (it flows to the
    child's next gift, in order); a gift that is thereby covered becomes fully funded without wrapping.
-7. **Surprises** carry the wrapping part like any gift (per the family's switch). The admin lists never print
-   "NO WRAP" on a surprise (the existing "keep it wrapped" rule wins). OWNER DECISION: should a surprise always be
-   wrapped, and so always carry the fee?
+7. **Surprises** are ALWAYS wrapped and ALWAYS carry the fee, whatever the family's switch says. DECIDED (owner
+   2026-12-25: "yes to surprise gifts"); built in "Owner decisions on gift wrap" below. (P4 as first built followed
+   the family's switch.)
 8. **Parent's spending limit per gift** still compares the PRICE only (the fee is not part of the product's price).
 9. **Adding an Elf Shop gift** needs backed Christmas Magic for price + wrapping (the existing "whole amount" rule).
 10. **Fee change by the admin:** saved + audited, then unfinished gifts are re-synced (15 s budget in the request, the
@@ -238,3 +238,31 @@ stays as an extra).
   buying day; above that the admin's purchase is refused and a person decides).
 - Removed constants: `SOFT_PRICE_PAYUP_FRESH_HOURS`, `SOFT_PRICE_NO_RISE_HOURS_BEFORE_PAYUP_END`. Terms sentence
   replaced (TERMS_VERSION 2026-12-26). No new index, no backfill, no new dependency.
+
+## Owner decisions on gift wrap (2026-12-25, owner: "4.50 is fine on is fine yes to surprise gifts")
+1. **The fee stays as built.** The admin setting $3.00 = 3 Christmas Magic, which costs a giver $4.50. No change.
+2. **Default ON for existing families is fine.** No change, no backfill. (Whether existing parents need a notice
+   first stays a question for the lawyer: lawyer packet §5g.)
+3. **A surprise gift is ALWAYS wrapped and ALWAYS carries the fee**, whatever the family's wrap switch says. A fee of
+   0 (wrapping not offered) still means no fee.
+
+### As built (decision 3)
+- **One rule:** `giftIsWrapped(familyGiftWrap, settingCents, surprise)` and `wrapCentsFor(.., surprise)` in
+  `packages/lib/src/gift-cost.ts`. `wrapForFamily` (`packages/wishlists/src/wrap.ts`) returns the answers for
+  both kinds of gift; callers pick with `wrapOfGift(wrapNow, row.surprise)`.
+- **Engine:** the add (`addItem`, surprise) and the sync of unfinished gifts (`allocateForKid`) use the per-gift
+  answer, so one family can hold a surprise with wrapping next to its own gifts without.
+- **Frozen rule holds:** an existing unfinished surprise of a switch-OFF family would need 3 more; while the season
+  is frozen the sync skips that rise (`amountMayChange`). It rises at the next sync in an open season (from Jan 1
+  only new-season rows exist, so in practice: surprises added from now on). No backfill, no script.
+- **Warehouse:** `giftReadsWrap(row)` = the snapshot OR a surprise. Admin /fulfilment and sort labels show WRAP for
+  every surprise, also one funded before this rule or kept at its amount by the frozen rule (we wrap those without
+  the fee: a surprise only works wrapped). With the fee at 0 a surprise still reads WRAP for the same reason.
+- **Family pages:** surprise list says surprises are always wrapped and what it adds (`Surprise.alwaysWrapped`);
+  the surprise gift page shows price + wrapping (`Surprise.wrapPart`, amount from `getGiftWrap().surpriseWrapCents`);
+  the parent wrap card says the choice does not apply to surprise gifts (`Parent.wrapSurpriseNote`). Terms
+  `sections.points` gained one sentence (EN + ES); TERMS_VERSION stays 2026-12-26 (not yet released).
+- **Honest limits:** switching the family switch OFF never lowers a surprise. The "Gift wrapping fees" money line
+  counts a surprise's fee like any other (wrap = true, wrapCents > 0).
+- **Tests:** `packages/lib/test/gift-cost.test.ts` (two new tests); `scripts/e2e/browser-gift-wrap.ts` section 7b
+  (switch OFF: surprise needs price + fee, frozen rule, /fulfilment WRAP, parent pages).

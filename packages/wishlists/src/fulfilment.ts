@@ -29,7 +29,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { AuditLog, connectDb, Family, Item, Kid, PlatformSettings, Store, trusted, User, WishListItem, withTransaction, type DbSession } from "@repo/db";
 import { sendEmail } from "@repo/email";
-import { pricePartCents } from "@repo/lib/gift-cost";
+import { giftReadsWrap, pricePartCents } from "@repo/lib/gift-cost";
 import { normalizeObjectId } from "@repo/lib/ids";
 import { localizePath } from "@repo/i18n/paths";
 import { DEFAULT_LOCALE, isLocale } from "@repo/lib/locales";
@@ -388,6 +388,7 @@ export type AdminFulfilmentRow = {
   /**
    * Gift wrapping (owner 2026-12-25): the family's choice as SNAPSHOTTED when the gift became fully funded
    * (WishListItem.wrap). true = wrap it; false = no wrap (also every gift funded before the feature: no fee was paid).
+   * A parent's surprise is ALWAYS true (@repo/lib/gift-cost giftReadsWrap).
    */
   wrap: boolean;
   storeName: string;
@@ -594,7 +595,7 @@ export async function adminFulfilment(adminId: string, now = new Date()): Promis
       ref: giftRef(r),
       itemName: names.get(String(r.itemId)) ?? "",
       surprise: Boolean(r.surprise),
-      wrap: r.wrap === true,
+      wrap: giftReadsWrap(r), // a surprise ALWAYS reads WRAP (owner 2026-12-25)
       storeName: st?.name ?? "",
       storeEmail: st?.contact?.email ?? "",
       status: r.status,
@@ -823,7 +824,7 @@ export type SortLabel = {
   familyName: string;
   /** A parent's surprise: the team keeps it wrapped for the child. */
   surprise: boolean;
-  /** Gift wrapping: the family's choice as snapshotted at full funding (WRAP / NO WRAP on the label). */
+  /** Gift wrapping: the family's choice as snapshotted at full funding (WRAP / NO WRAP on the label); a surprise is always WRAP. */
   wrap: boolean;
   /** "bought" = on its way from the retailer; "received" = at the warehouse, waiting for the December send-out. */
   stage: "bought" | "received";
@@ -889,7 +890,7 @@ export async function houseSortLabels(adminId: string): Promise<{ labels: SortLa
       kidName: w.kidName ?? "",
       familyName: w.familyName ?? "",
       surprise: Boolean(r.surprise),
-      wrap: r.wrap === true,
+      wrap: giftReadsWrap(r), // a surprise ALWAYS reads WRAP (owner 2026-12-25)
       stage: r.receivedAt ? "received" : "bought",
       familyDeleted: Boolean(r.familyDeletedAt),
       address: r.familyDeletedAt ? null : addressView(a ?? undefined),

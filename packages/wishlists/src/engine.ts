@@ -53,7 +53,7 @@ import { planAllocation } from "./plan.ts";
 import { CAP_STATUSES, isRemovable } from "./rules.ts";
 import { listFull, slotUse } from "./slots.ts";
 import { classifyFailure, LedgerDataError, RowChangedError } from "./ledger-errors.ts";
-import { giftWrapCentsNow, wrapForFamily } from "./wrap.ts";
+import { giftWrapCentsNow, wrapForFamily, wrapOfGift } from "./wrap.ts";
 
 
 /**
@@ -85,6 +85,8 @@ type ActiveRow = {
   wrap?: boolean | null;
   wrapOfCents?: number | null;
   priceCheckSince?: Date | null;
+  /** A parent's surprise: always wrapped, whatever the family's switch says (wrap.ts wrapOfGift). */
+  surprise?: boolean | null;
 };
 /** The parts of an Elf Shop item the allocation reads (inside the transaction: one snapshot with the gift rows). */
 type ShopItem = {
@@ -155,7 +157,7 @@ export async function allocateForKid(
   if (!kid) return 0;
   const items = await WishListItem.find({ kidId, status: "active", seasonYear })
     .sort({ createdAt: 1, _id: 1 })
-    .select("costCentipoints fundedCentipoints itemId seasonYear ref soft priceCents wrapCents wrap wrapOfCents priceCheckSince")
+    .select("costCentipoints fundedCentipoints itemId seasonYear ref soft priceCents wrapCents wrap wrapOfCents priceCheckSince surprise")
     .session(session)
     .lean<ActiveRow[]>();
   if (items.length === 0) return 0;
@@ -163,7 +165,11 @@ export async function allocateForKid(
   // Gift wrapping: the family's switch + the admin's fee, read in THIS transaction (wrap.ts). A row is "stale" when
   // it was last synced with another choice or another fee (also: every unfinished gift from before the feature).
   const wrapNow = await wrapForFamily(kid.familyId, session);
-  const wrapStale = (r: ActiveRow) => (r.wrapCents ?? 0) !== wrapNow.wrapCents || Boolean(r.wrap) !== wrapNow.wrap || r.wrapOfCents !== wrapNow.settingCents;
+  // Per ROW, because a parent's surprise is always wrapped while the family's other gifts follow the switch.
+  const wrapStale = (r: ActiveRow) => {
+    const g = wrapOfGift(wrapNow, r.surprise);
+    return (r.wrapCents ?? 0) !== g.wrapCents || Boolean(r.wrap) !== g.wrap || r.wrapOfCents !== wrapNow.settingCents;
+  };
   // The usual case all year: nothing to move, no Elf Shop gift that could need a sync or be waiting, wrapping in step.
   if (kid.availableCentipoints <= 0 && softRows.length === 0 && !items.some(wrapStale)) return 0;
 
@@ -182,8 +188,8 @@ export async function allocateForKid(
     // A soft gift whose item has no usable price (deleted, bad data) keeps what it had: it can't lock anyway (not fresh).
     const priceCents = item?.priceCents && item.priceCents > 0 ? item.priceCents : rowPriceCents(row);
     // The wrapping part follows the family's switch and the admin's fee until the gift is fully funded (then this
-    // loop never sees the row again: the choice and the fee are a snapshot).
-    const wrapCents = wrapNow.wrapCents;
+    // loop never sees the row again: the choice and the fee are a snapshot). A surprise ignores the switch.
+    const { wrap, wrapCents } = wrapOfGift(wrapNow, row.surprise);
     const cost = neededCentipoints(priceCents, wrapCents);
     if (cost === row.costCentipoints && !wrapStale(row) && row.priceCents === priceCents) continue;
     // The FROZEN RULE (header): never MORE once the season is frozen. The row keeps its stored price and wrapping.
@@ -201,7 +207,7 @@ export async function allocateForKid(
     const res = await WishListItem.updateOne(
       { _id: String(row._id), status: "active", fundedCentipoints: row.fundedCentipoints, costCentipoints: row.costCentipoints },
       {
-        $set: { costCentipoints: cost, priceCents, wrapCents, wrap: wrapNow.wrap, wrapOfCents: wrapNow.settingCents, ...(priceUp ? { priceUpAt: now, priceUpFromCentipoints: row.costCentipoints } : {}) },
+        $set: { costCentipoints: cost, priceCents, wrapCents, wrap, wrapOfCents: wrapNow.settingCents, ...(priceUp ? { priceUpAt: now, priceUpFromCentipoints: row.costCentipoints } : {}) },
         ...(surplus > 0 ? { $inc: { fundedCentipoints: -surplus } } : {}),
         ...(Object.keys(unset).length > 0 ? { $unset: unset } : {}),
       },
@@ -604,8 +610,10 @@ async function addItem(
       if (listFull(used, kid.itemCap)) return { ok: false, error: "cap" };
       // What the gift needs = price part + wrapping part (the family's switch + the admin's fee, read in THIS
       // transaction): the ONE composed amount (@repo/lib/gift-cost). Every check below uses it.
+      // A parent's SURPRISE is always wrapped and always carries the fee (owner 2026-12-25): wrapOfGift.
       const wrapNow = await wrapForFamily(fid, session);
-      const cost = neededCentipoints(item.priceCents, wrapNow.wrapCents);
+      const giftWrap = wrapOfGift(wrapNow, surprise);
+      const cost = neededCentipoints(item.priceCents, giftWrap.wrapCents);
       // Spirit of Santa BUYS photo gifts and Kids' favorites itself (S6: the same money rules for both).
       const bought = photo || favorite;
       if (bought) {
@@ -629,8 +637,8 @@ async function addItem(
             // What the gift needs = price part (+ wrapping, P4). An Elf Shop gift follows the item's soft price until
             // it is fully funded (`soft`); a partner-store gift keeps the store's price from this moment.
             priceCents: item.priceCents,
-            wrapCents: wrapNow.wrapCents,
-            wrap: wrapNow.wrap,
+            wrapCents: giftWrap.wrapCents,
+            wrap: giftWrap.wrap,
             wrapOfCents: wrapNow.settingCents,
             ...(bought ? { soft: true } : {}),
             surprise,

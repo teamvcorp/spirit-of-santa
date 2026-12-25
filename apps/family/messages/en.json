@@ -219,7 +219,8 @@
     "wrapSave": "Save the wrapping choice",
     "wrapSavedOn": "Saved: your gifts will be wrapped. Each gift that is not yet fully funded now includes {points} Christmas Magic for wrapping.",
     "wrapSavedOff": "Saved: no gift wrapping. Gifts that are not yet fully funded no longer include it. Gifts that were already fully funded keep the wrapping they were funded with.",
-    "wrapSavedLater": "Saved. The amounts on the wish lists will update shortly."
+    "wrapSavedLater": "Saved. The amounts on the wish lists will update shortly.",
+    "wrapSurpriseNote": "This choice does not apply to surprise gifts: a surprise gift is always wrapped and always includes the wrapping."
   },
   "Register": {
     "title": "Register your children",
@@ -551,7 +552,9 @@
     "notPaid": "The payment wasn't completed. You haven't been charged.",
     "unknown": "We couldn't find that payment.",
     "back": "Back to surprise gifts",
-    "done": "Done: lock and go back to {name}"
+    "done": "Done: lock and go back to {name}",
+    "wrapPart": "+ {points} Christmas Magic for gift wrapping = {total} in all. Surprise gifts are always wrapped.",
+    "alwaysWrapped": "Surprise gifts are always wrapped, so each one includes {points} Christmas Magic for gift wrapping. The gift wrapping choice in the parent area does not apply to surprise gifts."
   },
   "Address": {
     "title": "Delivery address",
@@ -737,7 +740,7 @@
       },
       "points": {
         "title": "Christmas Magic",
-        "body": "Christmas Magic is calculated by Spirit of Santa from money actually received (currently {rate} = 1 Christmas Magic). The rate also helps cover administration and good shipping rates, costs families would pay anyway, spread over the year. Gift wrapping is an optional service: a parent can switch it on or off for the family in the parent area. While it is on, each gift needs a little more Christmas Magic for wrapping (the amount is shown on the gift and in the parent area) until the gift is fully funded; a fully funded gift keeps the choice it was funded with. Christmas Magic has no cash value, can't be exchanged for money and resets to zero every January 1."
+        "body": "Christmas Magic is calculated by Spirit of Santa from money actually received (currently {rate} = 1 Christmas Magic). The rate also helps cover administration and good shipping rates, costs families would pay anyway, spread over the year. Gift wrapping is an optional service: a parent can switch it on or off for the family in the parent area. While it is on, each gift needs a little more Christmas Magic for wrapping (the amount is shown on the gift and in the parent area) until the gift is fully funded; a fully funded gift keeps the choice it was funded with. A surprise gift is always wrapped and always includes the wrapping, whatever that choice is. Christmas Magic has no cash value, can't be exchanged for money and resets to zero every January 1."
       },
       "payments": {
         "title": "Payments",

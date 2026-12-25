@@ -34,7 +34,8 @@ import mongooseLib from "mongoose";
 import { chromium, type Page } from "playwright-core";
 import { hashSecret } from "@repo/auth/password";
 import { AuditLog, connectDb, Family, Item, Kid, Payment, PlatformSettings, Season, SeasonReset, Store, Transaction, trusted, User, WishListItem } from "@repo/db";
-import { addToShop, favoriteGate, recheckFavorites, setFavoriteShared } from "@repo/families/elf-shop";
+import { addToShop, favoriteGate, setFavoriteShared } from "@repo/families/elf-shop";
+import { runPriceChecks } from "@repo/families/soft-price";
 import { FAVORITE_STOCK } from "@repo/lib/limits";
 import { productKey } from "@repo/lib/photo-gifts";
 import { calendarDateIn, getSeasonPhase, getSeasonYear, isoDay } from "@repo/lib/season";
@@ -265,7 +266,7 @@ try {
   const R1 = idOf(r1);
   check("Jan 1 (resetting, before the copy): Add to shop works and goes straight into the NEW season", r1.ok && (await itemOf(R1))?.seasonYear === next, JSON.stringify(r1));
   const S6 = idOf(await addToShop(admin.id, shopInput({ productUrl: lego("kite"), title: `Kite ${tag}` }))); // un-shared AFTER the copy
-  const S7 = idOf(await addToShop(admin.id, shopInput({ productUrl: lego("globe"), title: `Globe ${tag}` }))); // price check 40 days old
+  const S7 = idOf(await addToShop(admin.id, shopInput({ productUrl: lego("globe-price-1000"), title: `Globe ${tag}` }))); // price check 40 days old
   const oldCheck = new Date(jan2.getTime() - 40 * DAY_MS);
   await Item.collection.updateOne({ _id: oid(S7) }, { $set: { "favorite.checkedAt": oldCheck } });
   const sources = [S1, S2, S3, String(S4), String(S4b), S5, S6, S7, C1, A2];
@@ -313,8 +314,8 @@ try {
   if (!hadReset) await SeasonReset.collection.insertOne({ seasonYear: year, status: "done", kidsReset: 0, centipointsReset: 0, retainedCents: 0, retainedCount: 0, finishedAt: jan1, createdAt: jan1, updatedAt: jan1 });
   const openJan2 = await getSeasonState(jan2);
   if (openJan2.phase === "open") {
-    const rc = await recheckFavorites(jan2, { client: fakeVisionClient(), itemIds: [String(c7copy?._id), String(c2copy?._id)] });
-    check("Jan 2, season open: the daily re-check re-reads the stale copy (and leaves the hidden one alone)", rc.checked === 1 && rc.fresh === 1, JSON.stringify(rc));
+    const rc = await runPriceChecks(jan2, { client: fakeVisionClient(), itemIds: [String(c7copy?._id), String(c2copy?._id)] });
+    check("Jan 2, season open: the daily re-check re-reads the stale copy (and leaves the hidden one alone)", rc.checked === 1 && rc.same === 1, JSON.stringify(rc));
     check("…and only THEN families see it", (await shownAt(jan2)).includes(String(c7copy?._id)));
   } else check("Jan 2 could be opened in the dev DB for the re-check part", false, openJan2.phase);
 

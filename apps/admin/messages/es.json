@@ -574,7 +574,9 @@
     "shop_recheck": "Tienda de los duendes: revisión diaria de precio y existencias",
     "shop_carry_over": "Tienda de los duendes: artículos copiados a la nueva temporada (1 de enero)",
     "donation_review": "Donación de la comunidad revisada",
-    "donation_receipts_retry": "Recibos de impuestos fallidos reintentados"
+    "donation_receipts_retry": "Recibos de impuestos fallidos reintentados",
+    "shop_offer": "Tienda de los duendes: oferta de una tienda agregada o quitada",
+    "shop_review": "Tienda de los duendes: precio marcado aceptado o mantenido"
   },
   "Moderation": {
     "title": "Revisión de textos de buenas acciones",
@@ -646,7 +648,8 @@
       "fromDay": "Elige el día desde el que los recibos cubren las donaciones.",
       "shippingAddress": "Escribe la dirección en hasta 6 líneas (300 caracteres).",
       "badge": "Escribe el monto de la insignia en dólares (por ejemplo 50000) o déjalo vacío.",
-      "changed": "Otra persona cambió esto mientras tanto. Recarga la página e inténtalo otra vez."
+      "changed": "Otra persona cambió esto mientras tanto. Recarga la página e inténtalo otra vez.",
+      "buffer": "Revisa el margen: un porcentaje entero dentro de los límites y una cantidad en dólares."
     },
     "fromDay": "Los recibos cubren donaciones desde",
     "fromDayHint": "El día en que empezó el acuerdo con la organización. Las donaciones anteriores a ese día nunca tienen recibo.",
@@ -664,7 +667,15 @@
     "snapOff": "Foto de un regalo está DESACTIVADA.",
     "snapTurnOn": "Activar Foto de un regalo",
     "snapTurnOff": "Desactivar Foto de un regalo",
-    "snapSaved": "Guardado."
+    "snapSaved": "Guardado.",
+    "bufferTitle": "Margen de precio de la Tienda de los duendes",
+    "bufferIntro": "Se suma al precio validado más alto de una tienda (precio + impuestos/envío) de cada regalo de la Tienda de los duendes, para cubrir una pequeña subida de precio. Es un porcentaje, y nunca menos que la cantidad mínima. Un cambio se aplica a cada artículo en su próxima revisión de precio o cuando le pongas un nuevo precio; un regalo completo conserva su precio.",
+    "bufferPercent": "Margen (%)",
+    "bufferPercentHint": "Entre {min}% y {max}%.",
+    "bufferMin": "Margen mínimo por regalo (dólares)",
+    "bufferMinHint": "0 = solo el porcentaje. Como máximo {max}.",
+    "bufferSave": "Guardar el margen",
+    "bufferSaved": "Margen guardado."
   },
   "Donations": {
     "title": "Donaciones de la comunidad",
@@ -909,7 +920,7 @@
   },
   "PhotoGifts": {
     "title": "Foto de un regalo",
-    "intro": "Fotos de regalos que tomaron los niños. La IA nombró cada producto; búscalo en una de nuestras tiendas en línea, revísalo y ponle precio. El niño nunca ve estas palabras. El servidor fija el precio: (precio de venta + impuestos/envío) + 10%.",
+    "intro": "Fotos de regalos que tomaron los niños. La IA nombró cada producto; búscalo en una de nuestras tiendas en línea, revísalo y ponle precio. El niño nunca ve estas palabras. El servidor fija el precio: (precio de venta + impuestos/envío) + el margen de Ajustes.",
     "switchOff": "Foto de un regalo está desactivada (Ajustes). Buscar y Aprobar están en pausa.",
     "seasonShut": "La temporada no está abierta, así que ahora no se puede agregar nada a las listas de deseos.",
     "earlyWindow": "La temporada está cerrada hasta el 1 de enero. Los niños ya pueden enviar fotos de regalos para la próxima Navidad: puedes buscarlos y ponerles precio ahora. No se agrega nada a ninguna lista de deseos hasta que abra la nueva temporada; después, el proceso diario agrega cada uno cuando haya suficiente Magia Navideña respaldada. Consejo: un precio solo vale 14 días, así que en esta semana lo mejor es identificar los regalos y rechazar ahora los que no podemos conseguir, y poner los precios a partir del 1 de enero.",
@@ -926,7 +937,7 @@
     "screenPhoto": "Foto tomada de una pantalla",
     "backed": "Magia Navideña respaldada ahora: {magic}",
     "parentMax": "Precio máximo del padre o la madre: {max}",
-    "listing": "{title} · {retailer} · {price} (precio {list} + impuestos/envío {taxShip} + 10%)",
+    "listing": "{title} · {retailer} · {price} (precio {list} + impuestos/envío {taxShip} + margen)",
     "exact": "Coincidencia exacta",
     "close": "Coincidencia aproximada",
     "stale": "Este precio tiene más de {days} días: revísalo y ponle precio de nuevo antes de agregarlo.",
@@ -1008,7 +1019,7 @@
   },
   "Shop": {
     "title": "Tienda de los duendes",
-    "intro": "Favoritos de los niños: regalos que Spirit of Santa compra en línea para cualquier niño que agregue uno. Todas las familias ven los compartidos en el buscador de regalos (solo mientras Foto de un regalo esté activada). Precios: (precio de venta + impuestos/envío) + 10%, calculados por el servidor.",
+    "intro": "Favoritos de los niños: regalos que Spirit of Santa compra en línea para cualquier niño que agregue uno. Todas las familias ven los compartidos en el buscador de regalos (solo mientras Foto de un regalo está activada). El servidor pone el precio: la oferta validada más alta de una tienda (precio + impuestos/envío) más el margen de Ajustes. Puede seguir a las tiendas hacia arriba o hacia abajo hasta un {limit}% sin ti; un regalo completo conserva su precio.",
     "navLabel": "Páginas de la Tienda de los duendes",
     "navShop": "En la tienda",
     "navMostWished": "Los más deseados",
@@ -1051,14 +1062,16 @@
       "request": "De la foto de un niño",
       "shop": "Agregado por un duende"
     },
-    "priceParts": "precio {list} + impuestos/envío {taxShip} + 10%",
+    "priceParts": "precio {list} + impuestos/envío {taxShip} + margen",
     "kids": "{count, plural, =0 {Ningún niño todavía} one {# niño lo quiere} other {# niños lo quieren}}",
     "checked": "Precio revisado el {date}",
     "neverChecked": "Precio nunca revisado",
     "flags": {
       "over_price": "La revisión diaria leyó {seen}: el precio ya no lo cubre. Revisa la página de la tienda y pon un nuevo precio.",
       "out_of_stock": "La revisión diaria lo encontró agotado. Pon un nuevo precio cuando vuelva.",
-      "fetch_failed": "La revisión diaria no pudo leer la página dos veces seguidas. Revisa el enlace y pon un nuevo precio."
+      "fetch_failed": "La revisión diaria no pudo leer la página dos veces seguidas. Revisa el enlace y pon un nuevo precio.",
+      "price_jump": "Una revisión de precio encontró {pending}: más de un {limit}% de diferencia con el último precio que confirmó un administrador ({confirmed}). El precio anterior se queda hasta que decidas.",
+      "no_valid_offer": "Ninguna oferta de tienda pasó la revisión de precio (mira las ofertas abajo). Ponle un nuevo precio o corrige las ofertas."
     },
     "repriceTitle": "Nuevo precio",
     "reprice": "Guardar el nuevo precio",
@@ -1067,7 +1080,13 @@
       "changed": "Alguien más lo cambió mientras tanto. Recarga la página.",
       "needsReprice": "Su revisión de precio es vieja o el artículo fue marcado: ponle un nuevo precio primero.",
       "invalid": "Revisa los campos: montos en dólares, la casilla Disponible marcada y una fecha de revisión de retiros del mercado.",
-      "recallCheck": "La revisión de retiros del mercado es muy vieja (o tiene fecha futura). Revisa cpsc.gov/Recalls otra vez y escribe la fecha de hoy."
+      "recallCheck": "La revisión de retiros del mercado es muy vieja (o tiene fecha futura). Revisa cpsc.gov/Recalls otra vez y escribe la fecha de hoy.",
+      "exists": "Este artículo ya tiene esa página de producto como oferta.",
+      "tooMany": "Un artículo puede tener como máximo {max} ofertas. Quita una primero.",
+      "lastOffer": "Debe quedar al menos una oferta validada. Mejor deja de compartir el artículo.",
+      "limit": "Demasiadas revisiones de precio hoy. Inténtalo mañana.",
+      "noPending": "Ya no hay ningún precio esperando revisión. Vuelve a cargar la página.",
+      "off": "Foto de un regalo está desactivada (Ajustes)."
     },
     "errors": {
       "invalid": "Revisa los campos: el enlace debe ser de la tienda, montos en dólares, una edad y las dos casillas marcadas.",
@@ -1093,6 +1112,46 @@
       "unshared": "No compartido",
       "none": "No es un favorito de los niños"
     },
-    "unshare": "Dejar de compartir"
+    "unshare": "Dejar de compartir",
+    "offersTitle": "Ofertas de tiendas",
+    "offerLine": "{retailer}: precio {list} + impuestos/envío {taxShip}",
+    "offerNoPrice": "{retailer}: sin precio registrado",
+    "offerSeen": "última lectura: {seen}",
+    "offerChecked": "revisada el {date}",
+    "offerSetsPrice": "Fija el precio",
+    "offerCounts": "Validada",
+    "offerIgnored": {
+      "out_of_stock": "No cuenta: agotado",
+      "third_party": "No cuenta: no lo vende la propia tienda",
+      "wrong_product": "No cuenta: la página es de otro producto",
+      "no_price": "No cuenta: no se pudo leer el precio",
+      "fetch_failed": "No cuenta: no se pudo leer la página",
+      "unchecked": "No cuenta: nunca se revisó (ponle un nuevo precio)",
+      "not_allowed": "No cuenta: no es una de nuestras tiendas en línea",
+      "stale": "No cuenta: se revisó hace demasiado tiempo"
+    },
+    "offerOpen": "Abrir la página",
+    "offerRemove": "Quitar esta oferta",
+    "offerAddTitle": "Agregar una oferta de otra tienda",
+    "offerAddIntro": "El mismo producto en otra de nuestras tiendas en línea. El precio pasa a ser la oferta validada más alta más el margen.",
+    "offerRetailer": "Tienda",
+    "offerUrl": "Enlace de la página del producto",
+    "offerSameProduct": "Es exactamente el mismo producto",
+    "offerAdd": "Agregar la oferta",
+    "ourPrice": "Nuestro precio: {price}. Último precio confirmado por un administrador: {confirmed}.",
+    "reviewTitle": "Revisión de precio",
+    "reviewAccept": "Aceptar {pending}",
+    "reviewKeep": "Mantener {price}",
+    "reviewNote": "Aceptar: desde ahora las familias pagan el precio nuevo. Mantener: el precio anterior se queda, y Spirit of Santa paga la diferencia el día de la compra. O deja de compartir el artículo.",
+    "waitingCheck": "Un niño tiene suficiente Magia Navideña para este regalo y está esperando la revisión de precio.",
+    "checkNow": "Revisar precios ahora",
+    "checkNowDone": {
+      "price": "Revisado: el precio es {price}.",
+      "flag": "Revisado: necesita tu revisión (mira arriba).",
+      "retry": "No se pudieron leer las páginas. Se intentará otra vez.",
+      "busy": "Ya hay una revisión de este artículo en curso. Vuelve a cargar en un minuto.",
+      "changed": "El artículo cambió durante la revisión. Vuelve a cargar la página.",
+      "noOffers": "Este artículo no tiene ninguna oferta que se pueda revisar."
+    }
   }
 }

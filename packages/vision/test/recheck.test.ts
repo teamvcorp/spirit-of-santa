@@ -43,17 +43,17 @@ test("request: fetch ONLY (no web search), allowlisted domains, strict report to
 });
 
 test("a link off the allowlist (or of another retailer) is never sent", async () => {
-  const { client, seen } = scripted([report({ is_this_product: true, price_cents: 1, in_stock: true })]);
+  const { client, seen } = scripted([report({ is_this_product: true, price_cents: 1, in_stock: true, sold_by_retailer: true })]);
   assert.deepEqual(await recheckListing({ ...Q, url: "https://www.lego.com.evil.example/p" }, { client }), { kind: "failed" });
   assert.deepEqual(await recheckListing({ ...Q, retailer: "target" }, { client }), { kind: "failed" });
   assert.equal(seen.length, 0);
 });
 
 test("a clean report becomes a reading; odd prices become 'not read'", async () => {
-  const ok = scripted([report({ is_this_product: true, price_cents: 9999, in_stock: true })]);
-  assert.deepEqual(await recheckListing(Q, { client: ok.client }), { kind: "read", samePage: true, priceCents: 9999, inStock: true });
-  const odd = scripted([report({ is_this_product: true, price_cents: 12.5, in_stock: null })]);
-  assert.deepEqual(await recheckListing(Q, { client: odd.client }), { kind: "read", samePage: true, priceCents: null, inStock: null });
+  const ok = scripted([report({ is_this_product: true, price_cents: 9999, in_stock: true, sold_by_retailer: true })]);
+  assert.deepEqual(await recheckListing(Q, { client: ok.client }), { kind: "read", samePage: true, priceCents: 9999, inStock: true, firstParty: true });
+  const odd = scripted([report({ is_this_product: true, price_cents: 12.5, in_stock: null, sold_by_retailer: null })]);
+  assert.deepEqual(await recheckListing(Q, { client: odd.client }), { kind: "read", samePage: true, priceCents: null, inStock: null, firstParty: null });
 });
 
 test("refusal, a thrown error, no report or a bad report = failed (never a price)", async () => {
@@ -71,7 +71,7 @@ test("refusal, a thrown error, no report or a bad report = failed (never a price
 
 test("pause_turn is resumed with the paused content unchanged, at most twice", async () => {
   const paused = { stop_reason: "pause_turn", container: { id: "c9", expires_at: "x" }, content: [{ type: "server_tool_use", id: "s", name: "web_fetch", input: { url: URL_OK } }] };
-  const { client, seen } = scripted([paused, report({ is_this_product: true, price_cents: 100, in_stock: true })]);
+  const { client, seen } = scripted([paused, report({ is_this_product: true, price_cents: 100, in_stock: true, sold_by_retailer: true })]);
   assert.equal((await recheckListing(Q, { client })).kind, "read");
   assert.equal(seen.length, 2);
   assert.equal((seen[1] as unknown as { container?: string }).container, "c9");
@@ -85,11 +85,14 @@ test("dev fake: outcome by a marker in the link", async () => {
   const origError = console.error;
   console.error = silent;
   try {
-    assert.deepEqual(await recheckListing(Q, { client: c }), { kind: "read", samePage: true, priceCents: FAKE_RECHECK.okCents, inStock: true });
+    assert.deepEqual(await recheckListing(Q, { client: c }), { kind: "read", samePage: true, priceCents: FAKE_RECHECK.okCents, inStock: true, firstParty: true });
     assert.equal(((await recheckListing({ ...Q, url: `${URL_OK}-recheck-over` }, { client: c })) as { priceCents: number }).priceCents, FAKE_RECHECK.overCents);
     assert.equal(((await recheckListing({ ...Q, url: `${URL_OK}-recheck-gone` }, { client: c })) as { inStock: boolean }).inStock, false);
     assert.equal(((await recheckListing({ ...Q, url: `${URL_OK}-recheck-other` }, { client: c })) as { samePage: boolean }).samePage, false);
     assert.deepEqual(await recheckListing({ ...Q, url: `${URL_OK}-recheck-fail` }, { client: c }), { kind: "failed" });
+    // Soft prices: a marketplace seller, and any price a test asks for (per OFFER link).
+    assert.equal(((await recheckListing({ ...Q, url: `${URL_OK}-recheck-3p` }, { client: c })) as { firstParty: boolean }).firstParty, false);
+    assert.equal(((await recheckListing({ ...Q, url: `${URL_OK}-price-2750` }, { client: c })) as { priceCents: number }).priceCents, 2750);
   } finally {
     console.error = origError;
   }

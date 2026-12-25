@@ -5,13 +5,15 @@
  * schema again, season, compare-and-set, audit) → refresh().
  *
  * Money: the admin types DOLLARS; parseDollarsToCents turns them into whole cents without float maths. The SERVER
- * computes the price ((retail + tax/shipping) + 10%). The AI's page price is only ever a hint.
+ * computes the price (highest validated retailer offer + the buffer from Settings: @repo/lib/soft-price). A page price
+ * the AI read is only ever a READING the server's own rules judge; no price ever comes from the browser.
  */
 import { randomUUID } from "node:crypto";
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { requireRole } from "@repo/auth";
 import { addToShop, findForShop, repriceFavorite, setFavoriteShared } from "@repo/families/elf-shop";
+import { addOffer, checkPriceNow, removeOffer, reviewFlaggedPrice } from "@repo/families/soft-price";
 import { parseDollarsToCents } from "@repo/lib/format";
 import { copyElfShopCatalog } from "@repo/stores/catalog-rollover";
 import { formString } from "@repo/lib/form";
@@ -148,4 +150,75 @@ export async function repriceAction(_prev: ShopRowState, fd: FormData): Promise<
   if (!r.ok) return { status: "error", error: r.error, nonce: randomUUID() };
   refresh();
   return { status: "done", nonce: randomUUID() };
+}
+
+// ── Soft prices (owner 2026-12-25, docs/plans/soft-prices.md): offers, review, check now ─────────────────────────────
+
+export type OfferState = { status: "idle" | "done" | "error"; error?: "invalid" | "notFound" | "changed" | "exists" | "tooMany" | "lastOffer" | "limit"; nonce?: string };
+const centsSeen = z.coerce.number().int().min(1);
+
+/** Add one more retailer offer to an item. The service re-checks everything (Zod, allowlisted link, max offers, compare-and-set). */
+export async function addOfferAction(_prev: OfferState, fd: FormData): Promise<OfferState> {
+  const admin = await requireRole(authOptions, "admin");
+  const id = idSchema.safeParse(formString(fd, "id"));
+  const seen = centsSeen.safeParse(formString(fd, "seenPriceCents"));
+  const list = parseDollarsToCents(formString(fd, "listPrice").trim().slice(0, 20));
+  const taxShipRaw = formString(fd, "taxShip").trim().slice(0, 20);
+  const taxShip = taxShipRaw === "" ? 0 : parseDollarsToCents(taxShipRaw);
+  if (!id.success || !seen.success || list === null || taxShip === null) return { status: "error", error: "invalid", nonce: randomUUID() };
+  const r = await addOffer(admin.id, id.data, {
+    retailer: formString(fd, "retailer").slice(0, 40),
+    productUrl: formString(fd, "productUrl").trim().slice(0, 600),
+    listPriceCents: list,
+    taxShipCents: taxShip,
+    seenPriceCents: seen.data,
+    sameProduct: formString(fd, "sameProduct") === "yes",
+    inStock: formString(fd, "inStock") === "yes",
+  });
+  if (!r.ok) return { status: "error", error: r.error, nonce: randomUUID() };
+  refresh();
+  return { status: "done", nonce: randomUUID() };
+}
+
+export async function removeOfferAction(_prev: OfferState, fd: FormData): Promise<OfferState> {
+  const admin = await requireRole(authOptions, "admin");
+  const id = idSchema.safeParse(formString(fd, "id"));
+  const seen = centsSeen.safeParse(formString(fd, "seenPriceCents"));
+  if (!id.success || !seen.success) return { status: "error", error: "invalid", nonce: randomUUID() };
+  const r = await removeOffer(admin.id, id.data, { key: formString(fd, "key").slice(0, 600), seenPriceCents: seen.data });
+  if (!r.ok) return { status: "error", error: r.error, nonce: randomUUID() };
+  refresh();
+  return { status: "done", nonce: randomUUID() };
+}
+
+export type ReviewState = { status: "idle" | "done" | "error"; error?: "invalid" | "notFound" | "changed" | "noPending"; nonce?: string };
+
+/** Accept the price a check found, or keep the old one (an item flagged "price_jump"). Compare-and-set on both prices. */
+export async function reviewPriceAction(_prev: ReviewState, fd: FormData): Promise<ReviewState> {
+  const admin = await requireRole(authOptions, "admin");
+  const id = idSchema.safeParse(formString(fd, "id"));
+  const seen = centsSeen.safeParse(formString(fd, "seenPriceCents"));
+  const pending = centsSeen.safeParse(formString(fd, "seenPendingCents"));
+  if (!id.success || !seen.success || !pending.success) return { status: "error", error: "invalid", nonce: randomUUID() };
+  const r = await reviewFlaggedPrice(admin.id, id.data, { decision: formString(fd, "decision"), seenPriceCents: seen.data, seenPendingCents: pending.data });
+  if (!r.ok) return { status: "error", error: r.error, nonce: randomUUID() };
+  refresh();
+  return { status: "done", nonce: randomUUID() };
+}
+
+export type CheckNowState = { status: "idle" | "done" | "error"; outcome?: "price" | "flag" | "retry" | "busy" | "changed" | "noOffers"; priceCents?: number; error?: "invalid" | "notFound" | "limit" | "off"; nonce?: string };
+
+/**
+ * "Check prices now" for one item: reads its offers' pages now (paid lookups, counted against the daily limit by the
+ * service; nothing is read if the item was validated recently). The form sends only the item id.
+ */
+export async function checkNowAction(_prev: CheckNowState, fd: FormData): Promise<CheckNowState> {
+  const admin = await requireRole(authOptions, "admin");
+  const id = idSchema.safeParse(formString(fd, "id"));
+  if (!id.success) return { status: "error", error: "invalid", nonce: randomUUID() };
+  // freshMs 0: the admin asked for a new read on purpose (the daily limit still applies).
+  const r = await checkPriceNow(id.data, { actorId: admin.id, freshMs: 0 });
+  if (!r.ok) return { status: "error", error: r.error, nonce: randomUUID() };
+  refresh();
+  return { status: "done", outcome: r.outcome, ...(r.priceCents !== undefined ? { priceCents: r.priceCents } : {}), nonce: randomUUID() };
 }

@@ -4,8 +4,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { FAVORITE_RECHECK_MAX_FAILS } from "../src/limits.ts";
-import { addToShopSchema, ageGradesFor, favoriteRepriceSchema, productKey, recheckVerdict } from "../src/photo-gifts.ts";
+import { addToShopSchema, ageGradesFor, favoriteRepriceSchema, productKey } from "../src/photo-gifts.ts";
 
 test("productKey: one key per product, whatever the host spelling, tracking query or trailing slash", () => {
   const a = productKey("https://www.lego.com/en-us/product/fire-station-60320?icmp=abc#reviews");
@@ -83,19 +82,4 @@ test("re-price input: what the admin saw + in stock + recall day", () => {
   assert.equal(favoriteRepriceSchema.safeParse(ok).success, true);
   assert.equal(favoriteRepriceSchema.safeParse({ ...ok, seenPriceCents: undefined }).success, false);
   assert.equal(favoriteRepriceSchema.safeParse({ ...ok, inStock: false }).success, false);
-});
-
-test("re-check verdict: hide only beyond what the stored price covers; never a price change", () => {
-  const stored = { priceCents: 11879, taxShipCents: 800 }; // ceil((9999 + 800) × 1.10)
-  const read = (priceCents: number | null, inStock: boolean | null = true, samePage = true) => ({ kind: "read" as const, priceCents, inStock, samePage });
-  const M = FAVORITE_RECHECK_MAX_FAILS;
-  assert.equal(recheckVerdict(stored, read(9999), 0, M), "fresh");
-  assert.equal(recheckVerdict(stored, read(11079), 0, M), "fresh", "a rise the buffer covers (11079 + 800 = 11879)");
-  assert.equal(recheckVerdict(stored, read(11080), 0, M), "over_price", "one cent beyond the buffer");
-  assert.equal(recheckVerdict(stored, read(5000, false), 0, M), "out_of_stock");
-  assert.equal(recheckVerdict(stored, read(9999, null), 0, M), "fresh", "stock unknown but the price fits");
-  assert.equal(recheckVerdict(stored, { kind: "failed" }, 0, M), "retry", "first failure: try again tomorrow");
-  assert.equal(recheckVerdict(stored, { kind: "failed" }, M - 1, M), "fetch_failed", "second failure in a row hides it");
-  assert.equal(recheckVerdict(stored, read(null), 0, M), "retry", "no price read counts as a failure");
-  assert.equal(recheckVerdict(stored, read(9999, true, false), M - 1, M), "fetch_failed", "a different product page counts as a failure");
 });

@@ -8,7 +8,16 @@ import "server-only";
 import { z } from "zod";
 import { sealKeyFingerprint } from "@repo/auth/sealed";
 import { AuditLog, connectDb, PlatformSettings, trusted, withTransaction, type DbSession } from "@repo/db";
-import { MAX_DONATION_FEE_BPS, MAX_STORE_GIFT_CENTS } from "@repo/lib/limits";
+import {
+  MAX_DONATION_FEE_BPS,
+  MAX_STORE_GIFT_CENTS,
+  SOFT_PRICE_BUFFER_DEFAULT_BPS,
+  SOFT_PRICE_BUFFER_DEFAULT_MIN_CENTS,
+  SOFT_PRICE_BUFFER_MAX_BPS,
+  SOFT_PRICE_BUFFER_MAX_MIN_CENTS,
+  SOFT_PRICE_BUFFER_MIN_BPS,
+} from "@repo/lib/limits";
+import type { PriceBuffer } from "@repo/lib/soft-price";
 import { parseIsoDay, startOfDayInZone } from "@repo/lib/season";
 
 export type PlatformSettingsView = {
@@ -28,7 +37,65 @@ export type PlatformSettingsView = {
   donorBadgeCents: number | null;
   /** Snap a Gift kill switch (S4). false = the feature is off everywhere (the default). */
   photoGiftsEnabled: boolean;
+  /** Elf Shop price buffer (soft prices): what the ONE pricing function adds on top of the highest validated offer. */
+  priceBuffer: PriceBuffer;
 };
+
+/**
+ * The buffer as stored, or the defaults when an admin never chose one. A stored value outside the bounds (a hand
+ * edit) falls back to the default too: a broken setting must never price gifts with no cushion.
+ */
+function bufferFrom(raw: { bps?: number | null; minCents?: number | null } | null | undefined): PriceBuffer {
+  const bps = raw?.bps;
+  const minCents = raw?.minCents;
+  return {
+    bps: typeof bps === "number" && Number.isSafeInteger(bps) && bps >= SOFT_PRICE_BUFFER_MIN_BPS && bps <= SOFT_PRICE_BUFFER_MAX_BPS ? bps : SOFT_PRICE_BUFFER_DEFAULT_BPS,
+    minCents: typeof minCents === "number" && Number.isSafeInteger(minCents) && minCents >= 0 && minCents <= SOFT_PRICE_BUFFER_MAX_MIN_CENTS ? minCents : SOFT_PRICE_BUFFER_DEFAULT_MIN_CENTS,
+  };
+}
+
+/**
+ * THE reader of the Elf Shop price buffer (owner 2026-12-25: admin-set, never hard-coded in a price). Every price of
+ * a house item is computed with this value by @repo/lib/soft-price. Pass `session` to read it inside a transaction.
+ */
+export async function getPriceBuffer(session?: DbSession): Promise<PriceBuffer> {
+  await connectDb();
+  const q = PlatformSettings.findOne({ key: "platform" }).select("priceBuffer");
+  const s = await (session ? q.session(session) : q).lean<{ priceBuffer?: { bps?: number; minCents?: number } }>();
+  return bufferFrom(s?.priceBuffer);
+}
+
+export const priceBufferInputSchema = z.object({
+  bps: z.number().int().min(SOFT_PRICE_BUFFER_MIN_BPS).max(SOFT_PRICE_BUFFER_MAX_BPS),
+  minCents: z.number().int().min(0).max(SOFT_PRICE_BUFFER_MAX_MIN_CENTS),
+});
+
+/**
+ * Admin: set the Elf Shop price buffer. Audited (settings.update, from/to) in the same transaction. It does NOT
+ * re-price anything by itself: each item takes the new buffer at its next price check or admin price action, and a
+ * fully funded gift keeps its price (always). Teaching note: that is deliberate. Re-pricing every item at once would
+ * move the amount many children still need in one go; the checks spread it out and every change is audited per item.
+ */
+export async function updatePriceBuffer(adminUserId: string, raw: unknown): Promise<{ ok: true } | { ok: false; error: "invalid" }> {
+  const parsed = priceBufferInputSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: "invalid" };
+  const v = parsed.data;
+  await connectDb();
+  await withTransaction(async (session) => {
+    const before = await PlatformSettings.findOne({ key: "platform" }).select("priceBuffer").session(session).lean<{ priceBuffer?: { bps?: number; minCents?: number } }>();
+    const after = await PlatformSettings.findOneAndUpdate(
+      { key: "platform" },
+      { $set: { priceBuffer: { bps: v.bps, minCents: v.minCents }, updatedByUserId: adminUserId } },
+      { upsert: true, session, runValidators: true, returnDocument: "after", projection: { _id: 1 } },
+    );
+    if (!after) throw new Error("settings upsert returned nothing");
+    await AuditLog.create(
+      [{ actorUserId: adminUserId, action: "settings.update", targetType: "settings", targetId: String(after._id), details: { priceBuffer: { from: before?.priceBuffer?.bps != null ? { bps: before.priceBuffer.bps, minCents: before.priceBuffer.minCents ?? null } : null, to: v } } }],
+      { session },
+    );
+  });
+  return { ok: true };
+}
 
 export async function getPlatformSettings(): Promise<PlatformSettingsView> {
   await connectDb();
@@ -46,6 +113,7 @@ export async function getPlatformSettings(): Promise<PlatformSettingsView> {
     shippingAddress: s?.shippingAddress ?? "",
     donorBadgeCents: typeof s?.donorBadgeCents === "number" ? s.donorBadgeCents : null,
     photoGiftsEnabled: s?.photoGiftsEnabled === true,
+    priceBuffer: bufferFrom(s?.priceBuffer),
   };
 }
 

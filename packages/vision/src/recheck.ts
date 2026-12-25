@@ -11,8 +11,8 @@
  *
  * What is sent: the product link we stored (re-checked against the allowlist HERE before sending) and the admin-typed
  * product name, so the model can say whether the page is still that product. Never a child, family, count or price.
- * What comes back is a READING only: the caller (@repo/families/elf-shop) applies the pure rule recheckVerdict, which
- * can only HIDE an item; it never changes a price (owner: "never change a price automatically upward").
+ * What comes back is a READING only: the caller (@repo/families/soft-price) applies the pure rules of
+ * @repo/lib/soft-price (owner 2026-12-25: the price is SOFT; it follows the highest validated offer within a limit).
  */
 import "server-only";
 import { z } from "zod";
@@ -38,11 +38,13 @@ export const RECHECK_TOOL = {
   input_schema: {
     type: "object" as const,
     additionalProperties: false,
-    required: ["is_this_product", "price_cents", "in_stock"],
+    required: ["is_this_product", "price_cents", "in_stock", "sold_by_retailer"],
     properties: {
       is_this_product: { type: "boolean", description: "True only if the fetched page is still a product page for the named product." },
       price_cents: { type: ["integer", "null"], description: "The price the retailer itself charges now, in US cents, or null if you cannot read it." },
       in_stock: { type: ["boolean", "null"], description: "Whether the retailer itself can sell and ship it now, or null if the page doesn't say." },
+      // Soft prices (rule 3): a marketplace seller's price is never ours to rely on (counterfeits, odd prices).
+      sold_by_retailer: { type: ["boolean", "null"], description: "True if the retailer itself sells and ships it (also true for a brand's own shop with no other sellers). False if the main offer is from a marketplace or third-party seller. Null if the page doesn't say." },
     },
   },
 };
@@ -75,7 +77,7 @@ export function buildRecheckRequest(q: RecheckQuery): CreateParams {
   };
 }
 
-const reportSchema = z.object({ is_this_product: z.boolean(), price_cents: z.number().nullable(), in_stock: z.boolean().nullable() });
+const reportSchema = z.object({ is_this_product: z.boolean(), price_cents: z.number().nullable(), in_stock: z.boolean().nullable(), sold_by_retailer: z.boolean().nullable() });
 
 /**
  * Run one re-check with a resolved client (index.ts recheckListing picks the real or fake one). Never throws for API
@@ -120,7 +122,7 @@ export async function runRecheck(
       const p = r.data.price_cents;
       // A silly or fractional price is "not read" (the rule then counts it as a failure, never as a price).
       const priceCents = p !== null && Number.isSafeInteger(p) && p >= 1 && p <= MAX_ONLINE_COST_CENTS ? p : null;
-      return { kind: "read", samePage: r.data.is_this_product, priceCents, inStock: r.data.in_stock };
+      return { kind: "read", samePage: r.data.is_this_product, priceCents, inStock: r.data.in_stock, firstParty: r.data.sold_by_retailer };
     }
   } catch (e) {
     const name = e instanceof Error ? e.constructor.name : typeof e;

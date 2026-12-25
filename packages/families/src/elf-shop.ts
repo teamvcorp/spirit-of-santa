@@ -15,8 +15,10 @@
  * The callers check the role: every admin function takes `adminId` and MUST only be reached after
  * requireRole("admin") (the page AND each Server Action). Every state change = compare-and-set + an audit row.
  *
- * Prices: ALWAYS photoGiftPriceCents(admin-typed retail, tax/shipping) on the server. The daily re-check can only HIDE
- * an item (flag it for the admin); it never changes a price, and it never touches wish-list rows already made.
+ * Prices are SOFT (owner 2026-12-25, docs/plans/soft-prices.md): an item holds retailer OFFERS and its price is the
+ * highest validated offer + the admin-set buffer, computed ONLY by @repo/lib/soft-price on the server (adminPrice here,
+ * the price check in ./soft-price.ts). The price check may move a price up or down by at most 20% from the last
+ * admin-confirmed price; further away it hides the item for the admin. A fully funded gift never changes.
  */
 import "server-only";
 import { z } from "zod";
@@ -25,47 +27,40 @@ import { AuditLog, connectDb, Item, Kid, trusted, withTransaction, type DbSessio
 import type { ITEM_STATUSES } from "@repo/db";
 import { normalizeObjectId } from "@repo/lib/ids";
 import {
-  FAVORITE_RECHECK_DAYS,
-  FAVORITE_RECHECK_MAX_FAILS,
-  FAVORITE_RECHECK_PER_RUN,
   FAVORITE_STOCK,
-  PHOTO_GIFT_BUFFER_BPS,
   PHOTO_GIFT_FIND_PER_ADMIN_HOUR,
   PHOTO_GIFT_FIND_PER_DAY,
   PHOTO_GIFT_IMAGE_TIMEOUT_MS,
+  SOFT_PRICE_MAX_OFFERS,
 } from "@repo/lib/limits";
 import {
   addToShopSchema,
   favoriteRepriceSchema,
   isListingStale,
-  isRetailerId,
   isRetailerImageUrl,
   PHOTO_AI_AGE_GRADES,
-  photoGiftPriceCents,
   productKey as productKeyOf,
   recallCheckIsRecent,
-  recheckVerdict,
-  type FavoriteFlagReason,
   type FindCandidate,
   type PhotoAiAgeGrade,
   type RetailerId,
 } from "@repo/lib/photo-gifts";
 import { itemPriceCentsToCentipoints } from "@repo/lib/points";
-import { DAY_MS } from "@repo/lib/time";
-import { photoGiftsSwitchOn } from "@repo/payments/settings";
+import { getPriceBuffer, photoGiftsSwitchOn } from "@repo/payments/settings";
 import { deletePublicImage, ImageUploadError, uploadPublicImage, type StoredImage } from "@repo/storage/images";
 import { MAX_IMAGE_BYTES } from "@repo/storage/image-rules";
 import { fetchRemoteImage, RemoteImageError, type FetchLike } from "@repo/storage/remote-image";
 import { getHouseStoreId } from "@repo/stores/house-store";
 import { shopAddSeason } from "@repo/stores/elf-shop-carry";
 import { getSeasonState } from "@repo/stores/season";
-import { findProduct, recheckListing, type VisionMessagesClient } from "@repo/vision";
+import { findProduct, type VisionMessagesClient } from "@repo/vision";
 import { backedAvailableCentipoints } from "@repo/wishlists/backing";
 import type { FavoriteGate } from "@repo/wishlists/engine";
+import type { PriceBuffer } from "@repo/lib/soft-price";
+import { adminOffer, adminPrice, adminSoft, itemOffers, priceChanged, SOFT_FIELDS, type OfferRow, type SoftItem } from "./soft-price.ts";
 
 const HOUR_SECONDS = 3600;
 const DAY_SECONDS = 24 * HOUR_SECONDS;
-const daysAgo = (now: Date, days: number) => new Date(now.getTime() - days * DAY_MS);
 type ItemStatus = (typeof ITEM_STATUSES)[number];
 const isDuplicateKey = (e: unknown) => (e as { code?: number })?.code === 11000;
 /** A PUBLIC house item (the filter every write here starts from; operators wrapped for sanitizeFilter). */
@@ -159,16 +154,21 @@ export async function shareApprovedInSession(
     priceCents: number;
     listPriceCents: number;
     taxShipCents: number;
+    /** The admin-set buffer the approval's price was computed with (read once, before the transaction). */
+    buffer: PriceBuffer;
     ageGrade: PhotoAiAgeGrade | null;
     photo?: StoredImage;
     now: Date;
   },
 ): Promise<{ itemId: string; outcome: ShareOutcome }> {
-  const listing = { checkedAt: v.now, listPriceCents: v.listPriceCents, taxShipCents: v.taxShipCents, bufferBps: PHOTO_GIFT_BUFFER_BPS, failCount: 0 };
+  const listing = { checkedAt: v.now, listPriceCents: v.listPriceCents, taxShipCents: v.taxShipCents, bufferBps: v.buffer.bps, failCount: 0 };
+  // Soft prices: the link the admin just checked is one OFFER of the public listing.
+  const offer = adminOffer({ retailer: v.retailer, url: v.productUrl, listPriceCents: v.listPriceCents, taxShipCents: v.taxShipCents }, v.adminId, v.now);
+  if (!offer) throw new FavoriteChanged();
   const existing = await Item.findOne({ storeId: v.houseId, seasonYear: v.seasonYear, productKey: v.key, ...PUBLIC() })
-    .select("status priceCents photo.pathname")
+    .select(`${SOFT_FIELDS} photo.pathname`)
     .session(session)
-    .lean<{ _id: unknown; status: ItemStatus; priceCents: number; photo?: { pathname?: string } | null }>();
+    .lean<SoftItem & { status: ItemStatus; priceCents: number; photo?: { pathname?: string } | null }>();
   if (!existing) {
     const [item] = await Item.create(
       [
@@ -186,6 +186,8 @@ export async function shareApprovedInSession(
           ...(v.ageGrade ? { ageGrade: v.ageGrade } : {}),
           ...(v.photo ? { photo: v.photo } : {}),
           favorite: { source: "request", ...listing, addedBy: v.adminId },
+          offers: [offer],
+          soft: adminSoft(v.priceCents, v.now),
         },
       ],
       { session },
@@ -196,10 +198,29 @@ export async function shareApprovedInSession(
   }
   const itemId = String(existing._id);
   if (existing.status === "archived") return { itemId, outcome: "kept_unshared" };
+  // The listing may hold OTHER retailers' offers too: this approval refreshes the one for its own link (same product
+  // key = same link) and the price is recomputed over all of them (highest validated + buffer), so a fresh human
+  // check of the cheaper retailer never drops the price below a dearer validated offer.
+  const before = await itemOffers(existing);
+  const offers: OfferRow[] = before.some((o) => o.key === offer.key) ? before.map((o) => (o.key === offer.key ? offer : o)) : [offer, ...before].slice(0, SOFT_PRICE_MAX_OFFERS);
+  const priced = adminPrice(offers, v.buffer, v.now);
+  if (!priced) throw new FavoriteChanged();
   const r = await Item.updateOne(
     { _id: itemId, status: existing.status, priceCents: existing.priceCents },
     {
-      $set: { priceCents: v.priceCents, inventory: FAVORITE_STOCK, status: "active", "favorite.checkedAt": v.now, "favorite.listPriceCents": v.listPriceCents, "favorite.taxShipCents": v.taxShipCents, "favorite.bufferBps": PHOTO_GIFT_BUFFER_BPS, "favorite.failCount": 0, ...(existing.photo?.pathname || !v.photo ? {} : { photo: v.photo }) },
+      $set: {
+        priceCents: priced.priceCents,
+        inventory: FAVORITE_STOCK,
+        status: "active",
+        offers,
+        soft: adminSoft(priced.priceCents, v.now),
+        "favorite.checkedAt": v.now,
+        "favorite.listPriceCents": priced.listPriceCents,
+        "favorite.taxShipCents": priced.taxShipCents,
+        "favorite.bufferBps": v.buffer.bps,
+        "favorite.failCount": 0,
+        ...(existing.photo?.pathname || !v.photo ? {} : { photo: v.photo }),
+      },
       $unset: { "favorite.flagReason": "", "favorite.flaggedAt": "" },
     },
     { session, runValidators: true },
@@ -208,7 +229,7 @@ export async function shareApprovedInSession(
   // let approvePhotoGift answer "changed" (the admin reloads and approves again; nothing half-written).
   if (r.modifiedCount !== 1) throw new FavoriteChanged();
   await AuditLog.create(
-    [{ actorUserId: v.adminId, action: "shop.reprice", targetType: "item", targetId: itemId, details: { via: "approve", requestId: v.requestId, from: existing.priceCents, to: v.priceCents, fromStatus: existing.status, toStatus: "active" } }],
+    [{ actorUserId: v.adminId, action: "shop.reprice", targetType: "item", targetId: itemId, details: { via: "approve", requestId: v.requestId, from: existing.priceCents, to: priced.priceCents, fromStatus: existing.status, toStatus: "active" } }],
     { session },
   );
   return { itemId, outcome: "refreshed" };
@@ -274,7 +295,12 @@ export async function addToShop(adminId: string, raw: unknown, deps: PictureDeps
   if (await Item.exists({ storeId: houseId, seasonYear, productKey: key, ...PUBLIC() })) return { ok: false, error: "exists" };
   const pic = await fetchSellerPicture(v.imageUrl, v.retailer, houseId, deps);
   if (!pic.ok) return { ok: false, error: "image", detail: pic.detail };
-  const priceCents = photoGiftPriceCents(v.listPriceCents, v.taxShipCents);
+  // Soft prices: the admin's link is the item's first OFFER; the price = highest validated offer + the admin-set buffer.
+  const buffer = await getPriceBuffer();
+  const offer = adminOffer({ retailer: v.retailer, url: v.productUrl, listPriceCents: v.listPriceCents, taxShipCents: v.taxShipCents }, admin, now);
+  const priced = offer ? adminPrice([offer], buffer, now) : null;
+  if (!offer || !priced) return { ok: false, error: "invalid" };
+  const priceCents = priced.priceCents;
   try {
     const itemId = await withTransaction(async (session) => {
       const [item] = await Item.create(
@@ -292,14 +318,16 @@ export async function addToShop(adminId: string, raw: unknown, deps: PictureDeps
             productKey: key,
             ...(v.ageGrade !== "unknown" ? { ageGrade: v.ageGrade } : {}),
             ...(pic.photo ? { photo: pic.photo } : {}),
-            favorite: { source: "shop", checkedAt: now, listPriceCents: v.listPriceCents, taxShipCents: v.taxShipCents, bufferBps: PHOTO_GIFT_BUFFER_BPS, failCount: 0, addedBy: admin },
+            favorite: { source: "shop", checkedAt: now, listPriceCents: v.listPriceCents, taxShipCents: v.taxShipCents, bufferBps: buffer.bps, failCount: 0, addedBy: admin },
+            offers: [offer],
+            soft: adminSoft(priceCents, now),
           },
         ],
         { session },
       );
       const id = String(item!._id);
       await AuditLog.create(
-        [{ actorUserId: admin, action: "shop.add", targetType: "item", targetId: id, details: { source: "shop", retailer: v.retailer, listPriceCents: v.listPriceCents, taxShipCents: v.taxShipCents, bufferBps: PHOTO_GIFT_BUFFER_BPS, priceCents, ageGrade: v.ageGrade, notBlocked: v.notBlocked, inStock: v.inStock, recallCheckedOn: v.recallCheckedOn, picture: !!pic.photo } }],
+        [{ actorUserId: admin, action: "shop.add", targetType: "item", targetId: id, details: { source: "shop", retailer: v.retailer, listPriceCents: v.listPriceCents, taxShipCents: v.taxShipCents, bufferBps: buffer.bps, bufferMinCents: buffer.minCents, priceCents, ageGrade: v.ageGrade, notBlocked: v.notBlocked, inStock: v.inStock, recallCheckedOn: v.recallCheckedOn, picture: !!pic.photo } }],
         { session },
       );
       return id;
@@ -359,16 +387,26 @@ export async function repriceFavorite(adminId: string, rawItemId: string, raw: u
   await connectDb();
   const houseId = await getHouseStoreId();
   if (!houseId) return { ok: false, error: "notFound" };
-  const it = await Item.findOne({ _id: id, storeId: houseId, ...PUBLIC() }).select("status priceCents").lean<{ status: ItemStatus; priceCents: number }>();
+  const it = await Item.findOne({ _id: id, storeId: houseId, ...PUBLIC() }).select(SOFT_FIELDS).lean<SoftItem & { status: ItemStatus; priceCents: number }>();
   if (!it) return { ok: false, error: "notFound" };
   if (it.priceCents !== v.seenPriceCents) return { ok: false, error: "changed" };
-  const priceCents = photoGiftPriceCents(v.listPriceCents, v.taxShipCents);
+  // Soft prices: the form re-prices the item's FIRST offer (the link the admin opens from this row). Offers of other
+  // retailers stay as they are, and the price is the highest validated one of them all + the buffer. An offer the
+  // last check could not validate (out of stock, third-party seller...) stays ignored until its own page is fine again.
+  const before = await itemOffers(it);
+  const first = before[0];
+  const fresh = first ? adminOffer({ retailer: first.retailer, url: first.url, listPriceCents: v.listPriceCents, taxShipCents: v.taxShipCents }, admin, now) : null;
+  const buffer = await getPriceBuffer();
+  const offers = fresh ? [fresh, ...before.slice(1)] : [];
+  const priced = adminPrice(offers, buffer, now);
+  if (!fresh || !priced) return { ok: false, error: "invalid" };
+  const priceCents = priced.priceCents;
   const toStatus = it.status === "hidden" ? "active" : it.status;
-  return withTransaction(async (session) => {
+  const done = await withTransaction(async (session) => {
     const r = await Item.updateOne(
       { _id: id, storeId: houseId, status: it.status, priceCents: v.seenPriceCents, ...PUBLIC() },
       {
-        $set: { priceCents, inventory: FAVORITE_STOCK, status: toStatus, "favorite.checkedAt": now, "favorite.listPriceCents": v.listPriceCents, "favorite.taxShipCents": v.taxShipCents, "favorite.bufferBps": PHOTO_GIFT_BUFFER_BPS, "favorite.failCount": 0 },
+        $set: { priceCents, inventory: FAVORITE_STOCK, status: toStatus, offers, soft: adminSoft(priceCents, now), "favorite.checkedAt": now, "favorite.listPriceCents": priced.listPriceCents, "favorite.taxShipCents": priced.taxShipCents, "favorite.bufferBps": buffer.bps, "favorite.failCount": 0 },
         $unset: { "favorite.flagReason": "", "favorite.flaggedAt": "" },
       },
       { session, runValidators: true },
@@ -380,99 +418,9 @@ export async function repriceFavorite(adminId: string, rawItemId: string, raw: u
     );
     return { ok: true, priceCents } as const;
   });
-}
-
-// ── The daily re-check (family app /api/cron/money) ──────────────────────────────────────────────────────────────
-
-export type RecheckTotals = { skipped?: "seasonNotOpen" | "switchOff"; checked: number; fresh: number; retry: number; hidden: number; changed: number; left: number };
-
-/** Total time the job may spend on re-checks per run (the whole cron has 300 s; money steps come first). */
-const RECHECK_TIME_BUDGET_MS = 90_000;
-/** Don't START a re-check with less time than this left in the budget (a normal page check takes ~10-30 s). */
-const RECHECK_MIN_START_MS = 20_000;
-
-/**
- * Daily, cost-capped (FAVORITE_RECHECK_PER_RUN pages, a time budget): every SHARED public item whose last check is
- * older than FAVORITE_RECHECK_DAYS gets its own product page fetched (web fetch only). recheckVerdict decides:
- * fresh → only the check date moves (NEVER the price); over the stored price / out of stock / FAVORITE_RECHECK_MAX_FAILS
- * failed fetches in a row → HIDDEN + flagged for the admin's re-price; one failure → tried again tomorrow. Wish-list
- * rows already made are never touched (they follow the S5 re-price / substitute rules at buying time). Each check is
- * audited (shop.recheck: verdict + cents, no links). Only while the season is open and the switch is on (no adds
- * otherwise, so no money is spent). `itemIds` limits it (E2E on a shared dev database).
- */
-export async function recheckFavorites(now = new Date(), { client, itemIds, limit = FAVORITE_RECHECK_PER_RUN, timeBudgetMs = RECHECK_TIME_BUDGET_MS }: { client?: VisionMessagesClient; itemIds?: string[]; limit?: number; timeBudgetMs?: number } = {}): Promise<RecheckTotals> {
-  const totals: RecheckTotals = { checked: 0, fresh: 0, retry: 0, hidden: 0, changed: 0, left: 0 };
-  await connectDb();
-  const season = await getSeasonState(now);
-  if (season.phase !== "open") return { ...totals, skipped: "seasonNotOpen" };
-  if (!(await photoGiftsSwitchOn())) return { ...totals, skipped: "switchOff" };
-  const houseId = await getHouseStoreId();
-  if (!houseId) return totals;
-  const filter = {
-    storeId: houseId,
-    seasonYear: season.year,
-    status: "active" as const,
-    ...PUBLIC(),
-    "favorite.checkedAt": trusted({ $lt: daysAgo(now, FAVORITE_RECHECK_DAYS) }),
-    ...(itemIds ? { _id: trusted({ $in: itemIds }) } : {}),
-  };
-  const cap = Math.max(0, Math.min(Math.floor(limit) || 0, FAVORITE_RECHECK_PER_RUN));
-  // Mongo reads .limit(0) as "no limit": a zero budget must mean NO pages fetched (each one costs an API call).
-  if (cap === 0) return totals;
-  const rows = await Item.find(filter)
-    .sort({ "favorite.checkedAt": 1, _id: 1 })
-    .limit(cap)
-    .select("name retailer productUrl priceCents favorite.checkedAt favorite.taxShipCents favorite.failCount")
-    .lean<{ _id: unknown; name: string; retailer?: string; productUrl?: string; priceCents: number; favorite: { checkedAt: Date; taxShipCents?: number; failCount?: number } }[]>();
-  const started = Date.now();
-  for (let i = 0; i < rows.length; i++) {
-    const it = rows[i]!;
-    // S6 review: the budget bounds the WHOLE step, not just when an item may start. Each fetch gets only the time
-    // that is left (recheckListing totalTimeoutMs), and an item is not started with less than RECHECK_MIN_START_MS
-    // left: a fetch cut that short would likely "fail" and count against a listing that is fine.
-    const remaining = timeBudgetMs - (Date.now() - started);
-    if (remaining <= 0 || remaining < Math.min(RECHECK_MIN_START_MS, timeBudgetMs / 2)) {
-      totals.left = rows.length - i;
-      break;
-    }
-    const id = String(it._id);
-    const failsBefore = it.favorite.failCount ?? 0;
-    // A row with a broken retailer/link can't be fetched: that is a failed check (never sent anywhere).
-    const reading =
-      isRetailerId(it.retailer) && it.productUrl
-        ? await recheckListing({ retailer: it.retailer, url: it.productUrl, title: it.name }, { client, totalTimeoutMs: remaining })
-        : ({ kind: "failed" } as const);
-    const verdict = recheckVerdict({ priceCents: it.priceCents, taxShipCents: it.favorite.taxShipCents ?? 0 }, reading, failsBefore, FAVORITE_RECHECK_MAX_FAILS);
-    const seenCents = reading.kind === "read" ? reading.priceCents : null;
-    totals.checked += 1;
-    const failed = verdict === "retry" || verdict === "fetch_failed";
-    const update =
-      verdict === "fresh"
-        ? { $set: { "favorite.checkedAt": now, "favorite.failCount": 0, ...(seenCents !== null ? { "favorite.lastSeenCents": seenCents } : {}) } }
-        : verdict === "retry"
-          ? { $set: { "favorite.failCount": failsBefore + 1 } }
-          : {
-              $set: {
-                status: "hidden",
-                "favorite.flagReason": verdict as FavoriteFlagReason,
-                "favorite.flaggedAt": now,
-                "favorite.failCount": failed ? failsBefore + 1 : failsBefore,
-                ...(seenCents !== null ? { "favorite.lastSeenCents": seenCents } : {}),
-              },
-            };
-    // Compare-and-set on what we read: an admin re-pricing or un-sharing meanwhile wins (counted as "changed").
-    const done = await withTransaction(async (session) => {
-      const r = await Item.updateOne({ _id: id, status: "active", priceCents: it.priceCents, "favorite.checkedAt": it.favorite.checkedAt, ...PUBLIC() }, update, { session, runValidators: true });
-      if (r.modifiedCount !== 1) return false;
-      await AuditLog.create([{ action: "shop.recheck", targetType: "item", targetId: id, details: { verdict, seenCents, priceCents: it.priceCents, failCount: failed ? failsBefore + 1 : 0 } }], { session });
-      return true;
-    });
-    if (!done) totals.changed += 1;
-    else if (verdict === "fresh") totals.fresh += 1;
-    else if (verdict === "retry") totals.retry += 1;
-    else totals.hidden += 1;
-  }
-  return totals;
+  // P2: children saving for this item follow the new price (their gift may now fund, or need a little more).
+  if (done.ok) await priceChanged(id, now);
+  return done;
 }
 
 /** The age grade an approved photo request gives its public listing ("unknown" = none). */

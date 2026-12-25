@@ -51,6 +51,16 @@ const platformSettingsSchema = new Schema(
       family: { type: String, match: /^[0-9a-f]{8}$/ },
       at: { type: Date },
     },
+    /**
+     * ELF SHOP PRICE BUFFER (soft prices, owner 2026-12-25 "we don't have enough margin to pay around"): added on top
+     * of the highest validated retailer offer by the ONE pricing function (@repo/lib/soft-price). A percentage (basis
+     * points) with a floor in cents. Missing = the defaults in @repo/lib/limits. Bounds are enforced by the settings
+     * service (Zod) and again here.
+     */
+    priceBuffer: {
+      bps: { type: Number, min: 0, max: 10_000, validate: isSafeInt },
+      minCents: { type: Number, min: 0, max: 100_000, validate: isSafeInt },
+    },
     updatedByUserId: objectId("User", false),
   },
   { timestamps: true, versionKey: false },

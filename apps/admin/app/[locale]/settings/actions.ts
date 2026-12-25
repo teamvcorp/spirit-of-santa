@@ -9,7 +9,7 @@ import { randomUUID } from "node:crypto";
 import { refresh } from "next/cache";
 import { requireRole } from "@repo/auth";
 import { sendPendingReceipts } from "@repo/payments/receipts";
-import { percentToBps, setPhotoGiftsEnabled, updatePlatformSettings } from "@repo/payments/settings";
+import { percentToBps, setPhotoGiftsEnabled, updatePlatformSettings, updatePriceBuffer } from "@repo/payments/settings";
 import { parseDollarsToCents } from "@repo/lib/format";
 import { authOptions } from "@/auth";
 
@@ -64,6 +64,26 @@ export async function snapSwitchAction(_prev: SnapSwitchState, fd: FormData): Pr
   const to = fd.get("to") === "on";
   const r = await setPhotoGiftsEnabled(admin.id, from, to);
   if (!r.ok) return { status: "error", error: r.error, nonce: randomUUID() };
+  refresh();
+  return { status: "done", nonce: randomUUID() };
+}
+
+export type BufferState = { status: "idle" | "done" | "error"; error?: "buffer"; values?: { percent: string; min: string }; nonce?: string };
+
+/**
+ * Elf Shop price buffer (soft prices, owner 2026-12-25). A whole percentage and a minimum in dollars; the service
+ * checks the bounds again (Zod) and writes the audit row. Nothing is re-priced here (see updatePriceBuffer).
+ */
+export async function saveBufferAction(_prev: BufferState, fd: FormData): Promise<BufferState> {
+  const admin = await requireRole(authOptions, "admin");
+  const values = { percent: str(fd, "percent").trim().slice(0, 6), min: str(fd, "min").trim().slice(0, 12) };
+  const fail = (): BufferState => ({ status: "error", error: "buffer", values, nonce: randomUUID() });
+  // Whole percent only ("12", not "12.5"): simple to read back, and bps = percent × 100 without any float.
+  if (!/^\d{1,2}$/.test(values.percent)) return fail();
+  const minCents = values.min === "" ? 0 : parseDollarsToCents(values.min);
+  if (minCents === null) return fail();
+  const r = await updatePriceBuffer(admin.id, { bps: Number(values.percent) * 100, minCents });
+  if (!r.ok) return fail();
   refresh();
   return { status: "done", nonce: randomUUID() };
 }

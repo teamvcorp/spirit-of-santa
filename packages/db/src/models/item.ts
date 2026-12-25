@@ -22,6 +22,8 @@ import {
   PRODUCT_URL_MAX,
   RETAILER_IDS,
 } from "@repo/lib/photo-gifts";
+import { OFFER_VERDICTS } from "@repo/lib/soft-price";
+import { SOFT_PRICE_MAX_OFFERS } from "@repo/lib/limits";
 
 /**
  * S6: the admin-checked listing behind a PUBLIC house item (Kids' favorite / Elf Shop). Every figure is admin-typed
@@ -44,6 +46,68 @@ const favoriteSchema = new Schema(
     /** The retail price the last re-check read (admin information only). */
     lastSeenCents: centsField(false),
     addedBy: objectId("User", false),
+  },
+  { _id: false },
+);
+
+/**
+ * SOFT PRICES (owner 2026-12-25, docs/plans/soft-prices.md): ONE retailer offer of a house item. An Elf Shop item
+ * holds up to SOFT_PRICE_MAX_OFFERS of them (the same product at several retailers); our price is the HIGHEST
+ * validated one + the admin's buffer (@repo/lib/soft-price softPrice, the only place that computes it).
+ * `key` = productKey(url): one offer per retailer product. taxShipCents is admin-typed and never changed by a page
+ * read; listPriceCents is the retailer's own price at the last VALIDATED read; lastSeenCents is whatever the last read
+ * saw (also when it did not validate: admin information only).
+ */
+const offerSchema = new Schema(
+  {
+    retailer: { type: String, enum: RETAILER_IDS, required: true },
+    url: {
+      type: String,
+      required: true,
+      trim: true,
+      maxlength: PRODUCT_URL_MAX,
+      validate: {
+        validator(this: { retailer?: string }, v: string) {
+          return isRetailerProductUrl(v, isRetailerId(this.retailer) ? this.retailer : undefined);
+        },
+        message: "offer url must be an https link on the retailer's own site",
+      },
+    },
+    key: { type: String, required: true, maxlength: 600 },
+    listPriceCents: { ...centsField(false), min: 1 },
+    taxShipCents: { ...centsField(false), default: 0 },
+    checkedAt: Date,
+    verdict: { type: String, enum: OFFER_VERDICTS, required: true },
+    lastSeenCents: centsField(false),
+    addedBy: objectId("User", false),
+  },
+  { _id: false },
+);
+
+/**
+ * SOFT PRICES: the price state of a house item (public listing OR a child's private photo gift).
+ *  confirmedCents / confirmedAt  the last price a HUMAN admin confirmed. The 20% automatic-move limit is measured
+ *                                from it, so repeated automatic steps can never walk the price away.
+ *  checkedAt     last time EVERY offer was read and the price decided (rule 7 "funding freshness" reads this).
+ *  priorityAt    a child has enough Christmas Magic and waits for a check: this item is checked first (rule 7).
+ *  flagReason / flaggedAt / pendingCents  hidden for the admin's review; pendingCents = the price the check wanted
+ *                                (price_jump). The stored priceCents is NOT changed until an admin accepts.
+ *  failCount     checks in a row where no page could be read.
+ *  checkingAt    a check is running right now (a short claim so two runs never pay for the same pages twice).
+ * Old items have none of this: they are read as one offer from retailer / productUrl / favorite.* (see
+ * @repo/families/soft-price itemOffers), no data migration.
+ */
+const softSchema = new Schema(
+  {
+    confirmedCents: { ...centsField(false), min: 1 },
+    confirmedAt: Date,
+    checkedAt: Date,
+    priorityAt: Date,
+    pendingCents: { ...centsField(false), min: 1 },
+    flagReason: { type: String, enum: FAVORITE_FLAG_REASONS },
+    flaggedAt: Date,
+    failCount: { type: Number, default: 0, min: 0 },
+    checkingAt: Date,
   },
   { _id: false },
 );
@@ -146,6 +210,13 @@ const itemSchema = new Schema(
     productKey: { type: String, maxlength: 600 },
     ageGrade: { type: String, enum: PHOTO_AI_AGE_GRADES },
     favorite: { type: favoriteSchema, default: undefined },
+    /** Soft prices (house items only): the retailer offers and the price state. See offerSchema / softSchema above. */
+    offers: {
+      type: [offerSchema],
+      default: undefined,
+      validate: { validator: (v: unknown[] | undefined) => v == null || v.length <= SOFT_PRICE_MAX_OFFERS, message: "too many offers" },
+    },
+    soft: { type: softSchema, default: undefined },
     status: {
       type: String,
       enum: ITEM_STATUSES,
@@ -180,6 +251,11 @@ itemSchema.index({ privateForKidId: 1 }, { partialFilterExpression: { privateFor
 itemSchema.index({ seasonYear: 1, productKey: 1 }, { unique: true, name: "favorite_product_1", partialFilterExpression: { "favorite.source": { $exists: true } } });
 // S6: house items by product (counts, Most wished). Partial: partner items have no key.
 itemSchema.index({ productKey: 1, seasonYear: 1 }, { partialFilterExpression: { productKey: { $exists: true } } });
+
+// Soft prices: items a child is waiting on for a price check (rule 7 priority queue). Partial: only the few items
+// that have the field (it is $unset when the check is done), so the index stays tiny however many items exist.
+// Production: the owner runs `npm run db:sync-indexes` once (the job also works without it, just slower).
+itemSchema.index({ "soft.priorityAt": 1 }, { partialFilterExpression: { "soft.priorityAt": { $exists: true } } });
 
 export type ItemDoc = InferSchemaType<typeof itemSchema>;
 export const Item = (models.Item ??

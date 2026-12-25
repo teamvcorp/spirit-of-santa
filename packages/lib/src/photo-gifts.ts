@@ -351,7 +351,9 @@ export function isRetailerImageUrl(raw: unknown, retailer: RetailerId): boolean 
 }
 
 /**
- * THE price formula (owner: the AI never sets a price; the server computes it from admin-confirmed figures):
+ * The ORIGINAL one-link price formula. Since soft prices (2026-12-25) every real price is computed by
+ * @repo/lib/soft-price (softPrice / bufferedPriceCents) with the ADMIN-SET buffer from PlatformSettings; this function
+ * is kept only as the forms' typo guard (checkTotal below) and for the tests that prove both give the same figure.
  *   price = ceil( (retail + tax/shipping) × (1 + buffer) ), in whole cents.
  * Integer arithmetic only (no float rounding): the buffer is in basis points (PHOTO_GIFT_BUFFER_BPS 1000 = 10%).
  * e.g. $99.99 + $8.00 = 10799 → 10799 × 11000 / 10000 = 11878.9 → 11879 ($118.79).
@@ -517,8 +519,13 @@ export function ageGradesFor(filter: GiftAgeFilter): string[] {
   return [filter, "all_ages"];
 }
 
-/** Why the daily re-check (or nothing yet) hid a public house item: the admin re-prices it on /shop. */
-export const FAVORITE_FLAG_REASONS = ["over_price", "out_of_stock", "fetch_failed"] as const;
+/**
+ * Why a price check hid a house item for the admin's review on /shop. Soft prices (2026-12-25) added the last two:
+ * price_jump = the validated price moved further than SOFT_PRICE_AUTO_MOVE_BPS from the admin-confirmed one (the old
+ * price stays until an admin accepts); no_valid_offer = no retailer offer passed validation. over_price is only found
+ * on items flagged before soft prices.
+ */
+export const FAVORITE_FLAG_REASONS = ["over_price", "out_of_stock", "fetch_failed", "price_jump", "no_valid_offer"] as const;
 export type FavoriteFlagReason = (typeof FAVORITE_FLAG_REASONS)[number];
 /** Where a public house item came from: an approved child's photo request, or the admin's "Add to shop". */
 export const FAVORITE_SOURCES = ["request", "shop"] as const;
@@ -578,23 +585,5 @@ export const favoriteRepriceSchema = z
 export type FavoriteRepriceInput = z.infer<typeof favoriteRepriceSchema>;
 
 /** What the daily re-check read on the product page (or that it could not read it). */
-export type RecheckReading = { kind: "read"; priceCents: number | null; inStock: boolean | null; samePage: boolean } | { kind: "failed" };
-/**
- * fresh = still covered and in stock (only the check date moves; the price NEVER changes automatically) ·
- * over_price / out_of_stock / fetch_failed = HIDE the public item and flag it for the admin · retry = one failure, try
- * again tomorrow.
- */
-export type RecheckVerdict = "fresh" | "retry" | FavoriteFlagReason;
-
-/**
- * PURE rule for the daily re-check (S6). `stored.priceCents` is what families pay (retail + tax/shipping + the 10%
- * buffer); the buffer exists to absorb small rises, so the item is hidden only when the NEW retail price + the stored
- * tax/shipping no longer fits inside the stored price. A page we couldn't read (or a different product, or no price)
- * counts as a failure; `maxFails` in a row hide it.
- */
-export function recheckVerdict(stored: { priceCents: number; taxShipCents: number }, reading: RecheckReading, failsBefore: number, maxFails: number): RecheckVerdict {
-  if (reading.kind === "failed" || !reading.samePage || reading.priceCents === null) return failsBefore + 1 >= maxFails ? "fetch_failed" : "retry";
-  if (reading.inStock === false) return "out_of_stock";
-  if (reading.priceCents + stored.taxShipCents > stored.priceCents) return "over_price";
-  return "fresh";
-}
+/** firstParty (soft prices): true = the retailer ITSELF sells and ships it; false = a marketplace seller; null = the page doesn't say. */
+export type RecheckReading = { kind: "read"; priceCents: number | null; inStock: boolean | null; samePage: boolean; firstParty: boolean | null } | { kind: "failed" };

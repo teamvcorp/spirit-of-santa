@@ -15,8 +15,9 @@
  */
 import "server-only";
 import { connectDb, Item, toObjectId, trusted } from "@repo/db";
-import { ageGradesFor, isListingStale, isRetailerId, isRetailerProductUrl, type FavoriteFlagReason, type FavoriteSource, type RetailerId } from "@repo/lib/photo-gifts";
-import { PHOTO_GIFT_LISTING_DAYS } from "@repo/lib/limits";
+import { ageGradesFor, isRetailerId, isRetailerProductUrl, type FavoriteFlagReason, type FavoriteSource, type RetailerId } from "@repo/lib/photo-gifts";
+import { FAVORITE_RECHECK_DAYS, PHOTO_GIFT_LISTING_DAYS } from "@repo/lib/limits";
+import { offersOfItem, softPrice, type OfferIgnoredReason, type OfferVerdict } from "@repo/lib/soft-price";
 import { DAY_MS } from "@repo/lib/time";
 import { getHouseStoreId } from "@repo/stores/house-store";
 import { getSeasonState } from "@repo/stores/season";
@@ -184,9 +185,9 @@ export type ShopRow = {
   source: FavoriteSource;
   checkedAt: Date | null;
   /**
-   * Shared, but families do NOT see it right now: its price check is older than PHOTO_GIFT_LISTING_DAYS
-   * (isListingStale, the same rule as kidsFavorites and the add gate). It shows again after the daily re-check reaches
-   * it or the admin re-prices it. Typical right after the Jan 1 copy (owner 2026-12-22: items stay year to year).
+   * Shared, and its routine price check is DUE (older than FAVORITE_RECHECK_DAYS): the daily job will read its pages
+   * again. Since soft prices (2026-12-25) families still see it and may add it; a gift only becomes fully funded on a
+   * price validated within the funding window (rule 7). Typical right after the Jan 1 copy.
    */
   priceCheckDue: boolean;
   flagReason: FavoriteFlagReason | null;
@@ -194,12 +195,36 @@ export type ShopRow = {
   ageGrade: string | null;
   photoUrl: string | null;
   kids: number;
+  /** Soft prices: every retailer offer of the item (an old one-link item shows its one link as one offer). */
+  offers: ShopOffer[];
+  /** The last price an admin confirmed (the 20% automatic limit is measured from it). */
+  confirmedCents: number;
+  /** price_jump: the price the check found; the admin accepts it or keeps the old one. */
+  pendingCents: number | null;
+  /** A child has enough Christmas Magic and waits for this item's price check (rule 7). */
+  waitingCheck: boolean;
+};
+
+/** One offer on the admin's item form. `ignored` = why it does not count toward the price right now (null = it counts). */
+export type ShopOffer = {
+  key: string;
+  retailer: RetailerId;
+  /** Re-checked against the allowlist: hand-made data never renders as a link. */
+  url: string | null;
+  listPriceCents: number | null;
+  taxShipCents: number;
+  lastSeenCents: number | null;
+  checkedAt: Date | null;
+  verdict: OfferVerdict;
+  ignored: OfferIgnoredReason | null;
+  /** This offer is the highest validated one: it sets the price. */
+  setsPrice: boolean;
 };
 
 /**
  * Admin /shop: every PUBLIC house item this season, with fresh totals. Order = what needs the admin first: flagged
- * (hidden by the re-check), then shared ones whose price check is due (families can't see them), then the other shared
- * ones, then unshared.
+ * (hidden by a price check), then shared ones whose routine price check is due, then the other shared ones, then
+ * unshared.
  */
 export async function adminShopItems(now = new Date()): Promise<ShopRow[]> {
   await connectDb();
@@ -208,7 +233,7 @@ export async function adminShopItems(now = new Date()): Promise<ShopRow[]> {
   const items = await Item.find({ storeId: houseId, seasonYear: year, privateForKidId: null, "favorite.source": trusted({ $type: "string" }) })
     .sort({ createdAt: -1 })
     .limit(1000)
-    .select("name nameEs priceCents retailer productUrl productKey status favorite ageGrade photo.url")
+    .select("name nameEs priceCents retailer productUrl productKey status favorite ageGrade photo.url offers soft")
     .lean<
       {
         _id: unknown;
@@ -222,6 +247,8 @@ export async function adminShopItems(now = new Date()): Promise<ShopRow[]> {
         ageGrade?: string;
         photo?: { url?: string } | null;
         favorite: { source: FavoriteSource; checkedAt?: Date; listPriceCents?: number; taxShipCents?: number; flagReason?: FavoriteFlagReason; lastSeenCents?: number };
+        offers?: { retailer: string; url: string; key: string; listPriceCents?: number; taxShipCents?: number; checkedAt?: Date; verdict: string; lastSeenCents?: number }[];
+        soft?: { confirmedCents?: number; pendingCents?: number; flagReason?: FavoriteFlagReason; priorityAt?: Date; checkedAt?: Date };
       }[]
     >();
   const counts = await wishedByCounts(items.flatMap((i) => (i.productKey ? [i.productKey] : [])), year, { fresh: true });
@@ -231,6 +258,11 @@ export async function adminShopItems(now = new Date()): Promise<ShopRow[]> {
     .map((i): ShopRow => {
       const retailer = isRetailerId(i.retailer) ? i.retailer : null;
       const share = shareStateOf(i.status, true);
+      // The same pure rule as the price itself decides which offers count (no buffer needed to rank them).
+      const offers = offersOfItem(i);
+      const ranked = softPrice(offers, { buffer: { bps: 0, minCents: 0 }, now });
+      const why = new Map(ranked.ignored.map((x) => [x.index, x.reason]));
+      const checkedAt = i.soft?.checkedAt ?? i.favorite.checkedAt;
       return {
         id: String(i._id),
         name: i.name,
@@ -242,9 +274,24 @@ export async function adminShopItems(now = new Date()): Promise<ShopRow[]> {
         taxShipCents: i.favorite.taxShipCents ?? 0,
         share,
         source: i.favorite.source,
-        checkedAt: i.favorite.checkedAt ? new Date(i.favorite.checkedAt) : null,
-        priceCheckDue: share === "shared" && isListingStale(i.favorite.checkedAt, now),
-        flagReason: i.favorite.flagReason ?? null,
+        checkedAt: checkedAt ? new Date(checkedAt) : null,
+        priceCheckDue: share === "shared" && (!checkedAt || new Date(checkedAt).getTime() < now.getTime() - FAVORITE_RECHECK_DAYS * DAY_MS),
+        flagReason: i.soft?.flagReason ?? i.favorite.flagReason ?? null,
+        offers: offers.map((o, index) => ({
+          key: o.key,
+          retailer: o.retailer,
+          url: isRetailerProductUrl(o.url, o.retailer) ? o.url : null,
+          listPriceCents: o.listPriceCents,
+          taxShipCents: o.taxShipCents,
+          lastSeenCents: o.lastSeenCents ?? null,
+          checkedAt: o.checkedAt ? new Date(o.checkedAt) : null,
+          verdict: o.verdict,
+          ignored: why.get(index) ?? null,
+          setsPrice: ranked.ok && ranked.winner === index,
+        })),
+        confirmedCents: i.soft?.confirmedCents ?? i.priceCents ?? 0,
+        pendingCents: i.soft?.pendingCents ?? null,
+        waitingCheck: !!i.soft?.priorityAt,
         lastSeenCents: i.favorite.lastSeenCents ?? null,
         ageGrade: i.ageGrade ?? null,
         photoUrl: i.photo?.url ?? null,

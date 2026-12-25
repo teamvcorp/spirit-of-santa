@@ -35,9 +35,12 @@
  *  5d. Elf Shop (owner 2026-12-22), Jan 1 – Mar 31 like the partner catalogue copy: last season's PUBLIC Elf Shop items
  *     are copied into the new season once (copyElfShopCatalog: shared + flagged-hidden ones; never private photo gifts,
  *     never un-shared ones; idempotent). So the shop stays year to year.
- *  6. Snap a Gift S6: re-check the price/stock of shared Kids' favorites (at most FAVORITE_RECHECK_PER_RUN product pages,
- *     90 s budget; open season + switch on only). Hides (flags) an item whose price no longer covers the retailer's or
- *     that is gone; never changes a price; never touches wish-list rows. Runs after the catalog copy: never crowds out the rest.
+ *  6. Elf Shop SOFT PRICES (owner 2026-12-25, docs/plans/soft-prices.md): the price check (runPriceChecks). First the
+ *     items a child is waiting on, then shared items whose check is older than FAVORITE_RECHECK_DAYS; at most
+ *     SOFT_PRICE_LOOKUPS_PER_RUN paid page reads and a 90 s budget. The price follows the HIGHEST validated retailer
+ *     offer + the admin's buffer, at most 20% from the last admin-confirmed price; beyond that (or with no valid
+ *     offer) the item is hidden for the admin and its old price stays. A fully funded gift never changes.
+ *     Runs after the catalog copy: never crowds out the rest.
  * Called by Vercel Cron (apps/family/vercel.json) with `Authorization: Bearer <CRON_SECRET>`;
  * anyone else gets 401 (one shared check: lib/cron-auth.ts). Vercel Hobby: up to 100 cron jobs per project, each at
  * most once a day, run "within the scheduled UTC hour" (docs/vendor/web-push.md §7). The family app has two: this one
@@ -58,7 +61,7 @@ import { closeUnfunded } from "@repo/wishlists/payup";
 import { sendFamilyDigests, sendSeasonReminders } from "@repo/families/digest";
 import { syncPendingNews } from "@repo/auth/news";
 import { expirePhotoGifts, retryReadyPhotoGifts } from "@repo/families/photo-gift-admin";
-import { recheckFavorites } from "@repo/families/elf-shop";
+import { runPriceChecks } from "@repo/families/soft-price";
 import { purgePhotoGiftData } from "@repo/families/photo-gift-cleanup";
 import { purgeUnneededAddresses, sendFamilyNotices, sendStoreDigests } from "@repo/wishlists/fulfilment";
 
@@ -139,9 +142,9 @@ export async function GET(request: Request): Promise<Response> {
   // Same window (owner 2026-12-22): the Elf Shop's public items stay year to year. Once per year (a marker on the
   // house store), then one small read per run. BEFORE the re-check below, so that re-check sees the new season's items.
   const elfShop = await settle(() => copyElfShopCatalog());
-  // Snap a Gift S6 (after everything else: optional work with a 90 s budget): Kids' favorites price/stock re-check
-  // (paid AI fetches, capped per run). A hidden item is the job WORKING (the admin re-prices it on /shop), not a failure.
-  const favorites = await settle(() => recheckFavorites());
+  // Elf Shop soft prices (after everything else: optional work with a 90 s budget): the price check (paid AI page
+  // reads, capped per run). A hidden item is the job WORKING (the admin reviews it on /shop), not a failure.
+  const favorites = await settle(() => runPriceChecks());
   const result = {
     // The 8-character one-way code (safe to log; see sealKeyFingerprint), so it can also be compared in Vercel logs.
     addressKey: addressKey.status === "fulfilled" ? addressKey.value.code : "failed",

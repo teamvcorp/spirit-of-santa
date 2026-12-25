@@ -25,7 +25,7 @@
  * (the gate: status ready_needs_magic + this request's item + the parent's CURRENT opt-in + the kill switch) inside
  * that transaction, so the auto-add, the daily retry and the parent's Yes all pass the SAME check.
  *
- * Money rules: the price is computed HERE from admin-typed cents (photoGiftPriceCents); the AI's price is only a hint
+ * Money rules: the price is computed HERE from admin-typed cents (soft-price adminPrice); the AI's price is only a hint
  * shown to the admin. The engine refuses unless BACKED Christmas Magic covers the whole price (it is then secured).
  */
 import "server-only";
@@ -37,7 +37,6 @@ import { sendEmail } from "@repo/email";
 import { localizePath } from "@repo/i18n/paths";
 import { normalizeObjectId } from "@repo/lib/ids";
 import {
-  PHOTO_GIFT_BUFFER_BPS,
   PHOTO_GIFT_FIND_PER_ADMIN_HOUR,
   PHOTO_GIFT_FIND_PER_DAY,
   PHOTO_GIFT_LISTING_DAYS,
@@ -54,7 +53,6 @@ import {
   newestLiveSnapYear,
   oldestLiveSnapYear,
   PHOTO_GIFT_OPEN_STATUSES,
-  photoGiftPriceCents,
   productKey as productKeyOf,
   recallCheckIsRecent,
   snapApprovalMode,
@@ -68,7 +66,7 @@ import {
   type SnapConsentRecord,
 } from "@repo/lib/photo-gifts";
 import { DAY_MS } from "@repo/lib/time";
-import { photoGiftsSwitchOn } from "@repo/payments/settings";
+import { getPriceBuffer, photoGiftsSwitchOn } from "@repo/payments/settings";
 import { shopAddSeason } from "@repo/stores/elf-shop-carry";
 import { getHouseStoreId } from "@repo/stores/house-store";
 import { getSeasonState } from "@repo/stores/season";
@@ -77,6 +75,7 @@ import { findProduct, type VisionMessagesClient } from "@repo/vision";
 import { backedAvailableCentipoints } from "@repo/wishlists/backing";
 import { addPhotoGift, type PhotoGiftAdded, type PhotoGiftGate } from "@repo/wishlists/engine";
 import { dropPicture, FavoriteChanged, fetchSellerPicture, listingAgeGrade, shareApprovedInSession, type PictureDeps, type ShareOutcome } from "./elf-shop.ts";
+import { adminOffer, adminPrice, adminSoft } from "./soft-price.ts";
 
 const HOUR_SECONDS = 3600;
 const DAY_SECONDS = 24 * HOUR_SECONDS;
@@ -337,7 +336,13 @@ export async function approvePhotoGift(adminId: string, rawRequestId: string, ra
   if (snapApprovalMode(req.seasonYear, season) === "refuse") return { ok: false, error: "seasonClosed" };
   const houseId = await getHouseStoreId();
   if (!houseId) return { ok: false, error: "noHouseStore" };
-  const priceCents = photoGiftPriceCents(v.listPriceCents, v.taxShipCents);
+  // Soft prices (owner 2026-12-25): the admin's link is the gift's first retailer OFFER, and the price is the ONE
+  // pricing function's answer (highest validated offer + the admin-set buffer from PlatformSettings, never a constant).
+  const buffer = await getPriceBuffer();
+  const offer = adminOffer({ retailer: v.retailer, url: v.productUrl, listPriceCents: v.listPriceCents, taxShipCents: v.taxShipCents }, admin, now);
+  const priced = offer ? adminPrice([offer], buffer, now) : null;
+  if (!offer || !priced) return { ok: false, error: "invalid" };
+  const priceCents = priced.priceCents;
 
   // S6: the product's identity (Kids' favorites + "Most wished" count one toy once per child). The schema already
   // proved the link is an allowlisted product page, so this is never null in practice.
@@ -375,6 +380,9 @@ export async function approvePhotoGift(adminId: string, rawRequestId: string, ra
             productKey: key,
             ...(ageGrade ? { ageGrade } : {}),
             ...(photo ? { photo } : {}),
+            // Soft prices: the child's private copy follows its offer too (checked when the gift is about to fund).
+            offers: [offer],
+            soft: adminSoft(priceCents, now),
           },
         ],
         { session },
@@ -396,7 +404,7 @@ export async function approvePhotoGift(adminId: string, rawRequestId: string, ra
               url: v.productUrl,
               listPriceCents: v.listPriceCents,
               taxShipCents: v.taxShipCents,
-              bufferBps: PHOTO_GIFT_BUFFER_BPS,
+              bufferBps: buffer.bps,
               priceCents,
               exactMatch: v.exactMatch,
               shareFavorite: v.shareFavorite,
@@ -436,6 +444,7 @@ export async function approvePhotoGift(adminId: string, rawRequestId: string, ra
             priceCents,
             listPriceCents: v.listPriceCents,
             taxShipCents: v.taxShipCents,
+            buffer,
             ageGrade,
             ...(photo ? { photo } : {}),
             now,
@@ -456,7 +465,7 @@ export async function approvePhotoGift(adminId: string, rawRequestId: string, ra
               retailer: v.retailer,
               listPriceCents: v.listPriceCents,
               taxShipCents: v.taxShipCents,
-              bufferBps: PHOTO_GIFT_BUFFER_BPS,
+              bufferBps: buffer.bps,
               priceCents,
               exactMatch: v.exactMatch,
               shareFavorite: v.shareFavorite,

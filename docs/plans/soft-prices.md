@@ -1,0 +1,125 @@
+# Elf Shop soft prices: highest validated retailer price (owner 2026-12-25)
+
+**Status:** P1 built (offers, pure price rule, the daily check, admin screens, buffer setting). P2 - P4 follow.
+Local branch `soft-prices`. Slices P1 -> P4, each built and tested.
+
+## Owner request
+"Price should be soft, meaning that it may change. We should write the function to save the highest validated price
+from our suppliers, which for now would be Amazon or Walmart or other major retailers; this is how we will build the
+Elf Shop. If and when major brands sign up, those gifts have their own pipeline." Then: "go with your suggestions.
+When a list has enough points to fund a gift, prompt for a price check."
+
+## Scope
+ONLY house-store ("Elf Shop") items: admin-added items, Kids' favorites, and one-child photo gifts. Partner stores and
+brands keep their own pipeline (their items, their prices, store app): NOT touched.
+
+## Rules (owner-approved 2026-12-25)
+1. **Several retailers per item.** An Elf Shop item holds a list of retailer offers (retailer, product link, last
+   validated price parts: retail + tax/shipping, checked-at, verdict). Admin can add/remove offers. Existing items
+   start with their one current link as the only offer (migration without a data script if possible: read old shape).
+2. **Our price = the HIGHEST validated offer + the existing buffer rule.** One pure function is the single source
+   (`softPrice(offers, ...)`), server-side only. Points are always recomputed server-side from cents
+   (DOLLARS_PER_POINT in packages/lib/constants.ts; never hard-code).
+3. **"Validated" = all of:** the page is the exact same product, in stock, sold by the retailer itself (not a
+   third-party marketplace seller), from an allow-listed major retailer, and the read is recent. An offer that fails
+   is ignored for the price (and shown to the admin with the reason). No validated offer at all -> the item is hidden
+   for admin review (as today when a price can't be confirmed).
+4. **Automatic moves within a limit.** A re-check may move our price up or down by at most 20% (one constant in
+   packages/lib/limits.ts) from the last ADMIN-confirmed price without a human. Beyond that the item is hidden
+   (flagged) for admin review and the old price stays. Every automatic change is audited (old/new cents, no links
+   needed beyond what audits already hold).
+5. **A child already saving for the gift:** the amount still needed follows the soft price (up or down) until the
+   gift is fully funded. The parent is told when it goes UP (existing daily parent summary email; no new channel;
+   never a push to the child). Points already allocated are never taken back by a price drop that over-funds: decide
+   from the engine how surplus re-flows (existing surplus rules) and state it.
+6. **A fully funded (secured/locked) gift keeps its price. Always.**
+7. **Price check at the moment of funding (owner 2026-12-25).** When a child's points are enough to fully fund an
+   Elf Shop gift and the item's last validated check is older than a short "funding freshness" window (one constant),
+   the gift does NOT lock on the old price: it waits in a visible "checking the price" state, a PRIORITY price check
+   is queued for that item (ahead of the routine daily re-check, still inside the paid-lookup cap), and:
+   - check OK and still covered -> the gift funds and locks at the validated price;
+   - price went up within the limit -> price updates, the gift needs a little more (parent told);
+   - beyond the limit / no validated offer -> hidden for admin review; the admin queue shows "a child is waiting".
+   The paid AI lookup never runs inside a database transaction.
+8. **This replaces the 14-day "price freshness" add gate** for Elf Shop items and photo gifts with the soft-price
+   rule (routine re-check cadence + the funding check). Early (Dec 26-31) snaps need no second manual pricing in
+   January: the funding check does it. Safety attestations + recall check rules are NOT changed.
+9. **Cost control:** each offer read is a paid AI lookup. Keep one per-run cap and time budget (constants); priority
+   (funding) checks first, then oldest-checked. `SOS_FAKE_VISION=1` style fake for tests. No new dependencies.
+10. **Admin UI:** item form lists offers (add/remove link), shows each offer's last verdict and price, our computed
+    price, "waiting for a price check", "a child is waiting", and flagged-beyond-limit review (accept new price /
+    keep / stop sharing). EN + ES.
+11. **Family copy:** gift pages say the Christmas Magic needed can change a little until the gift is fully funded,
+    and show "checking the price" while rule 7 waits. EN + ES. Terms: one sentence if a current sentence promises a
+    fixed price (lawyer packet line).
+
+## Slices
+- **P1 model + pure pricing + admin offers:** offers on the item, softPrice + validation + limit as pure tested
+  functions, admin add/remove offers, routine re-check reads every offer and applies rules 2-4 (no engine change yet).
+- **P2 engine:** needed amount follows the soft price until funded; funding check (rule 7) with the priority queue;
+  locked gifts keep their price; parent summary line; replaces the 14-day gate.
+- **P3 compliance + polish:** Terms/lawyer line, family copy, CODEMAP, page audit, security pass.
+
+## Owner additions (2026-12-25, same day)
+Design rule for both: the amount a gift needs is computed ONCE, server-side:
+**needed = price (Elf Shop: soft price; partner store: the store's price) + wrap fee (if the family's switch is on)**.
+
+### A. Margin protection
+Owner: "we don't have enough margin to pay around; if there were millions of kids we would lose our ass."
+Spirit of Santa must never absorb retailer price moves or lookup costs at scale.
+1. Never lock an Elf Shop gift below (current highest validated price + buffer). The funding check is the gate; if a
+   check cannot be completed the gift WAITS, it never locks on an unverified price. Pay-up: check first, then take
+   the payment for the verified amount.
+2. Buffer: one admin-set default in PlatformSettings (percent + a minimum in cents; audited; bounds), used by the
+   single pricing function. No hard-coded buffer.
+3. Remaining exposure = time between "locked" and "we bought it". Admin "to buy" queue shows per Elf Shop gift: funded
+   price, days since locked, latest validated price if newer; oldest / most drifted first; loud line when the current
+   price is above what was funded. Daily-job counter of gifts locked more than N days and not bought. A locked gift is
+   NEVER reopened and families are never charged after lock.
+4. Lookup cost scales with ITEMS, not children: shared listings are checked once for everyone; a funding check is
+   skipped when the item was validated within the funding-freshness window; per-run caps stay (limits.ts).
+5. Report honestly every path where we can still lose money on a gift, with the size of the exposure.
+
+### B. Gift wrapping fee (slice P4, own commit)
+Owner: "on parent page we need mark up for wrapping gifts; parents can toggle this on or off; default on, adding
+3 dollars per gift, but let that amount be set and changed in admin."
+- PlatformSettings.giftWrapCents (admin Settings, audited, default 300, 0-2000; 0 = not offered, switch hidden).
+- Per-FAMILY switch on the parent page (PIN), default ON for existing and new families.
+- Every gift (partner + Elf Shop + surprises): all pass through our warehouse.
+- The fee is part of what the gift needs (points from the server constant). Wrap choice + fee are SNAPSHOTTED when the
+  gift becomes fully funded; later changes only touch gifts not yet fully funded.
+- The fee is OURS: never in store payouts, never in the retailer price or buffer; own line in the admin money summary;
+  never on a tax receipt.
+- Warehouse labels + admin fulfilment lists show WRAP / NO WRAP from the snapshot.
+- Family copy shows the wrapping part of the needed amount. EN + ES. Lawyer packet: one line.
+
+## Design (settled from the code, 2026-12-25) - working notes, finalised in "As built"
+Facts found in the code:
+- An item's price in Christmas Magic = its price in cents (1 cent = 1 centipoint, `itemPriceCentsToCentipoints`).
+  A wish row SNAPSHOTS `costCentipoints` when added. Elf Shop gifts (Kids' favorites + photo gifts) could only be
+  added when BACKED Magic covered the whole price and were fully funded in the same transaction, so before this work
+  no Elf Shop row was ever "active" (saving). Old rows are therefore all funded/locked: no backfill.
+- The daily job is the only place paid page reads run; it never ran inside a transaction.
+
+Model:
+- `Item.offers[]` {retailer, url, key, listPriceCents, taxShipCents, checkedAt, verdict, lastSeenCents} and
+  `Item.soft` {confirmedCents, confirmedAt, checkedAt, priorityAt, pendingCents, flagReason, flaggedAt, failCount}.
+  Old items (no offers): read as ONE offer from retailer/productUrl + favorite.* (or the request's listing).
+- `WishListItem`: soft (price follows the item until funded), priceCents (price part), wrapCents/wrap (P4),
+  priceCheckSince (rule 7 wait). cost = points(priceCents + wrapCents), recomputed in allocateForKid only.
+Pure rules: packages/lib/src/soft-price.ts (validateOffer, softPrice, softMove, checkOutcome).
+
+Engine (P2): allocateForKid = (1) sync cost of ACTIVE rows (soft: item's current price; all: wrap), release surplus
+if a drop over-funds (ledger "release", then normal oldest-first flow); (2) plan; (3) a row reaching funded == cost
+completes, EXCEPT a soft row whose item is not fresh (checkedAt older than SOFT_PRICE_FUNDING_FRESH_HOURS, flagged or
+not active): it keeps its Magic in escrow, status stays "active", priceCheckSince is set and Item.soft.priorityAt
+queues the check. After a check, `settleItemRows(itemId)` re-runs allocateForKid for each waiting child.
+Locked/fully funded rows are never touched (sync reads status "active" only).
+
+Season edges:
+- Automatic UP moves only while families can still add Magic (open, or frozen while pay-up has not ended). After
+  that an up move is flagged for the admin instead (old price stays; "a child is waiting").
+- closeUnfunded (Dec 4) SKIPS covered rows waiting for a check (counted, loud). At the Dec 26 close they drop like
+  any unfinished gift (counted separately, loud): the Jan 1 reset zeroes spare Magic anyway.
+- Pay-up: the price is checked INLINE (outside any transaction) before Checkout is created when the item's check is
+  older than SOFT_PRICE_PAYUP_FRESH_HOURS; no fresh price = no payment taken.

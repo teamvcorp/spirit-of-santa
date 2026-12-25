@@ -574,7 +574,9 @@
     "shop_recheck": "Elf Shop: daily price/stock check",
     "shop_carry_over": "Elf Shop: items copied into the new season (January 1)",
     "donation_review": "Community gift checked",
-    "donation_receipts_retry": "Failed tax receipts retried"
+    "donation_receipts_retry": "Failed tax receipts retried",
+    "shop_offer": "Elf Shop: retailer offer added or removed",
+    "shop_review": "Elf Shop: flagged price accepted or kept"
   },
   "Moderation": {
     "title": "Deed text review",
@@ -646,7 +648,8 @@
       "fromDay": "Choose the day receipts start covering gifts.",
       "shippingAddress": "Enter the address in up to 6 lines (300 characters).",
       "badge": "Enter the badge amount in dollars (for example 50000), or leave it blank.",
-      "changed": "Someone else changed this meanwhile. Reload and try again."
+      "changed": "Someone else changed this meanwhile. Reload and try again.",
+      "buffer": "Check the buffer: a whole percentage inside the limits and a dollar amount."
     },
     "fromDay": "Receipts cover gifts from",
     "fromDayHint": "The day the charity arrangement took effect. Gifts before this day never get a receipt.",
@@ -664,7 +667,15 @@
     "snapOff": "Snap a Gift is OFF.",
     "snapTurnOn": "Turn Snap a Gift on",
     "snapTurnOff": "Turn Snap a Gift off",
-    "snapSaved": "Saved."
+    "snapSaved": "Saved.",
+    "bufferTitle": "Elf Shop price buffer",
+    "bufferIntro": "Added on top of the highest validated retailer price (retail + tax/shipping) of every Elf Shop gift, so a small price rise is covered. A percentage, and never less than the minimum amount. A change applies to each item at its next price check or re-price; a fully funded gift keeps its price.",
+    "bufferPercent": "Buffer (%)",
+    "bufferPercentHint": "Between {min}% and {max}%.",
+    "bufferMin": "Minimum buffer per gift (dollars)",
+    "bufferMinHint": "0 = percentage only. At most {max}.",
+    "bufferSave": "Save the buffer",
+    "bufferSaved": "Buffer saved."
   },
   "Donations": {
     "title": "Community donations",
@@ -909,7 +920,7 @@
   },
   "PhotoGifts": {
     "title": "Snap a Gift",
-    "intro": "Pictures children took of presents. The AI named each product; find it at one of our retailers, check it, and price it. The child never sees these words. The server sets the price: (retail + tax/shipping) + 10%.",
+    "intro": "Pictures children took of presents. The AI named each product; find it at one of our retailers, check it, and price it. The child never sees these words. The server sets the price: (retail + tax/shipping) + the buffer from Settings.",
     "switchOff": "Snap a Gift is switched off (Settings). Find it and Approve are paused.",
     "seasonShut": "The season isn't open, so nothing can be added to wish lists now.",
     "earlyWindow": "The season is closed until January 1. Children can already snap gifts for next Christmas: you can find and price them now. Nothing is added to a wish list until the new season is open; after that the daily job adds each one once enough backed Christmas Magic covers it. Tip: a price is only good for 14 days, so in this week it is best to identify the gifts and reject the ones we can't get now, and to set prices from January 1.",
@@ -926,7 +937,7 @@
     "screenPhoto": "Photographed on a screen",
     "backed": "Backed Christmas Magic now: {magic}",
     "parentMax": "Parent's highest price: {max}",
-    "listing": "{title} · {retailer} · {price} (retail {list} + tax/shipping {taxShip} + 10%)",
+    "listing": "{title} · {retailer} · {price} (retail {list} + tax/shipping {taxShip} + buffer)",
     "exact": "Exact match",
     "close": "Close match",
     "stale": "This price is older than {days} days: check it again and re-price before it can be added.",
@@ -1008,7 +1019,7 @@
   },
   "Shop": {
     "title": "Elf Shop",
-    "intro": "Kids' favorites: presents Spirit of Santa buys online for any child who adds one. Every family sees the shared ones in the gift browser (only while Snap a Gift is on). Prices: (retail + tax/shipping) + 10%, set by the server.",
+    "intro": "Kids' favorites: presents Spirit of Santa buys online for any child who adds one. Every family sees the shared ones in the gift browser (only while Snap a Gift is on). The price is set by the server: the highest validated retailer offer (retail + tax/shipping) plus the buffer from Settings. It can follow the retailers up or down by up to {limit}% without you; a fully funded gift keeps its price.",
     "navLabel": "Elf Shop pages",
     "navShop": "In the shop",
     "navMostWished": "Most wished",
@@ -1050,14 +1061,16 @@
       "request": "From a child's photo",
       "shop": "Added by an elf"
     },
-    "priceParts": "retail {list} + tax/shipping {taxShip} + 10%",
+    "priceParts": "retail {list} + tax/shipping {taxShip} + buffer",
     "kids": "{count, plural, =0 {No children yet} one {# child wants it} other {# children want it}}",
     "checked": "Price checked {date}",
     "neverChecked": "Price never checked",
     "flags": {
       "over_price": "The daily check read {seen}: the price no longer covers it. Check the retailer page and re-price.",
       "out_of_stock": "The daily check found it out of stock. Re-price when it is back.",
-      "fetch_failed": "The daily check couldn't read the page twice in a row. Check the link and re-price."
+      "fetch_failed": "The daily check couldn't read the page twice in a row. Check the link and re-price.",
+      "price_jump": "A price check found {pending}: more than {limit}% away from the last price an admin confirmed ({confirmed}). The old price stays until you decide.",
+      "no_valid_offer": "No retailer offer passed the price check (see the offers below). Re-price it, or fix the offers."
     },
     "repriceTitle": "Re-price",
     "reprice": "Save the new price",
@@ -1066,7 +1079,13 @@
       "changed": "Someone else changed it meanwhile. Reload the page.",
       "needsReprice": "Its price check is old or it was flagged: re-price it first.",
       "invalid": "Check the fields: amounts in dollars, in stock ticked and a recall check date.",
-      "recallCheck": "The recall check is too old (or in the future). Check cpsc.gov/Recalls again and enter today's date."
+      "recallCheck": "The recall check is too old (or in the future). Check cpsc.gov/Recalls again and enter today's date.",
+      "exists": "This item already has that product page as an offer.",
+      "tooMany": "An item can have at most {max} offers. Remove one first.",
+      "lastOffer": "At least one validated offer must stay. Stop sharing the item instead.",
+      "limit": "Too many price checks today. Try again tomorrow.",
+      "noPending": "There is no price waiting for review any more. Reload the page.",
+      "off": "Snap a Gift is switched off (Settings)."
     },
     "errors": {
       "invalid": "Check the fields: the link must belong to the retailer, amounts in dollars, an age, and both ticks.",
@@ -1093,6 +1112,46 @@
       "unshared": "Not shared",
       "none": "Not a Kids' favorite"
     },
-    "unshare": "Stop sharing"
+    "unshare": "Stop sharing",
+    "offersTitle": "Retailer offers",
+    "offerLine": "{retailer}: retail {list} + tax/shipping {taxShip}",
+    "offerNoPrice": "{retailer}: no price on file",
+    "offerSeen": "last read: {seen}",
+    "offerChecked": "checked {date}",
+    "offerSetsPrice": "Sets the price",
+    "offerCounts": "Validated",
+    "offerIgnored": {
+      "out_of_stock": "Ignored: out of stock",
+      "third_party": "Ignored: not sold by the retailer itself",
+      "wrong_product": "Ignored: the page is a different product",
+      "no_price": "Ignored: no price could be read",
+      "fetch_failed": "Ignored: the page could not be read",
+      "unchecked": "Ignored: never checked (re-price it)",
+      "not_allowed": "Ignored: not one of our retailers",
+      "stale": "Ignored: checked too long ago"
+    },
+    "offerOpen": "Open the page",
+    "offerRemove": "Remove this offer",
+    "offerAddTitle": "Add a retailer offer",
+    "offerAddIntro": "The same product at another of our retailers. The price becomes the highest validated offer plus the buffer.",
+    "offerRetailer": "Retailer",
+    "offerUrl": "Product page link",
+    "offerSameProduct": "This is exactly the same product",
+    "offerAdd": "Add the offer",
+    "ourPrice": "Our price: {price}. Last confirmed by an admin: {confirmed}.",
+    "reviewTitle": "Price review",
+    "reviewAccept": "Accept {pending}",
+    "reviewKeep": "Keep {price}",
+    "reviewNote": "Accept: families pay the new price from now on. Keep: the old price stays, and Spirit of Santa pays any difference on buying day. Or stop sharing the item.",
+    "waitingCheck": "A child has enough Christmas Magic for this gift and is waiting for its price check.",
+    "checkNow": "Check prices now",
+    "checkNowDone": {
+      "price": "Checked: the price is {price}.",
+      "flag": "Checked: it needs your review (see above).",
+      "retry": "The pages could not be read. It will be tried again.",
+      "busy": "A check of this item is already running. Reload in a minute.",
+      "changed": "The item changed during the check. Reload the page.",
+      "noOffers": "This item has no offer that can be checked."
+    }
   }
 }

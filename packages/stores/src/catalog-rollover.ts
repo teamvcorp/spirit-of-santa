@@ -243,7 +243,7 @@ export async function copyElfShopCatalog(
     const src: CarrySource[] = await Item.find({ ...carrySourceFilter(houseId, year), ...(Object.keys(idRange).length ? { _id: trusted(idRange) } : {}) })
       .sort({ _id: 1 })
       .limit(batch)
-      .select("status name nameEs description category photo priceCents retailer productUrl productKey ageGrade privateForKidId favorite")
+      .select("status name nameEs description category photo priceCents retailer productUrl productKey ageGrade privateForKidId favorite offers soft")
       .lean<CarrySource[]>();
     if (src.length === 0) break;
     after = String(src[src.length - 1]!._id);

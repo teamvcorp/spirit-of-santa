@@ -15,6 +15,7 @@ import { calendarDateIn, isoDay, SEASON_TIME_ZONE } from "@repo/lib/season";
 import { authOptions } from "@/auth";
 import { SettingsForm } from "./settings-form";
 import { SnapSwitch } from "./snap-switch";
+import { BufferForm } from "./buffer-form";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("Settings");
@@ -53,6 +54,12 @@ async function Content() {
         <h2 className="mb-1 text-lg font-semibold">{t("snapTitle")}</h2>
         <p className="mb-4 text-sm text-muted">{t("snapIntro")}</p>
         <SnapSwitch on={s.photoGiftsEnabled} />
+      </Card>
+      {/* Soft prices (owner 2026-12-25): the admin-set buffer the ONE pricing function adds to every Elf Shop price. */}
+      <Card>
+        <h2 className="mb-1 text-lg font-semibold">{t("bufferTitle")}</h2>
+        <p className="mb-4 text-sm text-muted">{t("bufferIntro")}</p>
+        <BufferForm saved={{ percent: String(s.priceBuffer.bps / 100), min: (s.priceBuffer.minCents / 100).toFixed(2) }} />
       </Card>
       {/* Address key check (owner 2026-12-15): compares one-way codes, never the key (packages/payments/src/settings.ts). */}
       <Card>

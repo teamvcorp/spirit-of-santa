@@ -28,7 +28,8 @@ import mongooseLib from "mongoose";
 import { chromium, type Page } from "playwright-core";
 import { hashSecret } from "@repo/auth/password";
 import { AuditLog, connectDb, Family, Item, Kid, Payment, PhotoGiftRequest, PlatformSettings, RateLimit, Season, Store, Transaction, trusted, User, WishListItem } from "@repo/db";
-import { addToShop, favoriteGate, recheckFavorites, setFavoriteShared } from "@repo/families/elf-shop";
+import { addToShop, favoriteGate, setFavoriteShared } from "@repo/families/elf-shop";
+import { runPriceChecks } from "@repo/families/soft-price";
 import { approvePhotoGift } from "@repo/families/photo-gift-admin";
 import { PHOTO_GIFTS_CONSENT_VERSION } from "@repo/lib/photo-gifts";
 import { calendarDateIn, getSeasonYear, isoDay } from "@repo/lib/season";
@@ -136,7 +137,7 @@ const TODAY = isoDay(calendarDateIn(new Date()));
 const lego = (slug: string) => `https://www.lego.com/en-us/product/${slug}-${tag}`;
 const shopInput = (over: Record<string, unknown>) => ({ retailer: "lego", titleEs: "", taxShipCents: 0, imageUrl: "", notBlocked: true, inStock: true, recallCheckedOn: TODAY, ...over });
 const itemOf = (id: string) =>
-  Item.findById(id).lean<{ status: string; priceCents: number; privateForKidId?: unknown; photoRequestId?: unknown; productKey?: string; ageGrade?: string; inventory: number; favorite?: { source: string; checkedAt: Date; flagReason?: string; failCount?: number; lastSeenCents?: number } }>();
+  Item.findById(id).lean<{ status: string; priceCents: number; privateForKidId?: unknown; photoRequestId?: unknown; productKey?: string; ageGrade?: string; inventory: number; favorite?: { source: string; checkedAt: Date; flagReason?: string; failCount?: number; lastSeenCents?: number }; soft?: { confirmedCents?: number; pendingCents?: number; flagReason?: string; failCount?: number } }>();
 
 // P1: a child's photo request, approved WITH "share" (service path; the browser approve is in browser-snap-admin.ts).
 const [req1] = await PhotoGiftRequest.create([{ familyId: A.fam._id, kidId: kAva, seasonYear: year, status: "pending_admin", ai: { category: "toy", screenPhoto: false, brand: "Acme", productName: "Robot", visibleIdentifiers: [], ageGrade: "6_8", confidence: "high" } }]);
@@ -157,7 +158,7 @@ const ap1 = await approvePhotoGift(admin.id, String(req1!._id), {
 });
 const P1 = ap1.ok ? ap1.favorite?.itemId ?? "" : "";
 // P2: added straight to the shop (Elf pick), amazon, age 3-5. P4-P6: re-check fixtures (marker in the link).
-const ad2 = await addToShop(admin.id, shopInput({ retailer: "amazon", productUrl: `https://www.amazon.com/dp/B0${tag.toUpperCase()}`, title: `Puzzle Box ${tag}`, titleEs: `Caja rompecabezas ${tag}`, listPriceCents: 1000, ageGrade: "3_5" }));
+const ad2 = await addToShop(admin.id, shopInput({ retailer: "amazon", productUrl: `https://www.amazon.com/price-1000/dp/B0${tag.toUpperCase()}`, title: `Puzzle Box ${tag}`, titleEs: `Caja rompecabezas ${tag}`, listPriceCents: 1000, ageGrade: "3_5" }));
 const ad4 = await addToShop(admin.id, shopInput({ productUrl: lego("recheck-over"), title: `Over Kit ${tag}`, listPriceCents: 500, ageGrade: "all_ages" }));
 const ad5 = await addToShop(admin.id, shopInput({ productUrl: lego("recheck-fail"), title: `Fail Kit ${tag}`, listPriceCents: 700, ageGrade: "13_plus" }));
 const ad6 = await addToShop(admin.id, shopInput({ productUrl: lego("recheck-gone"), title: `Gone Kit ${tag}`, listPriceCents: 800, ageGrade: "13_plus" }));
@@ -333,24 +334,25 @@ try {
   await seedWish(wishers[0]!, P4, 550);
   const p4WishBefore = await WishListItem.findOne({ kidId: wishers[0], itemId: P4 }).lean();
   const client = fakeVisionClient();
-  const r1 = await recheckFavorites(new Date(), { client, itemIds: [P2, P4, P5, P6] });
-  check("re-check run 1: 4 checked → 1 fresh, 1 retry, 2 hidden", r1.checked === 4 && r1.fresh === 1 && r1.retry === 1 && r1.hidden === 2, JSON.stringify(r1));
+  // Soft prices (2026-12-25): the fake reads the price in the link ("price-1000" = $10.00, what the admin typed for P2).
+  const r1 = await runPriceChecks(new Date(), { client, itemIds: [P2, P4, P5, P6] });
+  check("price check run 1: 4 checked → 1 unchanged, 1 retry, 2 flagged", r1.checked === 4 && r1.same === 1 && r1.retry === 1 && r1.flagged === 2 && r1.lookups === 4, JSON.stringify(r1));
   const [i2, i4, i5, i6] = await Promise.all([itemOf(P2), itemOf(P4), itemOf(P5), itemOf(P6)]);
-  check("a good read: check date moved, price NOT lowered or raised", i2?.status === "active" && i2.priceCents === 1100 && i2.favorite!.checkedAt > eightDaysAgo && i2.favorite?.lastSeenCents === FAKE_RECHECK.okCents);
-  check("over price → hidden + flagged over_price, price unchanged", i4?.status === "hidden" && i4.favorite?.flagReason === "over_price" && i4.priceCents === 550 && i4.favorite.lastSeenCents === FAKE_RECHECK.overCents);
+  check("a good read of the same price: check date moved, price unchanged", i2?.status === "active" && i2.priceCents === 1100 && i2.favorite!.checkedAt > eightDaysAgo && i2.favorite?.lastSeenCents === 1000 && i2.soft?.confirmedCents === 1100);
+  check("a price far beyond the limit → hidden + flagged price_jump, OLD price stays, the found price waits for the admin", i4?.status === "hidden" && i4.favorite?.flagReason === "price_jump" && i4.soft?.flagReason === "price_jump" && i4.priceCents === 550 && i4.soft.pendingCents === Math.ceil(FAKE_RECHECK.overCents * 1.1));
   check("out of stock → hidden + flagged out_of_stock", i6?.status === "hidden" && i6.favorite?.flagReason === "out_of_stock");
-  check("one failed fetch → still shown, tried again", i5?.status === "active" && i5.favorite?.failCount === 1 && !i5.favorite.flagReason);
+  check("one failed fetch → still shown, tried again", i5?.status === "active" && i5.soft?.failCount === 1 && !i5.favorite?.flagReason && !i5.soft.flagReason);
   check("wish rows are never touched by the re-check", JSON.stringify(await WishListItem.findOne({ kidId: wishers[0], itemId: P4 }).lean()) === JSON.stringify(p4WishBefore));
-  const r2 = await recheckFavorites(new Date(), { client, itemIds: [P2, P4, P5, P6] });
+  const r2 = await runPriceChecks(new Date(), { client, itemIds: [P2, P4, P5, P6] });
   const i5b = await itemOf(P5);
-  check("re-check run 2: second failure in a row → hidden + fetch_failed; hidden/fresh ones skipped", r2.checked === 1 && r2.hidden === 1 && i5b?.status === "hidden" && i5b.favorite?.flagReason === "fetch_failed", JSON.stringify(r2));
+  check("re-check run 2: second failure in a row → hidden + fetch_failed; hidden/fresh ones skipped", r2.checked === 1 && r2.flagged === 1 && i5b?.status === "hidden" && i5b.favorite?.flagReason === "fetch_failed", JSON.stringify(r2));
   check("each check audited (shop.recheck)", (await AuditLog.countDocuments({ action: "shop.recheck", targetId: trusted({ $in: [P2, P4, P5, P6].map((x) => oid(x)) }) })) === 5);
   await Item.updateOne({ _id: P2 }, { $set: { "favorite.checkedAt": eightDaysAgo } });
-  check("a zero budget fetches nothing (Mongo's limit(0) would mean 'all')", (await recheckFavorites(new Date(), { client, itemIds: [P2], limit: 0 })).checked === 0);
-  check("the per-run cap is obeyed (limit 1 → 1 page)", ((r) => r.checked === 1 && r.fresh === 1)(await recheckFavorites(new Date(), { client, itemIds: [P2, P3], limit: 1 })));
+  check("a zero budget fetches nothing (Mongo's limit(0) would mean 'all')", (await runPriceChecks(new Date(), { client, itemIds: [P2], lookups: 0 })).checked === 0);
+  check("the per-run cap is obeyed (1 page read → 1 item)", ((r) => r.checked === 1 && r.same === 1 && r.lookups === 1)(await runPriceChecks(new Date(), { client, itemIds: [P2, P3], lookups: 1 })));
   await adm.goto(`${adminBase}/shop`);
   await shopRow(P4).waitFor({ timeout: 60_000 });
-  check("/shop: the over-price item is flagged first with the reason", (await shopRow(P4).getAttribute("data-share")) === "flagged" && (await shopRow(P4).locator('[data-testid="shop-flag"]').innerText()).includes("$999.99"));
+  check("/shop: the over-price item is flagged first with the reason", (await shopRow(P4).getAttribute("data-share")) === "flagged" && (await shopRow(P4).locator('[data-testid="shop-flag"]').getAttribute("data-reason")) === "price_jump" && (await shopRow(P4).locator('[data-testid="shop-flag"]').innerText()).includes("$1,099.99"));
   const firstRows = await adm.locator('main:visible li[data-testid="shop-row"]').evaluateAll((els) => els.slice(0, 3).map((e) => e.getAttribute("data-share")));
   check("/shop: flagged rows come first", firstRows.every((s) => s === "flagged"), JSON.stringify(firstRows));
   await openGifts(kKai);
@@ -402,7 +404,7 @@ try {
   check("switch off: no Kids' favorites section, no age/retailer favorites", (await fam.locator('main:visible [data-testid="kids-favorites"]').count()) === 0);
   check("switch off: a favorite's gift page is not found", notFound(await famText(`${familyBase}/kids/${kKai}/gifts/${P2}`)));
   check("switch off: adds refused", ((r) => !r.ok && r.error === "itemUnavailable")(await addToList(B.parent, kMo, P2, undefined, gate)));
-  check("switch off: re-check skipped", (await recheckFavorites(new Date(), { client, itemIds: [P2] })).skipped === "switchOff");
+  check("switch off: re-check skipped", (await runPriceChecks(new Date(), { client, itemIds: [P2] })).skipped === "switchOff");
   await adm.goto(`${adminBase}/shop`);
   check("switch off: /shop says so", await adm.locator("main:visible").getByText("switched off").first().waitFor({ timeout: 60_000 }).then(() => true, () => false));
   await switchTo(true);

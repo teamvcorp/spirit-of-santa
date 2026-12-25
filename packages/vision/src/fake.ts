@@ -160,12 +160,16 @@ export function fakeFindAnswer(body: CreateParams): Message {
   return report([...FAKE_FIND.good, ...FAKE_FIND.bad]);
 }
 
-// ── S6: fake daily re-check answers ──────────────────────────────────────────────────────────────────────────────
+// ── S6 + soft prices: fake page-check answers ────────────────────────────────────────────────────────────────────
 
 /**
- * What the fake re-check reads, picked by a marker in the product LINK (so an E2E chooses the outcome per item):
- * "recheck-over" → retail $999.99 (beyond any stored price) · "recheck-gone" → out of stock · "recheck-other" → the
- * page is a different product · "recheck-fail" → 529 overloaded (a failed fetch) · anything else → $1.00, in stock.
+ * What the fake page check reads, picked by markers in the product LINK (so an E2E chooses the outcome per OFFER; an
+ * item with three offers gets three different readings just by using three links):
+ *   "recheck-over"  → retail $999.99          "recheck-gone"  → out of stock
+ *   "recheck-other" → a different product     "recheck-fail"  → 529 overloaded (a failed fetch)
+ *   "recheck-3p"    → sold by a marketplace seller (not the retailer)
+ *   "price-<cents>" → that retail price, e.g. ".../price-2750" reads $27.50 (soft prices: any price a test needs)
+ *   anything else   → $1.00, in stock, sold by the retailer.
  */
 export const FAKE_RECHECK = { overCents: 99_999, okCents: 100 } as const;
 
@@ -174,6 +178,12 @@ export function fakeRecheckAnswer(body: CreateParams): Message {
   const text = Array.isArray(first) ? first.map((b) => (b.type === "text" ? b.text : "")).join(" ") : String(first ?? "");
   const url = /"url":"([^"]*)"/.exec(text)?.[1] ?? "";
   if (url.includes("recheck-fail")) overloaded();
-  const listing = { is_this_product: !url.includes("recheck-other"), price_cents: url.includes("recheck-over") ? FAKE_RECHECK.overCents : FAKE_RECHECK.okCents, in_stock: !url.includes("recheck-gone") };
+  const typed = /price-(\d{1,7})(?!\d)/.exec(url)?.[1];
+  const listing = {
+    is_this_product: !url.includes("recheck-other"),
+    price_cents: url.includes("recheck-over") ? FAKE_RECHECK.overCents : typed ? Number(typed) : FAKE_RECHECK.okCents,
+    in_stock: !url.includes("recheck-gone"),
+    sold_by_retailer: !url.includes("recheck-3p"),
+  };
   return findMessage("tool_use", [{ type: "tool_use", id: "toolu_fake_recheck", name: "report_listing", input: listing }]);
 }

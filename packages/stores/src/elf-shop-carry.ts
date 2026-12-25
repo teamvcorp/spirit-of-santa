@@ -68,6 +68,9 @@ export type CarrySource = {
     lastSeenCents?: number | null;
     addedBy?: unknown;
   } | null;
+  /** Soft prices (2026-12-25): the retailer offers and the price state. Old items have neither. */
+  offers?: Record<string, unknown>[] | null;
+  soft?: { confirmedCents?: number | null; confirmedAt?: Date | null; checkedAt?: Date | null; pendingCents?: number | null; flagReason?: string | null; flaggedAt?: Date | null; failCount?: number | null } | null;
 };
 
 export type CarriedItem = {
@@ -97,6 +100,8 @@ export type CarriedItem = {
     lastSeenCents?: number;
     addedBy?: unknown;
   };
+  offers?: Record<string, unknown>[];
+  soft?: { confirmedCents?: number; confirmedAt?: Date; checkedAt?: Date; pendingCents?: number; flagReason?: string; flaggedAt?: Date; failCount: number };
   stats: { views: number };
 };
 
@@ -122,6 +127,10 @@ const isCarryStatus = (s: string): s is CarryStatus => (ELF_SHOP_CARRY_STATUSES 
  *    PHOTO_GIFT_LISTING_DAYS (favoriteGate / kidsFavorites). A copy with an old check stays out of sight until the daily
  *    re-check re-reads the retailer page (or an admin re-prices it), exactly like an item nobody checked in-season.
  *  - the re-check flag (`flagReason`, `flaggedAt`, `lastSeenCents`, `failCount`) with status "hidden".
+ *  - SOFT PRICES (2026-12-25): every retailer offer as it is (verdicts and read dates included) and the price state:
+ *    the ADMIN-confirmed price (so the 20% automatic limit keeps its base across the year), the last check date, a
+ *    pending "price_jump" review. NOT carried: `priorityAt` (no child of the new season is waiting on it yet) and
+ *    `checkingAt` (a claim of a job that ran last year).
  *
  * Fresh for the new season:
  *  - inventory = FAVORITE_STOCK. The Elf Shop has no shelf (Spirit of Santa buys online when a gift is funded); the
@@ -162,6 +171,20 @@ export function carryOverFields(src: CarrySource, houseId: string, year: number)
       ...(fav.lastSeenCents != null ? { lastSeenCents: fav.lastSeenCents } : {}),
       ...(fav.addedBy != null ? { addedBy: fav.addedBy } : {}),
     },
+    ...(src.offers && src.offers.length > 0 ? { offers: src.offers.map((o) => ({ ...o })) } : {}),
+    ...(src.soft
+      ? {
+          soft: {
+            ...(src.soft.confirmedCents != null ? { confirmedCents: src.soft.confirmedCents } : {}),
+            ...(src.soft.confirmedAt ? { confirmedAt: src.soft.confirmedAt } : {}),
+            ...(src.soft.checkedAt ? { checkedAt: src.soft.checkedAt } : {}),
+            ...(src.soft.pendingCents != null ? { pendingCents: src.soft.pendingCents } : {}),
+            ...(src.soft.flagReason ? { flagReason: src.soft.flagReason } : {}),
+            ...(src.soft.flaggedAt ? { flaggedAt: src.soft.flaggedAt } : {}),
+            failCount: src.soft.failCount ?? 0,
+          },
+        }
+      : {}),
     stats: { views: 0 },
   };
 }

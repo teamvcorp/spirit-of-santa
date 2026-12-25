@@ -128,7 +128,10 @@ export const PHOTO_GIFT_AI_CALLS_PER_DAY = 200;
 export const PHOTO_GIFT_MAX_BYTES = 2 * 1024 * 1024;
 /** Longest photo edge sent to the AI (pixels): the vision model's recommended maximum. */
 export const PHOTO_GIFT_MAX_EDGE_PX = 1568;
-/** A retailer listing (price) older than this goes back to the admin to re-price before it is added. */
+/**
+ * A retailer listing (price) older than this MAY be re-priced by the admin by hand. Since soft prices (2026-12-25) it
+ * no longer blocks an add: the funding check (SOFT_PRICE_FUNDING_FRESH_HOURS) validates the price when the gift funds.
+ */
 export const PHOTO_GIFT_LISTING_DAYS = 14;
 /**
  * Rejected / expired / cancelled requests are purged this many days after they close; an ADDED request this many days
@@ -198,6 +201,53 @@ export const FAVORITE_RECHECK_DAYS = 7;
 export const FAVORITE_RECHECK_PER_RUN = 20;
 /** S6 re-check: this many failed fetches IN A ROW hide the item (one failure may be a hiccup; two is a pattern). */
 export const FAVORITE_RECHECK_MAX_FAILS = 2;
+// ── Elf Shop SOFT PRICES (owner 2026-12-25, docs/plans/soft-prices.md) ───────────────────────────────────────────────
+/** Retailer offers one Elf Shop item may hold (each is one paid page read per check, so this bounds the cost per item). */
+export const SOFT_PRICE_MAX_OFFERS = 4;
+/**
+ * Rule 4: a re-check may move our price by at most this much (basis points: 2000 = 20%) from the last ADMIN-confirmed
+ * price without a human. Further = the item is hidden for the admin and the old price stays.
+ */
+export const SOFT_PRICE_AUTO_MOVE_BPS = 2000;
+/**
+ * Rule 7 "funding freshness": a gift may only become fully funded (secured) on a price validated within this many
+ * hours. 36, not 24, on purpose: the check job runs once a day, so an item checked by yesterday's run is still fresh
+ * until today's run has had its turn (24 would leave a gap every day just before the job).
+ * It is ALSO the cost rule: however many children fund the same item, an item validated inside this window is not
+ * looked up again, so paid lookups grow with ITEMS, never with children.
+ */
+export const SOFT_PRICE_FUNDING_FRESH_HOURS = 36;
+/**
+ * Pay-up: a parent's card is only charged for a price validated within this many hours (else the price is checked
+ * first, right then). Shorter than the funding window by more than a day, because a Stripe Checkout page may stay
+ * open for up to ~24 hours (MAX_CHECKOUT_MS): the payment must still land on a fresh price.
+ */
+export const SOFT_PRICE_PAYUP_FRESH_HOURS = 12;
+/**
+ * Cost cap per check run: at most this many OFFER page reads (each one paid AI call with a web fetch). Priority
+ * (funding) checks are served first; routine re-checks get what is left, and never more than FAVORITE_RECHECK_PER_RUN items.
+ */
+export const SOFT_PRICE_LOOKUPS_PER_RUN = 60;
+/** Whole-site daily cap on the price checks a parent's pay-up may start right away (each reads up to SOFT_PRICE_MAX_OFFERS pages). */
+export const SOFT_PRICE_INLINE_CHECKS_PER_DAY = 300;
+/**
+ * Buffer on top of the highest validated offer UNTIL an admin chooses one (PlatformSettings.priceBuffer, admin
+ * Settings): 10% and no minimum, exactly what every Elf Shop price was computed with before soft prices, so nothing
+ * is re-priced by the deploy itself. Only the settings reader uses these (getPriceBuffer); no price reads them directly.
+ */
+export const SOFT_PRICE_BUFFER_DEFAULT_BPS = 1000;
+export const SOFT_PRICE_BUFFER_DEFAULT_MIN_CENTS = 0;
+/** Bounds for the admin's buffer (a typo guard both ways: 0% would remove the cushion, 60% would overprice every gift). */
+export const SOFT_PRICE_BUFFER_MIN_BPS = 300;
+export const SOFT_PRICE_BUFFER_MAX_BPS = 5000;
+export const SOFT_PRICE_BUFFER_MAX_MIN_CENTS = 5000;
+/**
+ * Margin watch: an Elf Shop gift locked this many days ago and still not bought is counted by the daily job (loud in
+ * its log) and marked on the admin "to buy" list. The time between "locked" and "bought" is when a retailer's price
+ * can move against us: a locked gift keeps its price, always.
+ */
+export const LOCKED_NOT_BOUGHT_ALERT_DAYS = 14;
+
 /** S6 most-wished counts: how long the family gift browser may reuse a computed total (milliseconds). */
 export const FAVORITE_COUNT_CACHE_MS = 2 * 60_000;
 

@@ -11,6 +11,7 @@
 import { useActionState, useState } from "react";
 import { useTranslations } from "next-intl";
 import { formatCents } from "@repo/lib/format";
+import { SOFT_PRICE_MAX_OFFERS } from "@repo/lib/limits";
 import { PHOTO_AI_AGE_GRADES, PHOTO_GIFT_RETAILERS, type FindCandidate } from "@repo/lib/photo-gifts";
 import { Alert } from "@repo/ui/alert";
 import { Button } from "@repo/ui/button";
@@ -19,7 +20,25 @@ import { SelectField } from "@repo/ui/select-field";
 import { TextField } from "@repo/ui/text-field";
 import { useHydrated } from "@repo/ui/use-hydrated";
 import { CandidateList } from "../photo-gifts/forms";
-import { addToShopAction, carryOverAction, repriceAction, shareAction, shopFindAction, type AddShopState, type AddShopValues, type CarryOverState, type ShopFindState, type ShopRowState } from "./actions";
+import {
+  addOfferAction,
+  addToShopAction,
+  carryOverAction,
+  checkNowAction,
+  removeOfferAction,
+  repriceAction,
+  reviewPriceAction,
+  shareAction,
+  shopFindAction,
+  type AddShopState,
+  type AddShopValues,
+  type CarryOverState,
+  type CheckNowState,
+  type OfferState,
+  type ReviewState,
+  type ShopFindState,
+  type ShopRowState,
+} from "./actions";
 
 const FIND_IDLE: ShopFindState = { status: "idle" };
 const ADD_IDLE: AddShopState = { status: "idle" };
@@ -185,6 +204,123 @@ export function RepriceForm({ id, seenPriceCents, today }: { id: string; seenPri
       </label>
       <Button type="submit" size="sm" pending={pending} disabled={!hydrated} className="self-start">
         {t("reprice")}
+      </Button>
+    </form>
+  );
+}
+
+// ── Soft prices (docs/plans/soft-prices.md): offers, flagged-price review, check now ─────────────────────────────────
+// Every form sends the price the admin SAW (seenPriceCents): the server compare-and-sets on it, so a stale tab never
+// overwrites a newer price. No form ever sends a price to charge: the server computes it from the offers.
+
+const OFFER_IDLE: OfferState = { status: "idle" };
+
+export function RemoveOfferButton({ id, offerKey, seenPriceCents }: { id: string; offerKey: string; seenPriceCents: number }) {
+  const t = useTranslations("Shop");
+  const [state, action, pending] = useActionState(removeOfferAction, OFFER_IDLE);
+  const hydrated = useHydrated();
+  return (
+    <form action={action} className="flex flex-col gap-1" data-testid="offer-remove-form">
+      {state.status === "error" && state.error && <Alert tone="error">{t(`rowErrors.${state.error}`, { max: SOFT_PRICE_MAX_OFFERS })}</Alert>}
+      <input type="hidden" name="id" value={id} />
+      <input type="hidden" name="key" value={offerKey} />
+      <input type="hidden" name="seenPriceCents" value={seenPriceCents} />
+      <Button type="submit" size="sm" variant="secondary" pending={pending} disabled={!hydrated} className="self-start">
+        {t("offerRemove")}
+      </Button>
+    </form>
+  );
+}
+
+export function AddOfferForm({ id, seenPriceCents }: { id: string; seenPriceCents: number }) {
+  const t = useTranslations("Shop");
+  const tp = useTranslations("PhotoGifts");
+  const [state, action, pending] = useActionState(addOfferAction, OFFER_IDLE);
+  const hydrated = useHydrated();
+  return (
+    <form key={state.nonce ?? "first"} action={action} className="flex flex-col gap-2" data-testid="offer-add-form" aria-label={t("offerAddTitle")}>
+      <p className="text-muted">{t("offerAddIntro")}</p>
+      {state.status === "error" && state.error && <Alert tone="error">{t(`rowErrors.${state.error}`, { max: SOFT_PRICE_MAX_OFFERS })}</Alert>}
+      <input type="hidden" name="id" value={id} />
+      <input type="hidden" name="seenPriceCents" value={seenPriceCents} />
+      <div className="grid gap-3 sm:grid-cols-2">
+        <SelectField label={t("offerRetailer")} name="retailer" required defaultValue="">
+          <option value="" disabled>
+            …
+          </option>
+          {PHOTO_GIFT_RETAILERS.map((r) => (
+            <option key={r.id} value={r.id}>
+              {r.name}
+            </option>
+          ))}
+        </SelectField>
+        <TextField label={t("offerUrl")} name="productUrl" type="url" required maxLength={500} autoComplete="off" />
+        <TextField label={tp("listPrice")} name="listPrice" required inputMode="decimal" autoComplete="off" />
+        <TextField label={tp("taxShip")} name="taxShip" inputMode="decimal" autoComplete="off" />
+      </div>
+      <label className="flex items-start gap-2">
+        <input type="checkbox" name="sameProduct" value="yes" required className="mt-1 size-4" />
+        <span>{t("offerSameProduct")}</span>
+      </label>
+      <label className="flex items-start gap-2">
+        <input type="checkbox" name="inStock" value="yes" required className="mt-1 size-4" />
+        <span>{t("inStock")}</span>
+      </label>
+      <Button type="submit" size="sm" pending={pending} disabled={!hydrated} className="self-start">
+        {t("offerAdd")}
+      </Button>
+    </form>
+  );
+}
+
+const REVIEW_IDLE: ReviewState = { status: "idle" };
+
+/** Two buttons, one form each (the decision is a hidden field, so the button pressed can never be mistaken). */
+export function ReviewPriceButtons({ id, priceCents, pendingCents }: { id: string; priceCents: number; pendingCents: number }) {
+  const t = useTranslations("Shop");
+  const [state, action, pending] = useActionState(reviewPriceAction, REVIEW_IDLE);
+  const hydrated = useHydrated();
+  return (
+    <div className="flex flex-col gap-2" data-testid="price-review">
+      <p className="font-semibold">{t("reviewTitle")}</p>
+      {state.status === "error" && state.error && <Alert tone="error">{t(`rowErrors.${state.error}`)}</Alert>}
+      <div className="flex flex-wrap gap-3">
+        {(["accept", "keep"] as const).map((decision) => (
+          <form key={decision} action={action} data-testid={`review-${decision}`}>
+            <input type="hidden" name="id" value={id} />
+            <input type="hidden" name="decision" value={decision} />
+            <input type="hidden" name="seenPriceCents" value={priceCents} />
+            <input type="hidden" name="seenPendingCents" value={pendingCents} />
+            <Button type="submit" size="sm" variant={decision === "accept" ? "primary" : "secondary"} pending={pending} disabled={!hydrated}>
+              {decision === "accept" ? t("reviewAccept", { pending: formatCents(pendingCents) }) : t("reviewKeep", { price: formatCents(priceCents) })}
+            </Button>
+          </form>
+        ))}
+      </div>
+      <p className="text-sm text-muted">{t("reviewNote")}</p>
+    </div>
+  );
+}
+
+const CHECK_IDLE: CheckNowState = { status: "idle" };
+
+export function CheckNowButton({ id }: { id: string }) {
+  const t = useTranslations("Shop");
+  const [state, action, pending] = useActionState(checkNowAction, CHECK_IDLE);
+  const hydrated = useHydrated();
+  return (
+    <form action={action} className="flex flex-col gap-2" data-testid="check-now-form">
+      {state.status === "error" && state.error && <Alert tone="error">{t(`rowErrors.${state.error}`)}</Alert>}
+      {state.status === "done" && state.outcome && (
+        <Alert>
+          <span data-testid="check-now-result" data-outcome={state.outcome}>
+            {t(`checkNowDone.${state.outcome}`, { price: formatCents(state.priceCents ?? 0) })}
+          </span>
+        </Alert>
+      )}
+      <input type="hidden" name="id" value={id} />
+      <Button type="submit" size="sm" variant="secondary" pending={pending} disabled={!hydrated} className="self-start">
+        {t("checkNow")}
       </Button>
     </form>
   );

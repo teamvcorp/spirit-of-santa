@@ -16,7 +16,7 @@ import { connection } from "next/server";
 import { getFormatter, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { requireRole } from "@repo/auth";
-import { PHOTO_GIFT_LISTING_DAYS } from "@repo/lib/limits";
+import { PHOTO_GIFT_LISTING_DAYS, SOFT_PRICE_AUTO_MOVE_BPS, SOFT_PRICE_MAX_OFFERS } from "@repo/lib/limits";
 import { calendarDateIn, isoDay } from "@repo/lib/season";
 import { formatCents } from "@repo/lib/format";
 import { retailerName } from "@repo/lib/photo-gifts";
@@ -28,7 +28,7 @@ import { Alert } from "@repo/ui/alert";
 import { Card } from "@repo/ui/card";
 import { adminShopItems, type ShopRow } from "@repo/wishlists/favorites";
 import { authOptions } from "@/auth";
-import { AddToShopTools, CarryOverPanel, RepriceForm, ShareButton } from "./forms";
+import { AddOfferForm, AddToShopTools, CarryOverPanel, CheckNowButton, RemoveOfferButton, RepriceForm, ReviewPriceButtons, ShareButton } from "./forms";
 import { ShopNav } from "./shop-nav";
 
 /** "Find it" can take a few minutes (web search, resumed up to 3 times): the Server Actions on this page need it. */
@@ -105,17 +105,63 @@ async function Content() {
                 )}
                 {r.flagReason && (
                   <Alert tone="error">
-                    <span data-testid="shop-flag">{t(`flags.${r.flagReason}`, { seen: r.lastSeenCents ? formatCents(r.lastSeenCents) : "?" })}</span>
+                    <span data-testid="shop-flag" data-reason={r.flagReason}>
+                      {t(`flags.${r.flagReason}`, {
+                        seen: r.lastSeenCents ? formatCents(r.lastSeenCents) : "?",
+                        pending: r.pendingCents ? formatCents(r.pendingCents) : "?",
+                        confirmed: formatCents(r.confirmedCents),
+                        limit: SOFT_PRICE_AUTO_MOVE_BPS / 100,
+                      })}
+                    </span>
                   </Alert>
                 )}
-                {r.productUrl && (
-                  // Re-checked against the allowlist on the server (adminShopItems): never a look-alike site or script.
-                  <a href={r.productUrl} target="_blank" rel="noopener noreferrer" className="break-all text-sm underline">
-                    {r.productUrl}
-                  </a>
+                {/* Rule 10: beyond the automatic limit → accept the new price, keep the old one, or stop sharing (below). */}
+                {r.flagReason === "price_jump" && r.pendingCents !== null && <ReviewPriceButtons id={r.id} priceCents={r.priceCents} pendingCents={r.pendingCents} />}
+                {r.waitingCheck && (
+                  <p className="text-sm font-semibold" data-testid="shop-waiting-check">
+                    {t("waitingCheck")}
+                  </p>
                 )}
+                {/* Soft prices: every retailer offer, what the last check said about it, and which one sets the price. */}
+                <div className="text-sm" data-testid="shop-offers" data-count={r.offers.length}>
+                  <p className="font-semibold">{t("offersTitle")}</p>
+                  <p className="text-muted" data-testid="shop-our-price" data-price={r.priceCents} data-confirmed={r.confirmedCents}>
+                    {t("ourPrice", { price: formatCents(r.priceCents), confirmed: formatCents(r.confirmedCents) })}
+                  </p>
+                  <ul className="mt-1 flex flex-col gap-2">
+                    {r.offers.map((o) => (
+                      <li key={o.key} className="flex flex-col gap-1" data-testid="shop-offer" data-retailer={o.retailer} data-verdict={o.verdict} data-ignored={o.ignored ?? ""} data-sets-price={o.setsPrice ? "yes" : "no"}>
+                        <span>
+                          {o.listPriceCents !== null
+                            ? t("offerLine", { retailer: retailerName(o.retailer), list: formatCents(o.listPriceCents), taxShip: formatCents(o.taxShipCents) })
+                            : t("offerNoPrice", { retailer: retailerName(o.retailer) })}
+                          {" · "}
+                          <strong>{o.ignored ? t(`offerIgnored.${o.ignored}`) : o.setsPrice ? t("offerSetsPrice") : t("offerCounts")}</strong>
+                          {o.lastSeenCents !== null && o.lastSeenCents !== o.listPriceCents && <> · {t("offerSeen", { seen: formatCents(o.lastSeenCents) })}</>}
+                          {o.checkedAt && <> · {t("offerChecked", { date: format.dateTime(o.checkedAt, { dateStyle: "medium" }) })}</>}
+                        </span>
+                        {o.url && (
+                          // Re-checked against the allowlist on the server (adminShopItems): never a look-alike site or script.
+                          <a href={o.url} target="_blank" rel="noopener noreferrer" className="break-all underline">
+                            {o.url}
+                          </a>
+                        )}
+                        {r.offers.length > 1 && <RemoveOfferButton id={r.id} offerKey={o.key} seenPriceCents={r.priceCents} />}
+                      </li>
+                    ))}
+                  </ul>
+                  {r.offers.length < SOFT_PRICE_MAX_OFFERS && (
+                    <details className="mt-2">
+                      <summary className="cursor-pointer font-semibold">{t("offerAddTitle")}</summary>
+                      <div className="mt-2">
+                        <AddOfferForm id={r.id} seenPriceCents={r.priceCents} />
+                      </div>
+                    </details>
+                  )}
+                </div>
                 <div className="flex flex-wrap items-start gap-6">
                   <ShareButton id={r.id} status={STATUS[r.share]} />
+                  {r.share === "shared" && <CheckNowButton id={r.id} />}
                   <details className="text-sm" open={r.share === "flagged" || r.priceCheckDue}>
                     <summary className="cursor-pointer font-semibold">{t("repriceTitle")}</summary>
                     <div className="mt-2">
@@ -137,7 +183,7 @@ export default async function ShopPage() {
   return (
     <main className="mx-auto w-full max-w-4xl flex-1 p-6">
       <h1 className="mb-2 text-2xl font-bold">{t("title")}</h1>
-      <p className="mb-4 text-muted">{t("intro")}</p>
+      <p className="mb-4 text-muted">{t("intro", { limit: SOFT_PRICE_AUTO_MOVE_BPS / 100 })}</p>
       <ShopNav current="shop" />
       <Suspense fallback={null}>
         <Content />

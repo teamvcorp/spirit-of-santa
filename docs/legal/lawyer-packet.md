@@ -274,20 +274,25 @@ How it works, in plain words:
    email. The child gets no message. When it went DOWN, the extra Christmas Magic goes to the child's next gift, as
    with any extra.
 4. Once a gift is FULLY FUNDED its price never changes, whatever the retailer does later. We carry that risk.
-5. A gift is only secured on a price read within the last 36 hours. If the last read is older, the gift waits in a
+5. While the season is open, a gift is only secured on a price read within the last 36 hours. If the last read is older, the gift waits in a
    visible "Checking the price" state, with all its Christmas Magic still on it, until the check is done.
-6. December pay-up: before a parent can pay to complete such a gift, we check the price first and charge only the
-   checked amount. If we cannot check the price, no payment is taken ("Nothing was charged. Please try again").
-7. In the last 24 hours of the pay-up days, and after them, an increase is not applied automatically. A gift that was
-   only waiting for OUR price check when the pay-up days ended is not dropped: it is held until the check is done, at
-   the latest until the season closes (December 26).
+6. **From the freeze date (December 1) on, the amount an unfinished gift needs can go DOWN but never UP** (changed
+   2026-12-26 after an internal review; this replaces "we check the price before a December payment" and the "last
+   24 hours" rule). Whatever happens after the freeze (a retailer raises its price, our admin accepts a higher price,
+   a wrapping change), a gift a child already has keeps its amount. So what a parent is shown on the December pay-up
+   page is exactly what completes the gift, however long the payment page stays open. A higher price found after the
+   freeze only counts for gifts added later (next season). Spirit of Santa carries the difference for existing gifts.
+7. A gift that has all its Christmas Magic is never dropped while the season is frozen: it is secured at its stored
+   amount. Only a gift that is still short when the pay-up days end drops off (the existing "unfinished gifts" rule).
 
 **Wording (EN + ES, source `apps/family/messages/*.json`), all PENDING YOUR REVIEW:**
 - Terms, section "Snap a Gift" (`Terms.sections.snap`), new paragraph: "The price of a present that Spirit of Santa
   buys (a snapped present or one from the Elf Shop) follows the retailer's price. The Christmas Magic it needs can go
-  up or down a little until the present is fully funded. We check the price again before a present is secured; while we
-  check, it shows "Checking the price". Once a present is fully funded, its price never changes. Before you pay to
-  complete such a present in December, we check its price first."
+  up or down a little until the present is fully funded. While the season is open, we check the price again before a
+  present is secured; while we check, it shows "Checking the price". Once a present is fully funded, its price never
+  changes. From the December freeze on, the Christmas Magic an unfinished present needs can still go down but never
+  up, so the amount you are shown to complete it in December is the amount that completes it." (Terms version
+  2026-12-26.)
 - On the gift's page, before the child adds it (`Gifts.softPriceNote`): "The Christmas Magic this gift needs can change
   a little, up or down, when the shops change their prices. Once the gift is fully funded, its price never changes."
 - On the wish list (`Gifts.priceCheckingNote`, `Gifts.priceUpNote`): "This gift has all its Christmas Magic. Santa's
@@ -348,7 +353,11 @@ Points to note (please check):
   keeps the choice it was funded with."
 - Gift page (`Gifts.wrapPart`): "+ N Christmas Magic for gift wrapping = T in all. Gift wrapping can be turned off in
   the parent area."
-- The Terms version stays 2026-12-25 (display only, no forced re-accept), same question as 5f.4.
+- From the freeze date until the new season opens, a parent can switch wrapping OFF but not ON (an existing gift
+  never needs more once the season is frozen). The parent area says so when they try.
+- Snap a Gift: the amount on the parent's Yes / No card and waiting list is price + wrapping, with a line saying which
+  part is wrapping (`Snap.parent.wrapIncluded`).
+- The Terms version is now 2026-12-26 (display only, no forced re-accept), same question as 5f.4.
 
 No new personal data: the family's choice is one yes/no value on the family record; the audit record holds on/off only.
 

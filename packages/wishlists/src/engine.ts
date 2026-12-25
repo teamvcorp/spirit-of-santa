@@ -40,7 +40,7 @@ import {
   withTransaction,
   type DbSession,
 } from "@repo/db";
-import { neededCentipoints, pricePartCents } from "@repo/lib/gift-cost";
+import { amountMayChange, neededCentipoints, pricePartCents } from "@repo/lib/gift-cost";
 import { normalizeObjectId } from "@repo/lib/ids";
 import { MIN_CENTIPOINTS_TO_ADD_ITEM, SOFT_PRICE_FUNDING_FRESH_HOURS } from "@repo/lib/limits";
 import { isCheckFresh } from "@repo/lib/soft-price";
@@ -63,9 +63,12 @@ import { giftWrapCentsNow, wrapForFamily } from "./wrap.ts";
  * slipping into escrow, and last season's unfinished items never absorb next season's points
  * (review 2026-11-06). Escrow already on unfinished items at Dec 25 → slice 4 (unfunded + pay-up).
  */
-async function fundingSeason(now: Date): Promise<number | null> {
+async function fundingPhase(now: Date): Promise<{ year: number; frozen: boolean } | null> {
   const s = await getSeasonState(now);
-  return s.phase === "open" || s.phase === "frozen" ? s.year : null;
+  return s.phase === "open" || s.phase === "frozen" ? { year: s.year, frozen: s.phase === "frozen" } : null;
+}
+async function fundingSeason(now: Date): Promise<number | null> {
+  return (await fundingPhase(now))?.year ?? null;
 }
 
 /** An active gift row as the allocation reads it. */
@@ -123,6 +126,15 @@ export function softItemFresh(it: Pick<ShopItem, "status" | "soft" | "favorite">
  *     the item is queued for a PRIORITY price check (Item.soft.priorityAt). The paid page read itself NEVER happens
  *     here (no network call inside a transaction): the price-check job does it and then calls settleItemRows, which
  *     runs this function again: same price → the gift locks; a little more → it needs a little more.
+ * THE FROZEN RULE (review 2026-12-26, one rule instead of several special cases): ONCE THE SEASON IS FROZEN (Dec 1)
+ * THE AMOUNT AN EXISTING ACTIVE GIFT NEEDS NEVER GOES UP, whatever the reason: a retailer's price rise, an admin's
+ * accept / re-price / new offer, a wrapping switch or fee. Drops still apply. Why: from the freeze on, parents PAY the
+ * missing amount the pay-up page shows (a Checkout page can stay open ~24 h). If the amount could rise under such a
+ * payment, a PAID gift would end a little short and drop off with the unfinished ones. So in step 1 a higher amount
+ * is simply not written while frozen, and in step 3 a covered Elf Shop gift is secured at its stored amount without
+ * waiting for a fresh price check (waiting could only ever raise it, which is ruled out). A rise seen while frozen is
+ * flagged for the admin (price check) and counts for gifts added later / next season; our buffer and the buying-day
+ * limit (PHOTO_GIFT_ABSORB_CENTS) carry the difference for the gifts that exist.
  * Why it can't lock at a stale price under a race: the item is READ and (on completion) WRITTEN in this transaction
  * (stock −1, compare-and-set on the price we read), so a price check committing in between makes this transaction
  * conflict and retry with the new price.
@@ -133,8 +145,9 @@ export async function allocateForKid(
   now = new Date(),
   firstId?: string,
 ): Promise<number> {
-  const seasonYear = await fundingSeason(now);
-  if (seasonYear === null) return 0;
+  const phase = await fundingPhase(now);
+  if (phase === null) return 0;
+  const { year: seasonYear, frozen } = phase;
   const kid = await Kid.findById(kidId)
     .select("availableCentipoints familyId")
     .session(session)
@@ -173,6 +186,8 @@ export async function allocateForKid(
     const wrapCents = wrapNow.wrapCents;
     const cost = neededCentipoints(priceCents, wrapCents);
     if (cost === row.costCentipoints && !wrapStale(row) && row.priceCents === priceCents) continue;
+    // The FROZEN RULE (header): never MORE once the season is frozen. The row keeps its stored price and wrapping.
+    if (!amountMayChange(row.costCentipoints, cost, frozen)) continue;
     const surplus = Math.max(0, row.fundedCentipoints - cost);
     // "The shop's price went up" (the parent's daily summary) is about the PRICE part of an Elf Shop gift only: a
     // parent switching wrapping on, or an admin changing the fee, is not a price rise.
@@ -180,12 +195,15 @@ export async function allocateForKid(
     // A gift that was waiting ("checking the price") and now needs MORE is collecting again: clear the wait mark,
     // or the family would keep reading "checking the price" and pay-up / the admin counts would skip it.
     const stopsWaiting = Boolean(row.priceCheckSince) && row.fundedCentipoints < cost;
+    // The price part came DOWN again: the "price went up" note on the wish list is no longer true (review L14).
+    const priceDown = !!row.soft && priceCents < rowPriceCents(row);
+    const unset = { ...(stopsWaiting ? { priceCheckSince: "" as const } : {}), ...(priceDown ? { priceUpAt: "" as const, priceUpFromCentipoints: "" as const } : {}) };
     const res = await WishListItem.updateOne(
       { _id: String(row._id), status: "active", fundedCentipoints: row.fundedCentipoints, costCentipoints: row.costCentipoints },
       {
         $set: { costCentipoints: cost, priceCents, wrapCents, wrap: wrapNow.wrap, wrapOfCents: wrapNow.settingCents, ...(priceUp ? { priceUpAt: now, priceUpFromCentipoints: row.costCentipoints } : {}) },
         ...(surplus > 0 ? { $inc: { fundedCentipoints: -surplus } } : {}),
-        ...(stopsWaiting ? { $unset: { priceCheckSince: "" } } : {}),
+        ...(Object.keys(unset).length > 0 ? { $unset: unset } : {}),
       },
       { session },
     );
@@ -225,7 +243,8 @@ export async function allocateForKid(
     if (take === 0 && !covered) continue;
     const item = it.soft ? shop.get(String(it.itemId)) : undefined;
     // An Elf Shop gift only locks on a FRESH validated price (rule 7); every other gift locks as it always did.
-    const mayLock = covered && (!it.soft || softItemFresh(item, now));
+    // While FROZEN it locks at its stored amount (the frozen rule: a check could only raise it, and it must not).
+    const mayLock = covered && (!it.soft || frozen || softItemFresh(item, now));
     const mustWait = covered && !mayLock;
     if (take > 0 || mayLock || (mustWait && !it.priceCheckSince)) {
       const res = await WishListItem.updateOne(

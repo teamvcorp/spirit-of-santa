@@ -108,8 +108,10 @@ export const giftWrapInputSchema = z.object({ cents: z.number().int().min(0).max
  * hidden). Audited (settings.update, from/to) in the same transaction. The fee is part of what a gift NEEDS only
  * while the gift is not yet fully funded: a funded gift keeps the fee it was funded with, always. This function only
  * saves the number; the caller then runs @repo/wishlists/engine resyncWrapFees so unfinished gifts take the new fee
- * (the daily sweep finishes what one run can't). Teaching note: the engine reads the fee inside its own transaction
- * before it completes any gift, so even between this save and the resync no gift is funded on the old fee.
+ * (the daily sweep finishes what one run can't). Teaching note: the engine reads the fee at the start of every
+ * allocation, so after this save commits no NEW allocation uses the old fee. (Honest limit, review 2026-12-26: an
+ * allocation already running at that moment read the old fee in its own snapshot and may complete a gift on it. The
+ * gift is still consistent: amount, wrap flag and fee were written together.)
  */
 export async function updateGiftWrap(adminUserId: string, raw: unknown): Promise<{ ok: true; fromCents: number; toCents: number } | { ok: false; error: "invalid" }> {
   const parsed = giftWrapInputSchema.safeParse(raw);

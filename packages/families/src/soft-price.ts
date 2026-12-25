@@ -23,7 +23,7 @@
 import "server-only";
 import { z } from "zod";
 import { hitRateLimit } from "@repo/auth/rate-limit";
-import { AuditLog, connectDb, Item, PhotoGiftRequest, trusted, WishListItem, withTransaction } from "@repo/db";
+import { AuditLog, connectDb, Item, PhotoGiftRequest, trusted, withTransaction } from "@repo/db";
 import type { ITEM_STATUSES } from "@repo/db";
 import { normalizeObjectId } from "@repo/lib/ids";
 import {
@@ -36,11 +36,8 @@ import {
   SOFT_PRICE_INLINE_CHECKS_PER_DAY,
   SOFT_PRICE_LOOKUPS_PER_RUN,
   SOFT_PRICE_MAX_OFFERS,
-  SOFT_PRICE_NO_RISE_HOURS_BEFORE_PAYUP_END,
-  SOFT_PRICE_PAYUP_FRESH_HOURS,
 } from "@repo/lib/limits";
 import { isRetailerProductUrl, MAX_ONLINE_COST_CENTS, PRODUCT_URL_MAX, productKey as productKeyOf, RETAILER_IDS, type FavoriteFlagReason, type RetailerId } from "@repo/lib/photo-gifts";
-import { payUpPeriod } from "@repo/lib/season";
 import { checkOutcome, isCheckFresh, offersOfItem, softPrice, verdictFromReading, type CheckOutcome, type OfferIgnoredReason, type OfferRow, type OfferVerdict, type PriceBuffer, type SoftOffer } from "@repo/lib/soft-price";
 import { DAY_MS } from "@repo/lib/time";
 import { getPriceBuffer, photoGiftsSwitchOn } from "@repo/payments/settings";
@@ -159,17 +156,15 @@ type Reading = { verdict: OfferVerdict; listPriceCents: number | null; seenCents
 export type ItemCheckResult = { outcome: CheckOutcome["kind"] | "changed" | "busy" | "noOffers"; lookups: number; borrowed: boolean; priceCents?: number; moved?: "same" | "up" | "down" };
 
 /**
- * May a check RAISE a price right now? Only while families can still answer it by adding Christmas Magic: the season
- * is open, or it is frozen and the pay-up days have more than SOFT_PRICE_NO_RISE_HOURS_BEFORE_PAYUP_END hours left.
- * After that a rise would strand a child who already has enough (or a parent who just paid), so checkOutcome flags it
- * for the admin instead: the old price stays and the gift is HELD, not dropped (closeUnfunded).
- * Uses the calendar pay-up period (payUpPeriod): a late donation split can only make the real window LONGER, and then
- * the admin simply accepts the flagged rise; the automatic rule stays on the cautious side.
+ * May a check RAISE an item's price by itself right now? Only while the season is OPEN (review 2026-12-26, the
+ * FROZEN RULE: once the season is frozen, Dec 1, the amount an existing unfinished gift needs never goes up).
+ * While frozen a rise is flagged for the admin instead (checkOutcome): the stored price stays. Whatever the admin
+ * then decides only counts for gifts added later / next season: the engine (allocateForKid) never raises an existing
+ * active gift while the season is frozen, so a parent who is paying, or has paid, the amount the pay-up page showed
+ * always completes the gift. Our buffer and the buying-day limit carry the difference.
  */
 export async function risesAllowed(now: Date): Promise<boolean> {
-  const s = await getSeasonState(now);
-  if (s.phase === "open") return true;
-  return s.phase === "frozen" && now.getTime() < payUpPeriod(s.dates).closesAt.getTime() - SOFT_PRICE_NO_RISE_HOURS_BEFORE_PAYUP_END * HOUR_MS;
+  return (await getSeasonState(now)).phase === "open";
 }
 
 /**
@@ -254,7 +249,8 @@ export async function checkItemPrice(
   const result = softPrice(after, { buffer: useBuffer, now, maxAgeMs: FUNDING_FRESH_MS });
   const confirmed = confirmedCentsOf(it);
   const failsBefore = it.soft?.failCount ?? 0;
-  const outcome = checkOutcome({ confirmedCents: confirmed, result, failsBefore, maxFails: FAVORITE_RECHECK_MAX_FAILS, limitBps: SOFT_PRICE_AUTO_MOVE_BPS, allowUp: up });
+  // currentCents: with a page that did not load, the price never moves DOWN in this check (the failed offer may be the dearest one).
+  const outcome = checkOutcome({ confirmedCents: confirmed, result, failsBefore, maxFails: FAVORITE_RECHECK_MAX_FAILS, limitBps: SOFT_PRICE_AUTO_MOVE_BPS, allowUp: up, currentCents: it.priceCents });
   // The item is only as fresh as its OLDEST validated read (a borrowed check is not "now").
   const checkedAt = new Date(Math.min(now.getTime(), ...after.flatMap((o) => (o.verdict === "ok" && o.checkedAt ? [new Date(o.checkedAt).getTime()] : []))));
   const pub = isPublicItem(it);
@@ -344,6 +340,11 @@ export async function priceChanged(itemId: string, now: Date): Promise<void> {
 /**
  * THE price-check job (family daily cron; also the admin's "Check prices now").
  *  1. PRIORITY: items a child is waiting on (Item.soft.priorityAt, oldest first). While the season is open or frozen.
+ *     (While FROZEN no gift waits for a check any more: the engine secures a covered gift at its stored amount. A
+ *     check that still runs then can only lower an amount or flag a rise for the admin.)
+ *  The Snap a Gift switch OFF = no page reads at all (that is what the switch is for). Gifts that already exist are
+ *  not harmed by it: in the open season a covered Elf Shop gift waits, visibly ("checking the price"), with its
+ *  Christmas Magic on it; from the freeze on it is secured at its stored amount and an unfinished one can be paid up.
  *  2. ROUTINE: shared public items whose last check is older than FAVORITE_RECHECK_DAYS (oldest first), at most
  *     FAVORITE_RECHECK_PER_RUN items. Only while the season is open (nothing can be added otherwise).
  * One cap for both, in page reads (`lookups`), priority served first, and one time budget.
@@ -380,27 +381,11 @@ export async function runPriceChecks(
           .select("_id")
           .lean<{ _id: unknown }[]>()
       : [];
-  // While FROZEN and a parent may still pay a gift up: every item some child is still collecting for is checked daily
-  // (if its check is older than the pay-up window), so the amount on the pay-up page is a validated one and the
-  // parent rarely waits for the check when they press Pay. Few items: only Elf Shop gifts that came to need more.
-  const collectingIds =
-    season.phase === "frozen" && now.getTime() < payUpPeriod(season.dates).closesAt.getTime()
-      ? ((await WishListItem.distinct("itemId", { soft: true, status: "active", seasonYear: season.year })) as unknown[]).map(String).filter((x) => !itemIds || itemIds.includes(x))
-      : [];
-  const collecting =
-    collectingIds.length > 0
-      ? await Item.find({
-          ...base,
-          _id: trusted({ $in: collectingIds }),
-          $or: [{ "soft.checkedAt": null }, { "soft.checkedAt": trusted({ $lt: new Date(now.getTime() - SOFT_PRICE_PAYUP_FRESH_HOURS * HOUR_MS) }) }],
-        })
-          .limit(500)
-          .select("_id")
-          .lean<{ _id: unknown }[]>()
-      : [];
+  // (Review 2026-12-26: no extra "pay-up" checks any more. Under the frozen rule a parent pays the STORED amount and
+  // the gift is secured at it, so reading pages for gifts in pay-up would be paid lookups that change nothing.)
   const seen = new Set<string>();
   const queue: { id: string; priority: boolean }[] = [];
-  for (const [rows, priority] of [[waiting, true], [collecting, true], [routine, false]] as const)
+  for (const [rows, priority] of [[waiting, true], [routine, false]] as const)
     for (const r of rows) {
       const id = String(r._id);
       if (!seen.has(id)) queue.push({ id, priority });
@@ -552,12 +537,16 @@ const reviewSchema = z.object({ decision: z.enum(["accept", "keep"]), seenPriceC
 /**
  * The admin's answer to a FLAGGED item (rule 4 / rule 10), for a public listing OR a child's private photo gift:
  *  - "accept": the price the check found becomes the price (and the new ADMIN-confirmed base). Only a "price_jump"
- *              flag carries such a price;
+ *              flag carries such a price. That price was READ ON THE FLAG DAY, so the item counts as checked THEN, not
+ *              now (review 2026-12-26: an old reading must not look fresh): when that is too old for a gift to be
+ *              secured on, a priority check is queued and gifts wait for it;
  *  - "keep":   the old price stays and is confirmed again (the admin looked at the retailer pages: the reading was
  *              wrong, or we take it). Possible for EVERY flag reason, so a child waiting on a flagged item always has
  *              a way forward that a human decided.
- * Either way the item is shown again and counts as freshly checked (a human just did). The third choice, "stop
- * sharing", is the existing share switch. Compare-and-set on the price AND the pending price the admin saw.
+ * Either way the item is shown again. "keep" counts as freshly checked (a human just looked). The third choice, "stop
+ * sharing", is the existing share switch.
+ * While the season is FROZEN an accepted higher price only counts for gifts added later / next season: the engine
+ * never raises an existing unfinished gift then (the frozen rule), so this action can not strand a paid gift. Compare-and-set on the price AND the pending price the admin saw.
  * Teaching note: "keep" on a real rise means Spirit of Santa pays the difference on buying day. That is why it is a
  * human decision with an audit row, never an automatic one.
  */
@@ -578,12 +567,15 @@ export async function reviewFlaggedPrice(adminId: string, rawItemId: string, raw
   if (it.priceCents !== v.seenPriceCents || pending !== v.seenPendingCents) return { ok: false, error: "changed" };
   const to = v.decision === "accept" ? pending : it.priceCents;
   const pub = isPublicItem(it);
+  // When was the price we are about to store actually read? keep = now (the admin looked); accept = the flag day.
+  const readAt = v.decision === "accept" ? new Date(it.soft?.flaggedAt ?? checkedAtOf(it) ?? 0) : now;
+  const queueCheck = !isCheckFresh(readAt, now, FUNDING_FRESH_MS);
   const done = await withTransaction(async (session) => {
     const w = await Item.updateOne(
       { _id: id, storeId: houseId, status: it.status, priceCents: it.priceCents, "soft.pendingCents": pending > 0 ? pending : null, "soft.flagReason": (it.soft?.flagReason ?? null) as FavoriteFlagReason | null },
       {
-        $set: { priceCents: to, status: "active", "soft.confirmedCents": to, "soft.confirmedAt": now, "soft.checkedAt": now, "soft.failCount": 0, ...(pub ? { "favorite.checkedAt": now, "favorite.failCount": 0 } : {}) },
-        $unset: { "soft.flagReason": "", "soft.flaggedAt": "", "soft.pendingCents": "", "soft.priorityAt": "", ...(pub ? { "favorite.flagReason": "", "favorite.flaggedAt": "" } : {}) },
+        $set: { priceCents: to, status: "active", "soft.confirmedCents": to, "soft.confirmedAt": now, "soft.checkedAt": readAt, "soft.failCount": 0, ...(queueCheck ? { "soft.priorityAt": now } : {}), ...(pub ? { "favorite.checkedAt": readAt, "favorite.failCount": 0 } : {}) },
+        $unset: { "soft.flagReason": "", "soft.flaggedAt": "", "soft.pendingCents": "", ...(queueCheck ? {} : { "soft.priorityAt": "" }), ...(pub ? { "favorite.flagReason": "", "favorite.flaggedAt": "" } : {}) },
       },
       { session, runValidators: true },
     );
@@ -599,7 +591,8 @@ export async function reviewFlaggedPrice(adminId: string, rawItemId: string, raw
 export type CheckNowResult = { ok: true; outcome: ItemCheckResult["outcome"]; priceCents?: number } | { ok: false; error: "invalid" | "notFound" | "limit" | "off" };
 
 /**
- * "Check prices now" for one item (admin button; also what a parent's pay-up runs before a payment is taken, P2).
+ * "Check prices now" for one item (the admin's button). Pay-up no longer calls it (review 2026-12-26: a parent pays
+ * the stored amount; see startPayUp).
  * Counted against one whole-site daily limit BEFORE any page is read (each check is up to SOFT_PRICE_MAX_OFFERS paid
  * lookups). Reads nothing if the item was validated inside `freshMs` (default: the funding window).
  */

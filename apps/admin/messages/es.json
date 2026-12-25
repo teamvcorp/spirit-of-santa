@@ -1034,7 +1034,8 @@
     "ageSuitable": "Adecuado para la edad de este niño (según la edad que indica la tienda)",
     "notBlocked": "No es una categoría bloqueada (nada de armas o réplicas, vapeo o tabaco, alcohol, cannabis, artículos para adultos, medicinas, tarjetas de regalo o dinero, cripto, productos digitales, animales vivos, artículos usados ni nada peligroso)",
     "recallCheckedOn": "Revisé cpsc.gov/Recalls el (sin retiros del mercado)",
-    "recallHint": "El día en que lo revisaste. Debe ser de los últimos 7 días."
+    "recallHint": "El día en que lo revisaste. Debe ser de los últimos 7 días.",
+    "needsWrap": "Incluye {magic} por la envoltura."
   },
   "Shop": {
     "title": "Tienda de los duendes",
@@ -1162,7 +1163,7 @@
     "reviewTitle": "Revisión de precio",
     "reviewAccept": "Aceptar {pending}",
     "reviewKeep": "Mantener {price}",
-    "reviewNote": "Aceptar: desde ahora las familias pagan el precio nuevo. Mantener: revisaste las páginas de las tiendas y el precio anterior se queda; Spirit of Santa paga la diferencia el día de la compra. En los dos casos los regalos en espera se resuelven de inmediato. Después de los días para completar regalos, aceptar un precio más alto significa que un regalo en espera ya no se puede completar.",
+    "reviewNote": "Aceptar: desde ahora las familias pagan el precio nuevo. Mantener: revisaste las páginas de las tiendas y el precio anterior se queda; Spirit of Santa paga la diferencia el día de la compra. En los dos casos los regalos en espera se resuelven de inmediato. Mientras la temporada está congelada (desde la fecha de congelación de diciembre), un precio más alto solo cuenta para los regalos agregados después: un regalo que un niño ya tiene nunca necesita más.",
     "waitingCheck": "Un niño tiene suficiente Magia Navideña para este regalo y está esperando la revisión de precio.",
     "checkNow": "Revisar precios ahora",
     "checkNowDone": {

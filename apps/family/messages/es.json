@@ -181,7 +181,8 @@
       "aliasChars": "Usa solo letras, números y emojis comunes (sin caracteres ocultos ni saltos de línea).",
       "aliasLink": "Un apodo no puede incluir una dirección web ni de correo electrónico.",
       "aliasNumber": "Un apodo no puede incluir un número de teléfono ni un número largo.",
-      "wrapFailed": "No pudimos guardar eso. Vuelve a cargar la página e inténtalo de nuevo."
+      "wrapFailed": "No pudimos guardar eso. Vuelve a cargar la página e inténtalo de nuevo.",
+      "wrapFrozen": "La envoltura de regalos no se puede activar en este momento: las listas de deseos están congeladas, así que lo que necesita cada regalo ya no puede subir. Podrás activarla de nuevo cuando abra la nueva temporada el 1 de enero."
     },
     "registerKids": "Registrar niños ($5 cada uno)",
     "itemCap": "Límite de artículos en la lista",
@@ -526,7 +527,7 @@
       "locked": "Primero escribe el PIN de padres (área de padres) y vuelve a intentarlo.",
       "rateLimited": "Demasiados intentos. Espera unos minutos y vuelve a intentarlo.",
       "stripe": "Los pagos no están disponibles ahora. Inténtalo más tarde.",
-      "priceCheck": "Estamos revisando el precio de este regalo y no podemos cobrar por él en este momento. No se cobró nada. Inténtalo de nuevo en un rato."
+      "priceCheck": "No pudimos confirmar la cantidad de este regalo en este momento, así que no se inició ningún pago. No se cobró nada. Inténtalo de nuevo en un rato."
     }
   },
   "Surprise": {
@@ -752,7 +753,7 @@
       },
       "snap": {
         "title": "Foto de un regalo",
-        "body": "Con el permiso de su padre, madre o tutor, un niño puede enviar una foto de un regalo que le gustaría. No todos los regalos se pueden obtener con Magia Navideña. Si Spirit of Santa no lo puede conseguir, no aparecerá en la lista de deseos.\nNuestro equipo revisa cada solicitud. Nunca aceptamos armas o réplicas de armas, vapeadores o tabaco, alcohol, cannabis, productos para adultos, medicinas, tarjetas de regalo o dinero en efectivo, criptomonedas o productos digitales, animales vivos, artículos usados, ni nada inseguro o no apropiado para la edad del niño. Revisamos los retiros de productos del mercado (recalls) antes de aprobar un regalo.\nSpirit of Santa compra el regalo aprobado por su cuenta, en una tienda de nuestra lista, lo recibe en nuestra propia dirección y te lo envía en diciembre junto con tus otros regalos. Nuestro equipo fija el precio con el precio de la tienda, los impuestos y el envío, más un pequeño monto por cambios de precio; la IA nunca fija un precio. Un regalo de foto entra en la lista de deseos solo cuando la Magia Navideña del niño ya cubre todo el precio, con pagos hechos hace al menos {holdDays} días y que no fueron reembolsados ni disputados, y nunca por encima del precio máximo que hayas fijado.\nEl precio de un regalo que compra Spirit of Santa (un regalo de foto o uno de la Tienda de los duendes) sigue el precio de la tienda donde lo compramos. La Magia Navideña que necesita puede subir o bajar un poco hasta que el regalo esté completo. Revisamos el precio otra vez antes de asegurar un regalo; mientras lo revisamos, aparece \"Revisando el precio\". Cuando un regalo está completo, su precio ya no cambia. Antes de que pagues para completar un regalo así en diciembre, primero revisamos su precio.\nSi no podemos comprar un regalo asegurado (por ejemplo, se agotó, su precio subió mucho o fue retirado del mercado), ofrecemos un sustituto del mismo valor y lo enviamos solo con tu aprobación; si no, la Magia Navideña usada para él vuelve a tu hijo. La Magia Navideña nunca se reembolsa en dinero.\nTodas las demás reglas de la temporada se aplican como a cualquier regalo (límite de regalos, congelación de diciembre y el último día para enviar fotos, que se muestra en la página de fotos)."
+        "body": "Con el permiso de su padre, madre o tutor, un niño puede enviar una foto de un regalo que le gustaría. No todos los regalos se pueden obtener con Magia Navideña. Si Spirit of Santa no lo puede conseguir, no aparecerá en la lista de deseos.\nNuestro equipo revisa cada solicitud. Nunca aceptamos armas o réplicas de armas, vapeadores o tabaco, alcohol, cannabis, productos para adultos, medicinas, tarjetas de regalo o dinero en efectivo, criptomonedas o productos digitales, animales vivos, artículos usados, ni nada inseguro o no apropiado para la edad del niño. Revisamos los retiros de productos del mercado (recalls) antes de aprobar un regalo.\nSpirit of Santa compra el regalo aprobado por su cuenta, en una tienda de nuestra lista, lo recibe en nuestra propia dirección y te lo envía en diciembre junto con tus otros regalos. Nuestro equipo fija el precio con el precio de la tienda, los impuestos y el envío, más un pequeño monto por cambios de precio; la IA nunca fija un precio. Un regalo de foto entra en la lista de deseos solo cuando la Magia Navideña del niño ya cubre todo el precio, con pagos hechos hace al menos {holdDays} días y que no fueron reembolsados ni disputados, y nunca por encima del precio máximo que hayas fijado.\nEl precio de un regalo que compra Spirit of Santa (un regalo de foto o uno de la Tienda de los duendes) sigue el precio de la tienda donde lo compramos. La Magia Navideña que necesita puede subir o bajar un poco hasta que el regalo esté completo. Mientras la temporada está abierta, revisamos el precio otra vez antes de asegurar un regalo; mientras lo revisamos, aparece \"Revisando el precio\". Cuando un regalo está completo, su precio ya no cambia. Desde la congelación de diciembre, la Magia Navideña que necesita un regalo sin completar todavía puede bajar, pero nunca subir; así, la cantidad que se te muestra para completarlo en diciembre es la cantidad que lo completa.\nSi no podemos comprar un regalo asegurado (por ejemplo, se agotó, su precio subió mucho o fue retirado del mercado), ofrecemos un sustituto del mismo valor y lo enviamos solo con tu aprobación; si no, la Magia Navideña usada para él vuelve a tu hijo. La Magia Navideña nunca se reembolsa en dinero.\nTodas las demás reglas de la temporada se aplican como a cualquier regalo (límite de regalos, congelación de diciembre y el último día para enviar fotos, que se muestra en la página de fotos)."
       },
       "helpers": {
         "title": "Ayudantes de buenas acciones y solicitudes",
@@ -1141,7 +1142,8 @@
       "waitingTitle": "Esperando Magia Navideña",
       "waitingIntro": "Regalos a los que los duendes ya les pusieron precio. Cada uno se añade automáticamente a la lista de deseos en cuanto haya suficiente Magia Navideña (el dinero cuenta 7 días después de pagarse).",
       "waitingItem": "Para {name}: {title}. Cuesta {magic} de Magia Navideña.",
-      "waitingEarly": "Este es para la próxima Navidad: se puede agregar a la lista de deseos a partir del 1 de enero, cuando abra la nueva temporada."
+      "waitingEarly": "Este es para la próxima Navidad: se puede agregar a la lista de deseos a partir del 1 de enero, cuando abra la nueva temporada.",
+      "wrapIncluded": "Cada cantidad incluye {points} de Magia Navideña por la envoltura. Puedes desactivar la envoltura de regalos más abajo en esta página."
     }
   },
   "DeedOffers": {

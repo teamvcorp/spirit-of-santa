@@ -217,24 +217,15 @@ export const SOFT_PRICE_AUTO_MOVE_BPS = 2000;
  * looked up again, so paid lookups grow with ITEMS, never with children.
  */
 export const SOFT_PRICE_FUNDING_FRESH_HOURS = 36;
-/**
- * Pay-up: a parent's card is only charged for a price validated within this many hours (else the price is checked
- * first, right then). Shorter than the funding window by more than a day, because a Stripe Checkout page may stay
- * open for up to ~24 hours (MAX_CHECKOUT_MS): the payment must still land on a fresh price.
- */
-export const SOFT_PRICE_PAYUP_FRESH_HOURS = 12;
-/**
- * No AUTOMATIC price rise in the last hours of the pay-up days (nor after them): a parent who paid the missing amount
- * must never find, with no time left to answer, that the gift "needs a little more". From then on a rise is flagged
- * for the admin instead and the gift is held, not dropped. 24 h = longer than a Checkout page can stay open.
- */
-export const SOFT_PRICE_NO_RISE_HOURS_BEFORE_PAYUP_END = 24;
+// (Review 2026-12-26: SOFT_PRICE_PAYUP_FRESH_HOURS and SOFT_PRICE_NO_RISE_HOURS_BEFORE_PAYUP_END are gone. The FROZEN
+// RULE replaced both: from the freeze date on, the amount an existing unfinished gift needs never goes up, so pay-up
+// charges the stored amount with no page read and no "last 24 hours" special case. docs/plans/soft-prices.md.)
 /**
  * Cost cap per check run: at most this many OFFER page reads (each one paid AI call with a web fetch). Priority
  * (funding) checks are served first; routine re-checks get what is left, and never more than FAVORITE_RECHECK_PER_RUN items.
  */
 export const SOFT_PRICE_LOOKUPS_PER_RUN = 60;
-/** Whole-site daily cap on the price checks a parent's pay-up may start right away (each reads up to SOFT_PRICE_MAX_OFFERS pages). */
+/** Whole-site daily cap on "Check prices now" (the admin's button; each check reads up to SOFT_PRICE_MAX_OFFERS pages). */
 export const SOFT_PRICE_INLINE_CHECKS_PER_DAY = 300;
 /**
  * Buffer on top of the highest validated offer UNTIL an admin chooses one (PlatformSettings.priceBuffer, admin

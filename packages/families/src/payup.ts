@@ -21,29 +21,33 @@
  *    (giftWindow, until the freeze date), same $1.50 per point and same webhook. Only surprises: a child's own
  *    wishes are still paid up only in the December window. The webhook fills THAT gift first, so paying it
  *    off guarantees it (fully funded = secured).
- *  - ELF SHOP gifts (soft prices, owner 2026-12-25: "check first, then take payment for the verified amount"): before
- *    a Checkout is created for a gift Spirit of Santa buys itself, its item's price is validated NOW (outside any
- *    transaction; nothing is read if it was validated within SOFT_PRICE_PAYUP_FRESH_HOURS) and the child's list is
- *    settled, so the amount is the verified one. No fresh price (the check failed, found a jump, or the daily
- *    lookup limit is used up) = NO payment is taken ("priceCheck": try again later). The gift is then HELD, not
- *    dropped, at the end of pay-up (closeUnfunded). 12 h + a Checkout's ~24 h < the 36 h funding window, so a paid
- *    gift locks on that same validated price.
+ *  - THE AMOUNT IS THE STORED ONE, BROUGHT UP TO DATE FIRST (review 2026-12-26). Before the amount is computed the
+ *    child's list is settled (engine settleKid) for EVERY kind of gift: a wrapping change or a lower price is applied,
+ *    and a gift that needs nothing more is secured right there. Then the row is read again and charged.
+ *    There is NO page read here any more (the earlier "check the price first" step is gone). Why that is safe:
+ *      · December pay-up happens while the season is FROZEN, and from the freeze on the amount an existing gift needs
+ *        never goes up (the engine's frozen rule). So what the parent pays is what completes the gift, however long
+ *        the Checkout page stays open, whatever a price check or an admin does meanwhile, and whether or not the
+ *        Snap a Gift switch is on. A flagged or hidden item does not block the payment either.
+ *      · A surprise paid off while the season is OPEN is charged the amount of the last known price. If a later
+ *        check finds a rise before the gift is secured, it needs a little more and the parent can pay again; it can
+ *        not drop (nothing drops while the season is open).
+ *    The cheap refusals (window, child, nothing to pay) come BEFORE the settle, so a hand-made request does no work.
  */
 import "server-only";
 import { ownFamilyId, type Parent } from "@repo/auth/family-owner";
 import { hitRateLimit } from "@repo/auth/rate-limit";
 import { Kid, User, WishListItem } from "@repo/db";
 import { normalizeObjectId } from "@repo/lib/ids";
-import { MAX_CHECKOUT_MS, MIN_CHECKOUT_MS, SOFT_PRICE_PAYUP_FRESH_HOURS } from "@repo/lib/limits";
+import { MAX_CHECKOUT_MS, MIN_CHECKOUT_MS } from "@repo/lib/limits";
 import { buildPaymentMetadata, checkoutReturnStatus, creditReturnState, CHECKOUT_EXCLUDED_METHODS, getStripe, paymentMethodConfig } from "@repo/payments/checkout";
 import { giftWindow } from "@repo/stores/season";
 import { settleKid } from "@repo/wishlists/engine";
 import { payUpCents, payUpWindow } from "@repo/wishlists/payup";
-import { checkPriceNow } from "./soft-price.ts";
 
 export type PayUpStart =
   | { ok: true; clientSecret: string; amountCents: number }
-  | { ok: false; error: "notFound" | "windowClosed" | "notNeeded" | "rateLimited" | "stripe" | /** Elf Shop gift: its price could not be validated right now; no payment taken. */ "priceCheck" };
+  | { ok: false; error: "notFound" | "windowClosed" | "notNeeded" | "rateLimited" | "stripe" | /** The gift's amount could not be brought up to date right now (a busy database); no payment taken, try again. */ "priceCheck" };
 
 export async function startPayUp(
   parent: Parent,
@@ -65,26 +69,27 @@ export async function startPayUp(
   if (!fid) return { ok: false, error: "notFound" };
   const readGift = () =>
     WishListItem.findOne({ _id: wishId, familyId: fid })
-      .select("kidId itemId status seasonYear costCentipoints fundedCentipoints surprise soft")
-      .lean<{ kidId: unknown; itemId: unknown; status: string; seasonYear: number; costCentipoints: number; fundedCentipoints: number; surprise?: boolean; soft?: boolean }>();
+      .select("kidId status seasonYear costCentipoints fundedCentipoints surprise")
+      .lean<{ kidId: unknown; status: string; seasonYear: number; costCentipoints: number; fundedCentipoints: number; surprise?: boolean }>();
   let w = await readGift();
   if (!w) return { ok: false, error: "notFound" };
-  if (w.soft && w.status === "active") {
-    // Check first, charge second (see the header). The check is a network call: never inside a transaction.
-    const checked = await checkPriceNow(String(w.itemId), { freshMs: SOFT_PRICE_PAYUP_FRESH_HOURS * 3_600_000 });
-    if (!checked.ok || checked.outcome !== "price") return { ok: false, error: "priceCheck" };
-    // The gift takes the validated price now (it may lock right here if it already had enough), then we re-read it:
-    // the amount below is computed from THAT row, never from an older one.
-    await settleKid(String(w.kidId));
-    w = await readGift();
-    if (!w) return { ok: false, error: "notFound" };
-  }
   // Outside the December pay-up window only a SURPRISE can be paid off (while giving is open).
   if (!win.open && !w.surprise) return { ok: false, error: "windowClosed" };
   const kid = await Kid.findOne({ _id: String(w.kidId), familyId: fid, archivedAt: null, "registration.status": "registered" }).select("_id").lean();
   if (!kid) return { ok: false, error: "notFound" };
   const endsAt = Math.min((win.open ? win.closesAt : giving.closeAt).getTime(), Date.now() + MAX_CHECKOUT_MS);
   if (w.seasonYear !== win.seasonYear || endsAt - Date.now() < MIN_CHECKOUT_MS) return { ok: false, error: "windowClosed" };
+  if (w.status !== "active") return { ok: false, error: "notNeeded" };
+  // Bring the amount up to date, THEN read it again and charge that (see the header). One short transaction, no
+  // network call. If it fails (a busy database), no payment is taken: never charge an amount we could not confirm.
+  try {
+    await settleKid(String(w.kidId));
+  } catch (err) {
+    console.error("[payup] settle before checkout failed:", err instanceof Error ? err.name : "unknown");
+    return { ok: false, error: "priceCheck" };
+  }
+  w = await readGift();
+  if (!w) return { ok: false, error: "notFound" };
   if (w.status !== "active" || w.fundedCentipoints >= w.costCentipoints) return { ok: false, error: "notNeeded" };
   const amountCents = payUpCents(w.costCentipoints - w.fundedCentipoints);
 

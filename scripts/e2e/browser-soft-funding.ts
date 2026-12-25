@@ -14,10 +14,13 @@
  *  5. −10% → the extra Magic is released and flows to the child's other gift (the existing surplus rule).
  *  6. +30% → item hidden, old price kept, the child's gift is held ("a child is waiting" on /shop); un-sharing is
  *     refused meanwhile; admin KEEP (browser) → locks at the old price; admin ACCEPT → needs more.
- *  7. PAY-UP (frozen season): the price is validated BEFORE a payment is created; no fresh price = "priceCheck", no
- *     payment; a paid gift (signed webhook on the dev server) locks at the validated price.
- *  8. FREEZE with a gift waiting: at the end of pay-up it is HELD, not dropped (an ordinary unfinished gift drops as
- *     always); when its check completes it locks. When the season is CLOSED a still-held gift drops, counted loudly.
+ *  7. PAY-UP (frozen season; THE FROZEN RULE, review 2026-12-26): the parent is charged the STORED missing amount, no
+ *     page read. Then the review's sequence: the price rises while Checkout is open (flagged, never applied), the
+ *     flag does not block pay-up, the admin accepts the higher price (existing gift unchanged), the payment lands
+ *     (signed webhook on the dev server) and the gift is fully funded at the amount the parent was shown.
+ *     A covered gift that waited for its price is secured at its stored amount while frozen.
+ *  8. END OF PAY-UP: a covered gift nobody settled yet is HELD, not dropped (an ordinary unfinished gift drops as
+ *     always); the next settle secures it. When the season is CLOSED a still-held gift drops, counted loudly.
  *  9. PARTNER-store gifts are untouched: no soft flag, cost fixed even when the store's item price changes.
  * 10. An OLD one-link item (made before soft prices) still funds; a child's PRIVATE copy borrows a fresh check.
  * 11. Admin "to buy": days waiting, the current price when it rose after the gift was secured (loud), the counter.
@@ -375,58 +378,75 @@ try {
   check("a locked gift is never reopened: still $22.00, locked", ((r) => r?.status === "locked" && r.costCentipoints === 2200)(await rowOf(kKai, FRESH)));
   check("no private row needs the admin now", (await adminPrivateWaiting()).every((p) => !p.name.includes(tag)));
 
-  // ── 7. Pay-up (frozen): check first, then charge ──────────────────────────────────────────────────────────────
-  // Jax's Boat needs 6.6 more (accepted at $28.60, holds $22.00). Fay and Gil each hold a gift that WAITS.
+  // ── 7. Pay-up (frozen): the STORED amount is charged, and nothing can raise it afterwards (the frozen rule) ──────
+  // Jax's Boat needs 6.6 more (accepted at $28.60, holds $22.00). Fay, Gil and Hal each hold a gift that WAITS.
   const kFay = await mkKid("Fay", 1_100);
   const kGil = await mkKid("Gil", 1_100);
-  const HOLD = await mkItem("Bell", 1000, "recheck-fail", 3); // its page won't load: the check can't complete
+  const kHal = await mkKid("Hal", 1_100);
+  const HOLD = await mkItem("Bell", 1000, "recheck-fail", 3); // its page won't load: a check can't complete
   const HOLD2 = await mkItem("Drum", 1000, "recheck-fail", 3);
+  const HOLD3 = await mkItem("Horn", 1000, "recheck-fail", 3);
   await add(kFay, HOLD);
   await add(kGil, HOLD2);
+  await add(kHal, HOLD3);
   await give(kFay, 100, 10);
   const fayAdd = await add(kFay, String(PARTNER)); // an ordinary unfinished gift (1 of 90 Magic): dropped at the end of pay-up
+  check("(open season) the three gifts wait for their price check", (await Promise.all([rowOf(kFay, HOLD), rowOf(kGil, HOLD2), rowOf(kHal, HOLD3)])).every((r) => r?.status === "active" && r.fundedCentipoints === 1100 && !!r.priceCheckSince));
   await seasonDoc({ freezeDate: TODAY, closeDate: inDays(10), forceFrozen: false }); // FROZEN, pay-up day 1
   const win = await payUpWindow();
   check("the season is frozen and pay-up is open (dev DB: no community gift waiting to be shared out)", (await getSeasonState()).phase === "frozen" && win.open, JSON.stringify({ open: win.open, waitingForSplit: win.waitingForSplit }));
   const opts = await payUpOptions(parent);
   const jaxRow = await rowOf(kJa, JUMP2);
-  check("pay-up lists the gift that needs more (6.6 Christmas Magic = $9.90), NOT the gifts that only wait for their price", opts.options.some((o) => o.wishId === String(jaxRow!._id) && o.missingCentipoints === 660 && o.cents === 990) && !opts.options.some((o) => [HOLD, HOLD2].some((h) => o.itemName.includes("Bell") || o.itemName.includes("Drum") || h === o.wishId)), JSON.stringify(opts.options.map((o) => [o.itemName, o.cents])));
-  // (a) no fresh price → no payment.
+  check("pay-up lists the gift that needs more (6.6 Christmas Magic = $9.90), NOT the gifts that only wait for their price", opts.options.some((o) => o.wishId === String(jaxRow!._id) && o.missingCentipoints === 660 && o.cents === 990) && !opts.options.some((o) => ["Bell", "Drum", "Horn"].some((n) => o.itemName.includes(n))), JSON.stringify(opts.options.map((o) => [o.itemName, o.cents])));
+  // (a) NO page read in pay-up: the item's page can't be loaded and its last check is 20 h old. The parent still pays.
   await pageNow(JUMP2, lego("Boat-recheck-fail"));
   await age(JUMP2, 20);
+  const checkedBefore = (await itemOf(JUMP2))?.soft?.checkedAt;
   const payBefore = await Payment.countDocuments({ familyId: fam._id });
-  const refused = await startPayUp(parent, String(jaxRow!._id), familyBase, (p) => p);
-  check("pay-up with a price older than 12 h whose page can't be read: refused ('priceCheck'), NO payment created", !refused.ok && refused.error === "priceCheck" && (await Payment.countDocuments({ familyId: fam._id })) === payBefore, JSON.stringify(refused));
-  // (b) the check runs first and finds +5% of the confirmed price → the amount is the VERIFIED one.
+  const start1 = await startPayUp(parent, String(jaxRow!._id), familyBase, (p) => p);
+  check("pay-up charges the STORED missing amount (6.6 Magic = $9.90) with NO page read, even when the page can't be loaded", start1.ok && start1.amountCents === 990 && String((await itemOf(JUMP2))?.soft?.checkedAt) === String(checkedBefore) && (await Payment.countDocuments({ familyId: fam._id })) === payBefore, JSON.stringify(start1.ok ? { amount: start1.amountCents } : start1));
+  // (b) The review's sequence (H1): the Checkout page is open; NOW the retailer's price rises 5%.
   await pageNow(JUMP2, lego("Boat-price-2730")); // $27.30 + 10% = $30.03
   await Item.collection.updateOne({ _id: oid(JUMP2) }, { $set: { "soft.failCount": 0 } });
-  const startOk = await startPayUp(parent, String(jaxRow!._id), familyBase, (p) => p);
+  const rise = await checkItemPrice(JUMP2, { client });
+  await settleItemRows(JUMP2);
+  const flagged = await itemOf(JUMP2);
+  check("frozen: a price check that finds a RISE never applies it: flagged for the admin, the item keeps $28.60", rise.outcome === "flag" && flagged?.priceCents === 2860 && flagged.soft?.flagReason === "price_jump" && flagged.soft.pendingCents === 3003, JSON.stringify({ rise, price: flagged?.priceCents, soft: flagged?.soft }));
+  // (c) A flagged (hidden) item does not block the payment (M2).
+  const start2 = await startPayUp(parent, String(jaxRow!._id), familyBase, (p) => p);
+  check("the flag does NOT block pay-up: still the stored amount ($9.90)", start2.ok && start2.amountCents === 990, JSON.stringify(start2.ok ? { amount: start2.amountCents } : start2));
+  // (d) The admin ACCEPTS the higher price while the payment is on its way.
+  const acc = await reviewFlaggedPrice(admin.id, JUMP2, { decision: "accept", seenPriceCents: 2860, seenPendingCents: 3003 });
   const jax2 = await rowOf(kJa, JUMP2);
-  check("pay-up: the price is validated FIRST ($30.03), then Checkout is created for the verified missing amount (8.03 Magic = $12.05)", startOk.ok && startOk.amountCents === 1205 && jax2?.costCentipoints === 3003 && jax2.fundedCentipoints === 2200, JSON.stringify(startOk.ok ? { amount: startOk.amountCents } : startOk));
-  await paid(String(jaxRow!._id), kJa, 1205);
+  check("frozen: the admin accepts $30.03 for the ITEM, but the child's existing gift still needs $28.60 (never more once frozen)", acc.ok && (await itemOf(JUMP2))?.priceCents === 3003 && jax2?.status === "active" && jax2.costCentipoints === 2860 && jax2.fundedCentipoints === 2200, JSON.stringify({ acc, cost: jax2?.costCentipoints }));
+  await settleKid(kJa);
+  check("…and another settle (the daily sweep) does not raise it either", (await rowOf(kJa, JUMP2))?.costCentipoints === 2860);
+  // (e) The payment lands (signed webhook): the amount the parent was shown completes the gift.
+  await paid(String(jaxRow!._id), kJa, 990);
   const jax3 = await rowOf(kJa, JUMP2);
-  check("paid (signed webhook): the gift locks at the validated price; ledger agrees", jax3?.status === "fully_funded" && jax3.costCentipoints === 3003 && jax3.fundedCentipoints === 3003 && (await ledgerOk(kJa)), JSON.stringify({ s: jax3?.status, f: jax3?.fundedCentipoints }));
-  check("a gift that only waits for its price can't be 'paid up' (nothing is owed)", ((r) => !r.ok && (r.error === "notNeeded" || r.error === "priceCheck"))(await startPayUp(parent, String((await rowOf(kFay, HOLD))!._id), familyBase, (p) => p)));
+  check("paid $9.90 (signed webhook) AFTER the rise: the gift is fully funded at the amount the parent was shown; ledger agrees", jax3?.status === "fully_funded" && jax3.costCentipoints === 2860 && jax3.fundedCentipoints === 2860 && (await ledgerOk(kJa)), JSON.stringify({ s: jax3?.status, c: jax3?.costCentipoints, f: jax3?.fundedCentipoints }));
+  // A gift that has everything and only waited for its price: nothing is owed, and (frozen) it is secured right there.
+  const fayPay = await startPayUp(parent, String((await rowOf(kFay, HOLD))!._id), familyBase, (p) => p);
+  const fayNow = await rowOf(kFay, HOLD);
+  check("frozen: a covered gift that waited for its price check is SECURED at its stored amount at the next settle (its page still can't be read); nothing to pay", !fayPay.ok && fayPay.error === "notNeeded" && fayNow?.status === "fully_funded" && fayNow.costCentipoints === 1100 && !fayNow.priceCheckSince && (await ledgerOk(kFay)), JSON.stringify({ fayPay, s: fayNow?.status }));
 
-  // ── 8. Freeze with a gift waiting ─────────────────────────────────────────────────────────────────────────────
+  // ── 8. The end of pay-up, and the close ───────────────────────────────────────────────────────────────────────
   await seasonDoc({ freezeDate: inDays(-5), closeDate: inDays(5), forceFrozen: false }); // frozen, pay-up over
   const fayPartner0 = await rowOf(kFay, String(PARTNER));
   const closeRun = await closeUnfunded();
-  const fayHold = await rowOf(kFay, HOLD);
-  check("end of pay-up: the gift waiting for its price is HELD, not dropped (all its Magic still on it)", closeRun.heldForPrice >= 2 && fayHold?.status === "active" && fayHold.fundedCentipoints === 1100 && (await ledgerOk(kFay)), JSON.stringify({ held: closeRun.heldForPrice, dropped: closeRun.dropped }));
+  const gilHold = await rowOf(kGil, HOLD2);
+  check("end of pay-up: covered gifts nobody settled yet are HELD, not dropped (all their Magic still on them)", closeRun.heldForPrice >= 2 && gilHold?.status === "active" && gilHold.fundedCentipoints === 1100 && (await rowOf(kHal, HOLD3))?.status === "active" && (await ledgerOk(kGil)), JSON.stringify({ held: closeRun.heldForPrice, dropped: closeRun.dropped }));
   check("…while an ordinary unfinished gift of the same child drops off as always", fayPartner0?.status === "active" && (await rowOf(kFay, String(PARTNER)))?.status === "unfunded", JSON.stringify({ fayAdd, before: fayPartner0?.status, close: closeRun }));
-  await pageNow(HOLD, lego("Bell-price-1000"));
-  await Item.collection.updateOne({ _id: oid(HOLD) }, { $set: { "soft.failCount": 0 } });
-  const late = await checkNow([HOLD]);
-  check("frozen, after pay-up: the priority check still runs, and the held gift locks at the validated price", late.priority === 1 && (await rowOf(kFay, HOLD))?.status === "fully_funded", JSON.stringify(late));
-  await pageNow(HOLD2, lego("Drum-price-1100")); // +10% now: nobody can add Magic any more
+  await settleKid(kGil); // what the daily sweep does for every child with an unfinished Elf Shop gift
+  check("frozen, after pay-up: the next settle secures the held gift at its stored amount (no page read needed)", ((r) => r?.status === "fully_funded" && r.costCentipoints === 1100)(await rowOf(kGil, HOLD2)) && (await ledgerOk(kGil)));
+  await pageNow(HOLD2, lego("Drum-price-1100")); // +10% now
   await Item.collection.updateOne({ _id: oid(HOLD2) }, { $set: { "soft.failCount": 0 } });
-  const lateUp = await checkNow([HOLD2]);
-  check("after pay-up a RISE is never applied by itself: flagged for the admin, the gift stays held at the old price", lateUp.flagged === 1 && ((i) => i?.priceCents === 1100 && i.soft?.flagReason === "price_jump")(await itemOf(HOLD2)) && ((r) => r?.status === "active" && r.costCentipoints === 1100 && r.fundedCentipoints === 1100)(await rowOf(kGil, HOLD2)), JSON.stringify(lateUp));
+  const lateUp = await checkItemPrice(HOLD2, { client });
+  check("frozen: a later RISE is flagged for the admin, the item keeps its price, the secured gift is untouched", lateUp.outcome === "flag" && ((i) => i?.priceCents === 1100 && i.soft?.flagReason === "price_jump")(await itemOf(HOLD2)) && ((r) => r?.status === "fully_funded" && r.costCentipoints === 1100 && r.fundedCentipoints === 1100)(await rowOf(kGil, HOLD2)), JSON.stringify(lateUp));
   await seasonDoc({ freezeDate: inDays(-10), closeDate: TODAY, forceFrozen: false }); // CLOSED
   check("the season is closed in the dev DB", (await getSeasonState()).phase === "closed");
   const closed = await closeUnfunded();
-  check("season CLOSED with a gift still held: it drops like every unfinished gift, counted separately (loud in the daily job)", closed.droppedWhileHeld >= 1 && (await rowOf(kGil, HOLD2))?.status === "unfunded" && (await ledgerOk(kGil)), JSON.stringify({ droppedWhileHeld: closed.droppedWhileHeld }));
+  check("season CLOSED with a gift still held (never settled): it drops like every unfinished gift, counted separately (loud in the daily job)", closed.droppedWhileHeld >= 1 && (await rowOf(kHal, HOLD3))?.status === "unfunded" && (await ledgerOk(kHal)), JSON.stringify({ droppedWhileHeld: closed.droppedWhileHeld }));
 
   check("the admin shop list still loads with every state above", (await adminShopItems()).some((r) => r.id === WAIT));
   check("no page errors in the browser", errors.length === 0, errors.join(" | "));

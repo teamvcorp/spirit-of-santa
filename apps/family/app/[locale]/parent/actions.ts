@@ -177,7 +177,7 @@ export async function giftWrapAction(_prev: ParentFormState, fd: FormData): Prom
   const parsed = giftWrapFormSchema.safeParse(values);
   if (!parsed.success) return err("wrapFailed", values);
   const r = await setGiftWrap(parent, { on: parsed.data.wrap === "on" });
-  if (!r.ok) return err(r.error === "noFamily" ? "noFamily" : "wrapFailed", values);
+  if (!r.ok) return err(r.error === "noFamily" ? "noFamily" : r.error === "frozen" ? "wrapFrozen" : "wrapFailed", values);
   refresh();
   return { status: "done", values: { ...values, later: r.failed > 0 ? "yes" : "no" }, nonce: randomUUID() };
 }

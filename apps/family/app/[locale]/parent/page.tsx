@@ -154,6 +154,12 @@ async function Content() {
         <Card className="mb-6" data-testid="snap-confirms">
           <h2 className="mb-1 text-lg font-semibold">{snapT("confirmTitle")}</h2>
           <p className="mb-3 text-sm text-muted">{snapT("confirmIntro")}</p>
+          {/* Review 2026-12-26: the amounts below are price + wrapping (what a Yes really takes); say which part is wrapping. */}
+          {snap.wrapCents > 0 && (
+            <p className="mb-3 text-sm text-muted" data-testid="snap-confirm-wrap">
+              {snapT("wrapIncluded", { points: formatPoints(itemPriceCentsToCentipoints(snap.wrapCents), intlLocale(locale)) })}
+            </p>
+          )}
           <ul className="flex flex-col gap-4">
             {/* S5 close matches: Yes puts it on the list (when Christmas Magic covers it), No closes it. */}
             {snap.confirm.map((c) => (
@@ -163,7 +169,7 @@ async function Content() {
                 kidName={c.kidName}
                 title={locale === "es" && c.titleEs ? c.titleEs : c.title}
                 product={[c.brand, c.productName].filter(Boolean).join(" ")}
-                magic={formatPoints(itemPriceCentsToCentipoints(c.priceCents), intlLocale(locale))}
+                magic={formatPoints(itemPriceCentsToCentipoints(c.priceCents + snap.wrapCents), intlLocale(locale))}
               />
             ))}
           </ul>
@@ -175,13 +181,18 @@ async function Content() {
               title + server price only (no AI text needed here). */}
           <h2 className="mb-1 text-lg font-semibold">{snapT("waitingTitle")}</h2>
           <p className="mb-3 text-sm text-muted">{snapT("waitingIntro")}</p>
+          {snap.wrapCents > 0 && (
+            <p className="mb-3 text-sm text-muted" data-testid="snap-waiting-wrap">
+              {snapT("wrapIncluded", { points: formatPoints(itemPriceCentsToCentipoints(snap.wrapCents), intlLocale(locale)) })}
+            </p>
+          )}
           <ul className="flex flex-col gap-2 text-sm">
             {snap.waiting.map((w) => (
               <li key={w.id} data-testid="snap-waiting-item" data-id={w.id}>
                 {snapT("waitingItem", {
                   name: w.kidName,
                   title: locale === "es" && w.titleEs ? w.titleEs : w.title,
-                  magic: formatPoints(itemPriceCentsToCentipoints(w.priceCents), intlLocale(locale)),
+                  magic: formatPoints(itemPriceCentsToCentipoints(w.priceCents + snap.wrapCents), intlLocale(locale)),
                 })}
                 {/* Owner 2026-12-25: priced in the closed week for next Christmas; nothing is added before the season opens. */}
                 {w.early && <> <span data-testid="snap-waiting-early">{snapT("waitingEarly")}</span></>}

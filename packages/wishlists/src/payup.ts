@@ -145,9 +145,9 @@ export type CloseResult = {
   /** This season's pay-up is over by the calendar but the community share-out hasn't landed: NOTHING dropped (alert). */
   waitingForSplit: boolean;
   /**
-   * Soft prices: Elf Shop gifts NOT dropped at the end of pay-up because their price is still being checked or waits
-   * for an admin's review (the family could not finish them through no fault of theirs). Loud: a human should look
-   * at /shop. They stay until the price is settled, at the latest until the season closes (Dec 26).
+   * Soft prices: Elf Shop gifts NOT dropped at the end of pay-up although still "active": they have ALL their
+   * Christmas Magic and only wait to be secured (the next settle does it). Loud if it stays above 0 for days: a human
+   * should look. At the latest they drop when the season closes (Dec 26).
    */
   heldForPrice: number;
   /** Of the dropped gifts: Elf Shop gifts that were still held for their price when the season CLOSED (alert). */
@@ -179,19 +179,17 @@ export async function closeUnfunded(now = new Date()): Promise<CloseResult> {
     WishListItem.countDocuments({ ...base, closeNeedsAttentionAt: trusted({ $ne: null }) }),
   ]);
   const result: CloseResult = { seasons: [...new Set(rows.map((r) => r.seasonYear))], dropped: 0, forfeitedCentipoints: 0, failed: 0, needsAttention, waitingForSplit, heldForPrice: 0, droppedWhileHeld: 0 };
-  // Soft prices (owner 2026-12-25): an Elf Shop gift is HELD (not dropped) while the season is still frozen if
-  //  - it has all its Magic and only waits for its price check (rule 7), or
-  //  - its item waits for an admin's price review (the parent could not pay it up: no payment is taken on an
-  //    unvalidated price).
-  // A gift must never be lost because OUR check was slow. Once the season has closed (Dec 26) nothing can be bought
-  // for Christmas any more: then it drops like every unfinished gift, counted separately and loudly.
-  const softItemIds = [...new Set(rows.filter((r) => r.soft).map((r) => String(r.itemId)))];
-  const flaggedItems = new Set(
-    softItemIds.length === 0
-      ? []
-      : (await Item.find({ _id: trusted({ $in: softItemIds }), $or: [{ "soft.flagReason": trusted({ $type: "string" }) }, { "favorite.flagReason": trusted({ $type: "string" }) }] }).select("_id").lean<{ _id: unknown }[]>()).map((i) => String(i._id)),
-  );
-  const isHeld = (r: (typeof rows)[number]) => !!r.soft && ((r.fundedCentipoints >= r.costCentipoints && r.costCentipoints > 0) || !!r.priceCheckSince || flaggedItems.has(String(r.itemId)));
+  // Soft prices (owner 2026-12-25; frozen rule, review 2026-12-26): an Elf Shop gift that HAS all its Christmas Magic
+  // is never dropped while the season is still frozen. Under the frozen rule the engine secures such a gift at its
+  // stored amount at the next settle / daily sweep, so this is only the safety net for the hours in between (or a
+  // settle that failed): a gift must never be lost because OUR side was slow. An UNFINISHED Elf Shop gift is no longer
+  // held: its parent could pay the stored amount all through the pay-up days (pay-up needs no price check now, and an
+  // item flagged for the admin does not block it), so it drops like every unfinished gift.
+  // Once the season has closed (Dec 26) nothing can be bought for Christmas: a still-held gift drops then, counted
+  // separately and loudly.
+  // Scale note (review L13): this run reads the first 5,000 rows by id; held rows stay in that window day after day.
+  // Fine while few gifts are ever held (they lock within a day); revisit if "heldForPrice" is ever in the thousands.
+  const isHeld = (r: (typeof rows)[number]) => !!r.soft && ((r.fundedCentipoints >= r.costCentipoints && r.costCentipoints > 0) || !!r.priceCheckSince);
   for (const r of rows) {
     const held = isHeld(r);
     if (held && r.seasonYear === s.year && s.phase !== "closed") {

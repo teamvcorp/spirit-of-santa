@@ -16,6 +16,10 @@
  *  6. Elf Shop gift: backed Christmas Magic must cover price + wrapping; a parent's switch is not a "price went up".
  *  7. A parent's SURPRISE carries the wrapping part too.
  *  8. Warehouse labels + admin fulfilment lists show WRAP / NO WRAP from the SNAPSHOT (not from today's switch).
+ * 6b. SNAP A GIFT counts the wrapping part too (review 2026-12-26): the child's tile, the parent's Yes/No and waiting
+ *     list, and the admin's queue all show price + wrapping, the amount the engine really takes.
+ * 6c. FROZEN SEASON (review 2026-12-26): switching wrapping ON is refused, OFF still works (amounts only go down), and
+ *     the engine never raises an existing unfinished gift whatever the stored choice says.
  *  9. Another family's id is refused (the family always comes from the session; the write re-checks ownership);
  *     bad input is refused; Spanish copy.
  *
@@ -32,8 +36,10 @@ import { randomBytes } from "node:crypto";
 import mongooseLib from "mongoose";
 import { chromium, type Page } from "playwright-core";
 import { hashSecret } from "@repo/auth/password";
-import { AuditLog, connectDb, Family, Item, Kid, Payment, PlatformSettings, RateLimit, Season, Store, Transaction, User, WishListItem, withTransaction } from "@repo/db";
+import { AuditLog, connectDb, Family, Item, Kid, Payment, PhotoGiftRequest, PlatformSettings, RateLimit, Season, Store, Transaction, User, WishListItem, withTransaction } from "@repo/db";
 import { addToShop, favoriteGate } from "@repo/families/elf-shop";
+import { adminPhotoGiftQueue } from "@repo/families/photo-gift-admin";
+import { kidSnapTiles, parentSnapView } from "@repo/families/photo-gifts";
 import { getGiftWrap, setGiftWrap } from "@repo/families/settings";
 import { maxOnlineCostCents } from "@repo/lib/photo-gifts";
 import { calendarDateIn, getSeasonYear, isoDay } from "@repo/lib/season";
@@ -340,6 +346,49 @@ try {
   check("bought at $11.00 (both)", (await markBoughtOnline(admin.id, String(elf1!._id), { vendor: "lego", vendorOrderRef: "E2E-1001", actualCostCents: 1100 })).ok && (await markBoughtOnline(admin.id, String((await rowOf(K4, ELF))!._id), { vendor: "lego", vendorOrderRef: "E2E-1002", actualCostCents: 1100 })).ok);
   check("an Elf Shop gift never gets a store payout amount, with or without wrapping", (await rowOf(K3, ELF))?.payoutOwedCents == null);
 
+  // ── 6b. Snap a Gift: every amount is price + wrapping (the engine's sum) ──────────────────────────────────────
+  // Family A has wrapping ON ($3.00). Sam has 11.00 backed Christmas Magic; his snapped gift is priced $10.00.
+  const K5 = await mkKid(A, "Sam", 1_100);
+  const snapItem = oid();
+  itemIds.push(snapItem);
+  await Item.collection.insertOne({ _id: snapItem, storeId: oid(houseId), seasonYear: year, name: `Snapped ${tag}`, priceCents: 1000, inventory: 1, status: "active", privateForKidId: oid(K5), retailer: "lego", productUrl: lego("snapped-price-909"), createdAt: new Date(), updatedAt: new Date() });
+  const AI = { category: "toy", screenPhoto: false, brand: "LEGO", productName: "Snapped set", visibleIdentifiers: [], ageGrade: "6_8", confidence: "high" };
+  const [readyReq] = await PhotoGiftRequest.create([{ familyId: A.fam._id, kidId: K5, seasonYear: year, status: "ready_needs_magic", ai: AI, itemId: snapItem, listing: { retailer: "lego", listPriceCents: 909, taxShipCents: 0, bufferBps: 1000, priceCents: 1000, exactMatch: true, displayName: "Snapped set", capturedAt: new Date() } }]);
+  const [askReq] = await PhotoGiftRequest.create([{ familyId: A.fam._id, kidId: K5, seasonYear: year, status: "pending_parent", ai: AI, listing: { retailer: "lego", listPriceCents: 1818, taxShipCents: 0, bufferBps: 1000, priceCents: 2000, exactMatch: false, displayName: "Close match", capturedAt: new Date() } }]);
+  const tile = (await kidSnapTiles(A.parent, K5)).find((t) => t.id === String(readyReq!._id));
+  check("child's tile: 11 backed, the gift needs 10 + 3 wrapping → 'needs 2 more' (before the fix: 'checking' for ever)", tile?.kind === "needsMagic" && tile.needCentipoints === 200, JSON.stringify(tile));
+  const pv = await parentSnapView(A.parent);
+  check("parent view: the wrapping part (3) comes with the amounts; price parts 10 (waiting) and 20 (Yes / No)", pv.wrapCents === 300 && pv.waiting.some((w) => w.id === String(readyReq!._id) && w.priceCents === 1000) && pv.confirm.some((c) => c.id === String(askReq!._id) && c.priceCents === 2000), JSON.stringify({ wrap: pv.wrapCents }));
+  const qRow = (await adminPhotoGiftQueue()).rows.find((r) => r.id === String(readyReq!._id));
+  check("admin queue: the row carries the family's wrapping part (needs 13, not 10)", qRow?.wrapCents === 300 && qRow.listing?.priceCents === 1000 && qRow.backedCentipoints === 1100, JSON.stringify({ wrap: qRow?.wrapCents, backed: qRow?.backedCentipoints }));
+  await openParent();
+  const confirmCard = fam.locator('main:visible [data-testid="snap-confirms"]');
+  await confirmCard.waitFor({ timeout: 60_000 });
+  const confirmText = await confirmCard.innerText();
+  check("parent area, Yes / No card: the amount is 23 Christmas Magic (20 + 3) and it says which part is wrapping", confirmText.includes("23") && !/\b20 Christmas Magic\b/.test(confirmText) && (await confirmCard.locator('[data-testid="snap-confirm-wrap"]').innerText()).includes("Each amount includes 3 Christmas Magic for gift wrapping"), confirmText.slice(0, 300));
+  const waitingCard = fam.locator('main:visible [data-testid="snap-waiting"]');
+  check("parent area, waiting list: 13 Christmas Magic (10 + 3) with the same wrapping note", (await waitingCard.locator(`[data-testid="snap-waiting-item"][data-id="${String(readyReq!._id)}"]`).innerText()).includes("13") && (await waitingCard.locator('[data-testid="snap-waiting-wrap"]').count()) === 1);
+  await PhotoGiftRequest.collection.deleteMany({ _id: { $in: [readyReq!._id, askReq!._id] } });
+
+  // ── 6c. Frozen season: wrapping can go OFF, never ON; no existing gift ever needs more ────────────────────────
+  // Family B has wrapping OFF. Eve's Kite ($15.00) holds 2 of 15. Family A has it ON: Ana's Ball holds 2 of 13.
+  const K6 = await mkKid(B, "Eve", 200);
+  check("(open season) Eve's Kite needs 15, no wrapping", (await addToList(B.parent, K6, KITE)).ok && is(await rowOf(K6, KITE), "active", 1500, 200, 0, false));
+  await Season.collection.updateOne({ year }, { $set: { forceFrozen: true } });
+  check("(the dev season is frozen)", (await getSeasonState()).phase === "frozen");
+  check("frozen: switching wrapping ON is refused ('frozen'); the family's choice and the gift are unchanged", ((r) => !r.ok && r.error === "frozen")(await setGiftWrap(B.parent, { on: true })) && (await Family.findById(B.fam._id).lean<{ giftWrap?: boolean }>())?.giftWrap === false && is(await rowOf(K6, KITE), "active", 1500, 200, 0, false));
+  // The engine's own guard, whatever wrote the choice: force it ON in the database and settle.
+  await Family.collection.updateOne({ _id: B.fam._id }, { $set: { giftWrap: true } });
+  await settleKid(K6);
+  check("frozen, engine rule: even with the stored choice ON, an existing unfinished gift does NOT rise (still 15, no wrapping)", is(await rowOf(K6, KITE), "active", 1500, 200, 0, false));
+  await Family.collection.updateOne({ _id: B.fam._id }, { $set: { giftWrap: false } });
+  check("frozen: saving ON when it is already on is fine (nothing changes)", (await setGiftWrap(A.parent, { on: true })).ok && is(await rowOf(K1, BALL), "active", 1300, 200, 300, true));
+  check("frozen: switching OFF still works: the unfinished gift drops by the fee (13 → 10)", (await setGiftWrap(A.parent, { on: false })).ok && is(await rowOf(K1, BALL), "active", 1000, 200, 0, false));
+  check("frozen: …and it can not be switched back ON until the season reopens", ((r) => !r.ok && r.error === "frozen")(await setGiftWrap(A.parent, { on: true })) && is(await rowOf(K1, BALL), "active", 1000, 200, 0, false));
+  await Season.collection.updateOne({ year }, { $set: { forceFrozen: false } });
+  check("(open again) ON works: the gift needs 13 again", (await getSeasonState()).phase === "open" && (await setGiftWrap(A.parent, { on: true })).ok && is(await rowOf(K1, BALL), "active", 1300, 200, 300, true));
+  check("ledger agrees after the frozen steps", (await ledgerOk(K1)) && (await ledgerOk(K6)));
+
   // ── 8. Warehouse labels ───────────────────────────────────────────────────────────────────────────────────────
   // Today family A switches wrapping OFF and family B ON: the labels must still show what each gift was FUNDED with.
   await setGiftWrap(A.parent, { on: false });
@@ -390,6 +439,7 @@ try {
   const adminOid = oid(admin.id);
   const users = [A.user._id, B.user._id, adminOid];
   await WishListItem.collection.deleteMany({ kidId: { $in: kidIds } });
+  await PhotoGiftRequest.collection.deleteMany({ kidId: { $in: kidIds } });
   await Transaction.collection.deleteMany({ kidId: { $in: kidIds } });
   await Payment.collection.deleteMany({ stripePaymentIntentId: { $in: piIds } });
   await RateLimit.collection.deleteMany({ key: { $regex: `${String(A.user._id)}|${String(B.user._id)}` } });

@@ -44,13 +44,14 @@ import {
   type SnapConsentRecord,
   type SnapRejectReason,
 } from "@repo/lib/photo-gifts";
-import { itemPriceCentsToCentipoints } from "@repo/lib/points";
+import { neededCentipoints } from "@repo/lib/gift-cost";
 import { DAY_MS } from "@repo/lib/time";
 import { photoGiftsSwitchOn } from "@repo/payments/settings";
 import { ImageUploadError, processVisionPhoto } from "@repo/storage/images";
 import { getSeasonState } from "@repo/stores/season";
 import { identifyProduct, type VisionMessagesClient } from "@repo/vision";
 import { backedAvailableCentipoints } from "@repo/wishlists/backing";
+import { wrapForFamily } from "@repo/wishlists/wrap";
 import { slotUse } from "@repo/wishlists/slots";
 
 const DAY_SECONDS = 24 * 3600;
@@ -169,6 +170,10 @@ export async function kidSnapTiles(parent: Parent, rawKidId: string, now = new D
     ready.length === 0 ? [] : (await Item.find({ _id: trusted({ $in: ready }), privateForKidId: own.kidId }).select("priceCents").lean<{ _id: unknown; priceCents?: number | null }[]>()).map((i) => [String(i._id), i.priceCents ?? 0] as const),
   );
   let backed: number | null = null;
+  // What the gift NEEDS is price + the family's wrapping part: the engine's own sum (@repo/lib/gift-cost). Review
+  // 2026-12-26: with the price alone, a child with enough for the price but not for price + wrapping read "checking"
+  // for ever, because the engine (rightly) would not add the gift.
+  let wrapCents: number | null = null;
   const tiles: SnapTile[] = [];
   for (const r of rows) {
     // Early window: NEVER "Needs N more Christmas Magic". The magic on the account is LAST season's (it resets on
@@ -177,7 +182,8 @@ export async function kidSnapTiles(parent: Parent, rawKidId: string, now = new D
     else if (r.status === "ready_needs_magic" && r.listing?.priceCents) {
       // Read-only transaction: backedAvailableCentipoints reads the ledger + payments as one snapshot.
       backed ??= await withTransaction((s) => backedAvailableCentipoints(own.kidId, s, now));
-      const need = itemPriceCentsToCentipoints(priceNow.get(String(r.itemId)) || r.listing.priceCents) - backed;
+      wrapCents ??= (await wrapForFamily(own.fid)).wrapCents;
+      const need = neededCentipoints(priceNow.get(String(r.itemId)) || r.listing.priceCents, wrapCents) - backed;
       tiles.push(need > 0 ? { id: String(r._id), kind: "needsMagic", needCentipoints: need } : { id: String(r._id), kind: "checking", needCentipoints: 0 });
     } else tiles.push({ id: String(r._id), kind: r.status === "pending_parent" ? "grownUp" : "checking", needCentipoints: 0 });
   }
@@ -191,7 +197,7 @@ export async function kidSnapTiles(parent: Parent, rawKidId: string, now = new D
 export type ParentSnapKid = { id: string; firstName: string; optedIn: boolean; needsReconsent: boolean; since: Date | null; maxCents: number | null };
 export type ParentSnapNote = { id: string; kidName: string; brand: string; productName: string; at: Date };
 /** S5: a CLOSE match the elves found, waiting for the parent's Yes or No (title + price typed/computed by an admin). */
-export type ParentSnapConfirm = { id: string; kidName: string; brand: string; productName: string; title: string; titleEs: string; priceCents: number };
+export type ParentSnapConfirm = { id: string; kidName: string; brand: string; productName: string; title: string; titleEs: string; /** The PRICE part. What a "Yes" takes is priceCents + the view's wrapCents (shown as one amount + the wrapping note). */ priceCents: number };
 /**
  * S5 review: a priced gift (ready_needs_magic) that is NOT on the list yet, so the parent area always shows where a
  * "Yes" (or an exact match) ended up. Title + price were set by an admin; the elves add it once Christmas Magic covers it.
@@ -211,9 +217,24 @@ export type ParentSnapWaiting = {
  * requests, except the ones the parent declined; the TTL removes them PHOTO_GIFT_RETENTION_DAYS after closing) and
  * (S5) the close matches waiting for the parent's Yes/No. AI text is shown to the PARENT only.
  */
-export async function parentSnapView(parent: Parent, now = new Date()): Promise<{ switchOn: boolean; kids: ParentSnapKid[]; notes: ParentSnapNote[]; confirm: ParentSnapConfirm[]; waiting: ParentSnapWaiting[] }> {
+export async function parentSnapView(
+  parent: Parent,
+  now = new Date(),
+): Promise<{
+  switchOn: boolean;
+  kids: ParentSnapKid[];
+  notes: ParentSnapNote[];
+  confirm: ParentSnapConfirm[];
+  waiting: ParentSnapWaiting[];
+  /**
+   * The family's wrapping part of ONE gift right now, cents (0 = wrapping off or not offered). Every amount the parent
+   * is shown for a snapped gift is price + this, the sum the engine will really take (review 2026-12-26: the parent
+   * said Yes to the price and was charged price + wrapping).
+   */
+  wrapCents: number;
+}> {
   const fid = await ownFamilyId(parent);
-  if (!fid) return { switchOn: false, kids: [], notes: [], confirm: [], waiting: [] };
+  if (!fid) return { switchOn: false, kids: [], notes: [], confirm: [], waiting: [], wrapCents: 0 };
   await connectDb();
   const switchOn = await photoGiftsSwitchOn();
   const kids = await Kid.find({ familyId: fid, archivedAt: null, "registration.status": "registered" })
@@ -238,8 +259,11 @@ export async function parentSnapView(parent: Parent, now = new Date()): Promise<
     .lean<{ _id: unknown; kidId: unknown; seasonYear: number; listing?: { displayName?: string; displayNameEs?: string; priceCents?: number } }[]>();
   // Only read when something is waiting (most families: nothing): is that request's season still to open?
   const season = ready.length > 0 ? await getSeasonState(now) : null;
+  // Only read when an amount is shown (most families: nothing waiting).
+  const wrapCents = ready.length + asking.length > 0 ? (await wrapForFamily(fid)).wrapCents : 0;
   return {
     switchOn,
+    wrapCents,
     kids: kids.map((k) => ({
       id: String(k._id),
       firstName: k.firstName,

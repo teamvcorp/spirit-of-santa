@@ -6,7 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DOLLARS_PER_POINT } from "../src/constants.ts";
-import { familyWrapOn, giftWrapSetting, neededCentipoints, neededCents, pricePartCents, wrapCentsFor } from "../src/gift-cost.ts";
+import { amountMayChange, familyWrapOn, giftWrapSetting, neededCentipoints, neededCents, pricePartCents, wrapCentsFor } from "../src/gift-cost.ts";
 import { GIFT_WRAP_DEFAULT_CENTS, GIFT_WRAP_MAX_CENTS } from "../src/limits.ts";
 import { centipointsToCents } from "../src/points.ts";
 import { wholesaleCents } from "../src/store.ts";
@@ -67,4 +67,22 @@ test("the price part never includes the fee: store payouts and retailer limits a
   const without = wholesaleCents(pricePartCents({ priceCents: 2500, costCentipoints: 2500, wrapCents: 0 }), 2000);
   assert.equal(withWrap, without);
   assert.equal(withWrap, 2000);
+});
+
+test("the frozen rule: once the season is frozen the amount an existing gift needs never goes up; drops still apply", () => {
+  // Open season: the amount follows the price and the wrapping choice in both directions.
+  assert.equal(amountMayChange(2500, 2750, false), true);
+  assert.equal(amountMayChange(2500, 2300, false), true);
+  // Frozen (Dec 1 on). The review's sequence: the parent opened Checkout for a gift that needs 25.00; the next price
+  // check raises the item by 10%; the webhook's allocation computes 27.50 → NOT applied, so the payment completes it.
+  assert.equal(amountMayChange(2500, 2750, true), false);
+  // A wrapping switch or fee (+3.00) is a rise like any other.
+  assert.equal(amountMayChange(2500, neededCentipoints(2500, 300), true), false);
+  // One centipoint more is still "more".
+  assert.equal(amountMayChange(2500, 2501, true), false);
+  // Drops and "the same" still apply while frozen (a lower price, wrapping switched off).
+  assert.equal(amountMayChange(2800, 2500, true), true);
+  assert.equal(amountMayChange(2500, 2500, true), true);
+  assert.throws(() => amountMayChange(-1, 0, true));
+  assert.throws(() => amountMayChange(0, 1.5, false));
 });

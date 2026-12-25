@@ -181,7 +181,8 @@
       "aliasChars": "Use ordinary letters, numbers and emoji only (no hidden characters or line breaks).",
       "aliasLink": "A nickname can't include a web or email address.",
       "aliasNumber": "A nickname can't include a phone number or a long number.",
-      "wrapFailed": "We couldn't save that. Please reload the page and try again."
+      "wrapFailed": "We couldn't save that. Please reload the page and try again.",
+      "wrapFrozen": "Gift wrapping can't be switched on right now: wish lists are frozen, so what each gift needs can no longer go up. You can switch it on again when the new season opens on January 1."
     },
     "registerKids": "Register children ($5 each)",
     "itemCap": "Wish-list item limit",
@@ -526,7 +527,7 @@
       "locked": "Enter the parent PIN first (parent area), then try again.",
       "rateLimited": "Too many tries. Please wait a few minutes and try again.",
       "stripe": "Payments aren't available right now. Please try again later.",
-      "priceCheck": "We are checking this gift's price and can't take a payment for it right now. Nothing was charged. Please try again in a little while."
+      "priceCheck": "We couldn't confirm this gift's amount just now, so no payment was started. Nothing was charged. Please try again in a little while."
     }
   },
   "Surprise": {
@@ -752,7 +753,7 @@
       },
       "snap": {
         "title": "Snap a Gift",
-        "body": "With a parent's permission, a child can send a picture of a present they would like. Not every present can be made with Christmas Magic. If Spirit of Santa can't get it, it won't show up on the wish list.\nOur team checks every request. We never accept weapons or replicas, vapes or tobacco, alcohol, cannabis, adult products, medicine, gift cards or cash, crypto or digital goods, live animals, used items, or anything unsafe or not right for the child's age. We check product recalls before we approve a present.\nSpirit of Santa buys an approved present itself, from a listed retailer, has it sent to our own address and ships it to you in December with your other gifts. Our team sets the price from the retailer's price, tax and shipping, plus a small amount for price changes; the AI never sets a price. A snapped present goes on the wish list only when the child's Christmas Magic already covers the whole price, from payments at least {holdDays} days old that were not refunded or disputed, and never above a highest price you set.\nThe price of a present that Spirit of Santa buys (a snapped present or one from the Elf Shop) follows the retailer's price. The Christmas Magic it needs can go up or down a little until the present is fully funded. We check the price again before a present is secured; while we check, it shows \"Checking the price\". Once a present is fully funded, its price never changes. Before you pay to complete such a present in December, we check its price first.\nIf we can't buy a secured present (for example it sold out, its price rose a lot, or it was recalled), we offer an equal-value substitute and send it only with your OK; otherwise the Christmas Magic used for it goes back to your child. Christmas Magic is never refunded as cash.\nAll other season rules apply as for every gift (gift limit, December freeze, and the last day to send pictures, shown on the picture page)."
+        "body": "With a parent's permission, a child can send a picture of a present they would like. Not every present can be made with Christmas Magic. If Spirit of Santa can't get it, it won't show up on the wish list.\nOur team checks every request. We never accept weapons or replicas, vapes or tobacco, alcohol, cannabis, adult products, medicine, gift cards or cash, crypto or digital goods, live animals, used items, or anything unsafe or not right for the child's age. We check product recalls before we approve a present.\nSpirit of Santa buys an approved present itself, from a listed retailer, has it sent to our own address and ships it to you in December with your other gifts. Our team sets the price from the retailer's price, tax and shipping, plus a small amount for price changes; the AI never sets a price. A snapped present goes on the wish list only when the child's Christmas Magic already covers the whole price, from payments at least {holdDays} days old that were not refunded or disputed, and never above a highest price you set.\nThe price of a present that Spirit of Santa buys (a snapped present or one from the Elf Shop) follows the retailer's price. The Christmas Magic it needs can go up or down a little until the present is fully funded. While the season is open, we check the price again before a present is secured; while we check, it shows \"Checking the price\". Once a present is fully funded, its price never changes. From the December freeze on, the Christmas Magic an unfinished present needs can still go down but never up, so the amount you are shown to complete it in December is the amount that completes it.\nIf we can't buy a secured present (for example it sold out, its price rose a lot, or it was recalled), we offer an equal-value substitute and send it only with your OK; otherwise the Christmas Magic used for it goes back to your child. Christmas Magic is never refunded as cash.\nAll other season rules apply as for every gift (gift limit, December freeze, and the last day to send pictures, shown on the picture page)."
       },
       "helpers": {
         "title": "Good-deed helpers and requests",
@@ -1141,7 +1142,8 @@
       "waitingTitle": "Waiting for Christmas Magic",
       "waitingIntro": "Gifts the elves have priced. Each one goes on the wish list by itself as soon as enough Christmas Magic is ready (money counts 7 days after it is paid).",
       "waitingItem": "For {name}: {title}. Costs {magic} Christmas Magic.",
-      "waitingEarly": "This one is for next Christmas: it can go on the wish list from January 1, when the new season opens."
+      "waitingEarly": "This one is for next Christmas: it can go on the wish list from January 1, when the new season opens.",
+      "wrapIncluded": "Each amount includes {points} Christmas Magic for gift wrapping. You can turn gift wrapping off further down this page."
     }
   },
   "DeedOffers": {

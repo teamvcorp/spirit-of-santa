@@ -59,3 +59,18 @@ export function neededCentipoints(priceCents: number, wrapCents: number): number
 export function pricePartCents(row: { priceCents?: number | null; costCentipoints: number; wrapCents?: number | null }): number {
   return Math.max(0, row.priceCents ?? row.costCentipoints - (row.wrapCents ?? 0));
 }
+
+/**
+ * THE FROZEN RULE (review 2026-12-26), as one pure decision the engine asks for every unfinished gift:
+ * may the amount this gift needs change from `currentCentipoints` to `computedCentipoints` right now?
+ *  - season OPEN: always (the amount follows the price and the wrapping choice, up or down);
+ *  - season FROZEN (from Dec 1): only when it does not go UP. From the freeze on, parents pay the missing amount the
+ *    pay-up page shows; a rise underneath such a payment (a retailer's price, an admin's decision, a wrapping switch
+ *    or fee) would leave a PAID gift a little short, and it would drop off with the unfinished ones.
+ * The same amount with other parts (price down, wrapping up by exactly as much) is allowed: nobody pays more.
+ */
+export function amountMayChange(currentCentipoints: number, computedCentipoints: number, frozen: boolean): boolean {
+  assertNonNegativeInt(currentCentipoints, "currentCentipoints");
+  assertNonNegativeInt(computedCentipoints, "computedCentipoints");
+  return !frozen || computedCentipoints <= currentCentipoints;
+}

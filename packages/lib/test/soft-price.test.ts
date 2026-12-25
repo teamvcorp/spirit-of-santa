@@ -128,7 +128,7 @@ test("checkOutcome: within the limit the price follows, up or down; the same pri
   assert.deepEqual(checkOutcome({ ...base, result: result(1400) }), { kind: "flag", reason: "price_jump", pendingCents: 1400 });
 });
 
-test("checkOutcome: once nobody can add Christmas Magic, a rise is flagged, a drop still applies", () => {
+test("checkOutcome: while the season is frozen (allowUp false), a rise is flagged, a drop still applies", () => {
   const result = (cents: number) => softPrice([offer({ listPriceCents: cents })], { buffer: { bps: 0, minCents: 0 }, now: NOW });
   const base = { confirmedCents: 2000, failsBefore: 0, maxFails: 2, limitBps: SOFT_PRICE_AUTO_MOVE_BPS, allowUp: false };
   assert.deepEqual(checkOutcome({ ...base, result: result(2100) }), { kind: "flag", reason: "price_jump", pendingCents: 2100 });
@@ -164,4 +164,25 @@ test("funding freshness: a missing or old check is never fresh", () => {
   assert.equal(isCheckFresh(new Date(NOW.getTime() - 37 * HOUR), NOW, 36 * HOUR), false);
   assert.equal(isCheckFresh(null, NOW, 36 * HOUR), false);
   assert.equal(isCheckFresh("not a date", NOW, 36 * HOUR), false);
+});
+
+test("a page that did not load never LOWERS the price: only a definitive reading takes an offer out of the maximum (review M7)", () => {
+  // Amazon $50.00 and Walmart $40.00, buffer 10%: the price is $55.00 (the highest valid offer + buffer).
+  const B10 = { bps: 1000, minCents: 0 };
+  const base = { confirmedCents: 5500, currentCents: 5500, failsBefore: 0, maxFails: 2, limitBps: SOFT_PRICE_AUTO_MOVE_BPS, allowUp: true };
+  const read = (amazon: Partial<SoftOffer>, walmart: Partial<SoftOffer> = {}) => softPrice([offer({ listPriceCents: 5000, ...amazon }), offer({ ...WALMART, listPriceCents: 4000, ...walmart })], { buffer: B10, now: NOW });
+  // Amazon's page fails ONCE. Walmart alone would give $44.00 (20% lower, inside the automatic limit) and gifts would
+  // be secured $11.00 too cheap. The price must stay: it is a failed try.
+  const failed = read({ verdict: "fetch_failed" });
+  assert.equal(failed.ok && failed.priceCents, 4400);
+  assert.deepEqual(checkOutcome({ ...base, result: failed }), { kind: "retry" });
+  // It keeps failing: a person looks (flag), the price is still not lowered by the computer.
+  assert.deepEqual(checkOutcome({ ...base, failsBefore: 1, result: failed }), { kind: "flag", reason: "fetch_failed" });
+  // A DEFINITIVE reading (Amazon is out of stock) does take it out of the maximum: the price follows Walmart.
+  assert.deepEqual(checkOutcome({ ...base, result: read({ verdict: "out_of_stock" }) }), { kind: "price", priceCents: 4400, moved: "down" });
+  // The CHEAPER page fails while the dearest is read: the price is not lower than now → applied as usual (same / up).
+  assert.deepEqual(checkOutcome({ ...base, result: read({}, { verdict: "fetch_failed" }) }), { kind: "price", priceCents: 5500, moved: "same" });
+  assert.deepEqual(checkOutcome({ ...base, result: read({ listPriceCents: 5400 }, { verdict: "fetch_failed" }) }), { kind: "price", priceCents: 5940, moved: "up" });
+  // Every page loaded: an ordinary drop is still applied.
+  assert.deepEqual(checkOutcome({ ...base, result: read({ listPriceCents: 4600 }) }), { kind: "price", priceCents: 5060, moved: "down" });
 });

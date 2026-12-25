@@ -36,21 +36,16 @@ const year = getSeasonYear();
 
 const mongoose = await connectDb();
 if (!mongoose.connection.name.endsWith("_dev")) throw new Error("refusing: not a *_dev database");
-// Gift wrapping fee off for this run (its amounts are plain prices); put back last in `finally`. See lib.ts.
-const restoreGiftWrap = await noGiftWrap();
-// The script needs the season OPEN: open it in the dev database (run on any calendar day; restored in finally).
+// Shared dev settings (the wrapping fee, this year's Season) are changed INSIDE the try below and put back in its
+// finally, so a failure while the fixtures are made can not leave them changed (review 2026-12-26). Read-only here.
+let restoreGiftWrap: () => Promise<void> = async () => undefined;
+let seasonChanged = false;
 const savedSeason = await Season.collection.findOne({ year });
-await Season.collection.deleteOne({ year });
-await Season.collection.insertOne({ year, freezeDate: isoDay(calendarDateIn(new Date(Date.now() + 20 * 86_400_000))), forceFrozen: false });
 const restoreSeason = async () => {
+  if (!seasonChanged) return;
   await Season.collection.deleteOne({ year });
   if (savedSeason) await Season.collection.insertOne(savedSeason);
 };
-if ((await getSeasonState()).phase !== "open") {
-  await restoreSeason();
-  await restoreGiftWrap();
-  throw new Error("the season must be OPEN for this test");
-}
 const oid = () => new mongoose.Types.ObjectId();
 
 const user = await User.create({ email: `e2e-surprise-${tag}@spiritofsanta.test`, passwordHash: await hashSecret(PW), role: "parent", status: "active" });
@@ -88,6 +83,13 @@ const ledgerOk = async () => {
 };
 
 try {
+  // Gift wrapping fee off for this run (its amounts are plain prices; lib.ts), and the season OPEN in the dev
+  // database (run on any calendar day). Both are put back in finally.
+  restoreGiftWrap = await noGiftWrap();
+  seasonChanged = true;
+  await Season.collection.deleteOne({ year });
+  await Season.collection.insertOne({ year, freezeDate: isoDay(calendarDateIn(new Date(Date.now() + 20 * 86_400_000))), forceFrozen: false });
+  if ((await getSeasonState()).phase !== "open") throw new Error("the season must be OPEN for this test");
   // 1. Engine rules.
   const kidAdd = await addToList(parent, String(kid._id), kite);
   check("control: the CHILD can't add with 0 Christmas Magic", !kidAdd.ok && kidAdd.error === "noPoints");

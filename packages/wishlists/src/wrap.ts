@@ -2,9 +2,11 @@
  * Gift wrapping fee: the ONE reader of "what is the wrapping part of a gift of this family right now" for the
  * engine (owner 2026-12-25, docs/plans/soft-prices.md B). Pure rules: @repo/lib/gift-cost.
  *
- * Teaching note: both values are read INSIDE the caller's transaction, in the same snapshot as the gift rows. A gift
- * can therefore never become fully funded on a fee that was changed a moment earlier: the engine first syncs what
- * each unfinished gift needs from THIS read, then fills, then completes, all in one transaction.
+ * Teaching note: both values are read INSIDE the caller's transaction, in the same snapshot as the gift rows: the
+ * engine first syncs what each unfinished gift needs from THIS read, then fills, then completes, all in one
+ * transaction, so a gift's amount, wrap flag and fee always agree with each other. (Honest limit, review 2026-12-26:
+ * these documents are only READ here, so a switch or fee saved while an allocation is already running does not make
+ * that allocation retry; it may complete a gift on the value from a moment before. The next allocation uses the new one.)
  */
 import { Family, PlatformSettings, type DbSession } from "@repo/db";
 import { familyWrapOn, giftWrapSetting, wrapCentsFor } from "@repo/lib/gift-cost";

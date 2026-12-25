@@ -145,17 +145,26 @@ export type CheckOutcome =
  *    shared reason when all offers failed the same way, else "no_valid_offer");
  *  - a validated price within `limitBps` of the ADMIN-confirmed price → it becomes the price (up or down);
  *  - further away → flag "price_jump", the old price stays until an admin accepts;
- *  - `allowUp: false` (nobody can add Christmas Magic any more: pay-up is over) → ANY rise is flagged instead of
- *    applied: a child who already has enough must not be dropped by a price move they can no longer answer.
+ *  - `allowUp: false` (the season is FROZEN: giving is closed, parents are paying to complete gifts) → ANY rise is
+ *    flagged instead of applied. The admin's answer then only counts for gifts added later: an existing unfinished
+ *    gift never needs more once the season is frozen (the engine's frozen rule).
+ *  - A PAGE THAT DID NOT LOAD is not a verdict (review 2026-12-26). The price is the HIGHEST valid offer, so if the
+ *    dearest retailer's page fails once, the cheaper ones alone would LOWER the price and gifts would be secured too
+ *    cheap. So: while any offer is only "could not be loaded", the price never moves DOWN in that check (`currentCents`
+ *    = the item's price now). It counts as a failed try (retry, then flag "fetch_failed" for a person after
+ *    `maxFails`). Only a definitive reading (gone, out of stock, another seller, another product) takes an offer out
+ *    of the maximum. A rise or the same price is still applied: that direction is the safe one.
  */
-export function checkOutcome(input: { confirmedCents: number; result: SoftPriceResult; failsBefore: number; maxFails: number; limitBps: number; allowUp: boolean }): CheckOutcome {
+export function checkOutcome(input: { confirmedCents: number; result: SoftPriceResult; failsBefore: number; maxFails: number; limitBps: number; allowUp: boolean; /** The item's price right now. Left out = no "never down on a failed page" rule (old callers, tests of the other rules). */ currentCents?: number }): CheckOutcome {
   const { result } = input;
+  const retryOrFlag = (): CheckOutcome => (input.failsBefore + 1 >= input.maxFails ? { kind: "flag", reason: "fetch_failed" } : { kind: "retry" });
   if (!result.ok) {
     const reasons = [...new Set(result.ignored.map((i) => i.reason))];
     const onlyLoadFailures = reasons.length > 0 && reasons.every((r) => r === "fetch_failed");
-    if (onlyLoadFailures) return input.failsBefore + 1 >= input.maxFails ? { kind: "flag", reason: "fetch_failed" } : { kind: "retry" };
+    if (onlyLoadFailures) return retryOrFlag();
     return { kind: "flag", reason: reasons.length === 1 && reasons[0] === "out_of_stock" ? "out_of_stock" : "no_valid_offer" };
   }
+  if (input.currentCents !== undefined && result.priceCents < input.currentCents && result.ignored.some((i) => i.reason === "fetch_failed")) return retryOrFlag();
   const move = softMove(input.confirmedCents, result.priceCents, input.limitBps);
   if (move.kind === "same") return { kind: "price", priceCents: result.priceCents, moved: "same" };
   if (move.kind === "beyond" || (move.direction === "up" && !input.allowUp)) return { kind: "flag", reason: "price_jump", pendingCents: result.priceCents };

@@ -113,11 +113,12 @@ async function Content() {
           : (
             <ul className="flex flex-col gap-6">
               {ready.map((r) => {
-                const need = r.listing ? itemPriceCentsToCentipoints(r.listing.priceCents) : 0;
+                // Price + the family's wrapping part: the sum the engine checks before it adds the gift.
+                const need = r.listing ? itemPriceCentsToCentipoints(r.listing.priceCents + r.wrapCents) : 0;
                 return (
                   <li key={r.id} className="flex flex-col gap-3 border-t border-current/20 pt-4 first:border-0 first:pt-0" data-testid="photo-request" data-id={r.id}>
                     {facts(r)}
-                    {r.backedCentipoints !== null && <p className="text-sm" data-testid="needs">{t("needs", { magic: magic(need), backed: magic(r.backedCentipoints) })}</p>}
+                    {r.backedCentipoints !== null && <p className="text-sm" data-testid="needs">{t("needs", { magic: magic(need), backed: magic(r.backedCentipoints) })}{r.wrapCents > 0 && <> <span data-testid="needs-wrap">{t("needsWrap", { magic: magic(itemPriceCentsToCentipoints(r.wrapCents)) })}</span></>}</p>}
                     {r.listing?.stale ? (
                       <>
                         {/* Soft prices rule 8: an old price no longer blocks the add (it is checked before the gift is secured); re-pricing by hand is optional. */}

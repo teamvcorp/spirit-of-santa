@@ -30,6 +30,7 @@ import { z } from "zod";
 import { AuditLog, connectDb, Family, Kid, withTransaction } from "@repo/db";
 import { ownFamilyId, type Parent } from "@repo/auth/family-owner";
 import { familyWrapOn } from "@repo/lib/gift-cost";
+import { getSeasonState } from "@repo/stores/season";
 import { settleKid } from "@repo/wishlists/engine";
 import { giftWrapCentsNow } from "@repo/wishlists/wrap";
 import { nicknamePlain, nicknameProblem, NICKNAME_MAX, type NicknameProblem } from "./schemas.ts";
@@ -125,7 +126,7 @@ export async function getGiftWrap(parent: Parent): Promise<GiftWrapView | null> 
 
 const giftWrapSchema = z.object({ on: z.boolean() });
 
-export type SetGiftWrapResult = { ok: true; kids: number; failed: number } | { ok: false; error: "invalid" | "noFamily" | "notOffered" };
+export type SetGiftWrapResult = { ok: true; kids: number; failed: number } | { ok: false; error: "invalid" | "noFamily" | "notOffered" | /** Switching ON is not possible from the freeze date until the season reopens. */ "frozen" };
 
 /**
  * The parent switches gift wrapping on / off for the WHOLE family (parent area, behind the PIN: the caller checked the
@@ -140,8 +141,16 @@ export type SetGiftWrapResult = { ok: true; kids: number; failed: number } | { o
  *   needs is recomputed on the server; switching OFF releases any Christmas Magic above the new amount by the existing
  *   surplus rule (it flows to the child's next gift), and a gift that is now covered becomes fully funded.
  *   If a child's settle fails (a write conflict that kept failing), the switch is still saved and correct: the
- *   engine re-reads it before ANY later allocation, so no gift can ever be completed on the old choice. \`failed\`
+ *   engine re-reads it at the start of every later allocation. (Honest limit, review 2026-12-26: an allocation that
+ *   was ALREADY running when this save committed read the old choice in its own snapshot and may complete a gift on
+ *   it in that same moment. That gift is still consistent: its amount, its wrap flag and its fee were written
+ *   together, so it is wrapped exactly as it was paid for. We accept that instead of making every allocation write
+ *   to the family record, which would make all of a family's allocations collide with each other.) \`failed\`
  *   tells the page to say "saved; amounts update shortly".
+ * - FROM THE FREEZE DATE UNTIL THE SEASON REOPENS, SWITCHING **ON** IS REFUSED ("frozen"; review 2026-12-26). The
+ *   engine would not raise an existing gift then anyway (its frozen rule), so "on" could change nothing for the
+ *   gifts that exist; saying so plainly is better than a switch that reads "on" while every gift stays unwrapped.
+ *   Switching OFF stays possible (it only lowers amounts). Saving "on" when it is already on is allowed (a no-op).
  * - Idempotent: saving the same value again just settles again (repairs a failed settle).
  */
 export async function setGiftWrap(parent: Parent, raw: unknown, now = new Date()): Promise<SetGiftWrapResult> {
@@ -153,6 +162,10 @@ export async function setGiftWrap(parent: Parent, raw: unknown, now = new Date()
   await connectDb();
   // Not offered (the admin's fee is 0): there is nothing to choose, and the page shows no switch.
   if ((await giftWrapCentsNow()) <= 0) return { ok: false, error: "notOffered" };
+  if (on && (await getSeasonState(now)).phase === "frozen") {
+    const cur = await Family.findOne({ _id: fid, ownerUserId: parent.id }).select("giftWrap").lean<{ giftWrap?: boolean | null }>();
+    if (!familyWrapOn(cur?.giftWrap)) return { ok: false, error: "frozen" };
+  }
   const saved = await withTransaction(async (session) => {
     const res = await Family.updateOne({ _id: fid, ownerUserId: parent.id, deletionRequestedAt: null }, { $set: { giftWrap: on } }, { session });
     if (res.matchedCount !== 1) return false;

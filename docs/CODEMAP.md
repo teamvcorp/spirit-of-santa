@@ -2280,8 +2280,8 @@ and "we don't have enough margin to play around". Partner-store gifts are NOT to
 - **The check** `@repo/families/soft-price`: `checkItemPrice` (reads each offer's page with the vision client,
   OUTSIDE any transaction; writes with compare-and-set; audits old/new cents, never links), `runPriceChecks` (daily
   job: PRIORITY items first, then oldest-checked routine ones; caps `SOFT_PRICE_LOOKUPS_PER_RUN`, 90 s budget),
-  `checkPriceNow` (pay-up; whole-site cap `SOFT_PRICE_INLINE_CHECKS_PER_DAY`), `risesAllowed` (no automatic rise in
-  the last 24 h of pay-up or later), `priceChanged` → `settleItemRows`, admin `addOffer` / `removeOffer` /
+  `checkPriceNow` (the admin's "Check prices now"; whole-site cap `SOFT_PRICE_INLINE_CHECKS_PER_DAY`), `risesAllowed` (no automatic rise in
+  the season is frozen: see THE FROZEN RULE below), `priceChanged` → `settleItemRows`, admin `addOffer` / `removeOffer` /
   `reviewFlaggedPrice` (accept the new price / keep the old one). A child's PRIVATE photo-gift item gets no routine
   check: only when a child waits, and it borrows a fresh check of the same product for free.
 - **Engine** `@repo/wishlists/engine` `allocateForKid`: (1) sync every ACTIVE row's cost = points(priceCents +
@@ -2292,9 +2292,21 @@ and "we don't have enough margin to play around". Partner-store gifts are NOT to
   with a compare-and-set on priceCents, so a price change at the same moment makes the transaction retry.
   `settleItemRows(itemId)` (after every price change) and `settleKid(kidId)`. Fully funded / locked rows are never
   re-read: their price is fixed for good. Adding still needs BACKED Magic for the whole price (unchanged).
-- **Pay-up** `@repo/families/payup` `startPayUp`: Elf Shop row → `checkPriceNow` (fresh within 12 h) BEFORE any
-  Stripe call; not validated → error `priceCheck`, no payment. `@repo/wishlists/payup` `closeUnfunded` HOLDS soft
-  rows that are covered / waiting / on a flagged item (`heldForPrice`) until the season closes (`droppedWhileHeld`).
+- **THE FROZEN RULE (review fixes 2026-12-26; replaces "check before pay-up" and "no rise in the last 24 h"):** once
+  the season is FROZEN (Dec 1) the amount an existing ACTIVE gift needs never goes UP (price rise, admin accept /
+  re-price / new offer, wrapping switch or fee); drops still apply. ONE pure decision `amountMayChange`
+  (@repo/lib/gift-cost), asked in `allocateForKid` step 1; in step 3 a covered soft row locks at its STORED amount
+  while frozen (no fresh check needed). `risesAllowed` (families/soft-price) = season open only: a rise found while
+  frozen is flagged for the admin and counts for gifts added later. Buffer + `PHOTO_GIFT_ABSORB_CENTS` carry it.
+- **Pay-up** `@repo/families/payup` `startPayUp`: cheap refusals first (window, child, status), then `settleKid`
+  for EVERY kind of gift, re-read, charge the stored missing amount. NO page read, no item/flag/kill-switch
+  dependency (a failed settle → `priceCheck`, no payment). `@repo/wishlists/payup` `closeUnfunded` HOLDS only soft
+  rows that are COVERED (`heldForPrice`; the next settle secures them) until the season closes (`droppedWhileHeld`).
+- **Never down on a failed page (M7):** `checkOutcome({currentCents})`: any offer "fetch_failed" + a lower result →
+  retry / flag, never a lower price. **Accept (L12):** the accepted price counts as checked on the FLAG day
+  (`soft.flaggedAt`), a priority check is queued when that is too old to secure a gift on.
+- **Snap kill switch off:** no page reads (`runPriceChecks` skipped). Existing gifts: open season = a covered Elf Shop
+  gift waits visibly; from the freeze on it is secured at its stored amount and unfinished ones can be paid up.
 - **Rule 8:** the 14-day price-freshness gate is gone (`favoriteGate`, `kidsFavorites`, `giftDetail`,
   `setFavoriteShared`, `tryAddReady` never answers "stale", `kidSnapTiles`). Safety attestations, the recall-check
   date, the kill switch, consent and caps are unchanged. A manual re-price stays possible (optional).
@@ -2343,6 +2355,11 @@ dollars per gift, but let that amount be set and changed in admin".
 - **Family copy:** `Gifts.wrapPart` (gift page, before the add), `Gifts.wrapIncluded` (wish list, surprise list),
   `Parent.wrap*`; Terms `sections.points` + `Surprise.rateNote` no longer say the rate covers wrapping. Lawyer
   packet §5g.
+- **Review fixes 2026-12-26:** parent switch ON is refused while the season is frozen (`setGiftWrap` → "frozen";
+  OFF works); Snap a Gift shows price + wrapping everywhere (`kidSnapTiles`, `parentSnapView.wrapCents`,
+  `AdminQueueRow.wrapCents`). Honest limit: Family / PlatformSettings are only READ by the engine, so an allocation
+  already running when a switch / fee is saved may complete a gift on the value from a moment before (consistent
+  snapshot on the gift, never a mismatched amount).
 - **Tests:** E2E `scripts/e2e/browser-gift-wrap.ts <familyUrl> <adminUrl>`. Every OTHER E2E that touches gifts calls
   `noGiftWrap()` (`scripts/e2e/lib.ts`) so its amounts stay plain prices; it puts the stored fee back in `finally`.
 

@@ -73,9 +73,11 @@ import { getSeasonState } from "@repo/stores/season";
 import { familyAppOrigin } from "@repo/stores/urls";
 import { findProduct, type VisionMessagesClient } from "@repo/vision";
 import { backedAvailableCentipoints } from "@repo/wishlists/backing";
+import { giftWrapCentsNow } from "@repo/wishlists/wrap";
+import { wrapCentsFor } from "@repo/lib/gift-cost";
 import { addPhotoGift, type PhotoGiftAdded, type PhotoGiftGate } from "@repo/wishlists/engine";
 import { dropPicture, FavoriteChanged, fetchSellerPicture, listingAgeGrade, shareApprovedInSession, type PictureDeps, type ShareOutcome } from "./elf-shop.ts";
-import { adminOffer, adminPrice, adminSoft } from "./soft-price.ts";
+import { adminOffer, adminPrice, adminSoft, priceChanged } from "./soft-price.ts";
 
 const HOUR_SECONDS = 3600;
 const DAY_SECONDS = 24 * HOUR_SECONDS;
@@ -142,6 +144,11 @@ export type AdminQueueRow = {
    * showing it would mislead the admin (review fix 2026-12-25).
    */
   backedCentipoints: number | null;
+  /**
+   * The family's wrapping part of one gift right now, cents (0 = off / not offered). The gift is added only when the
+   * BACKED Magic covers price + this (the engine's sum), so the "needs" line must show that sum (review 2026-12-26).
+   */
+  wrapCents: number;
   /** The parent's optional max for this child's photo gifts (cents), or null. */
   parentMaxCents: number | null;
   listing: { retailer: RetailerId | null; priceCents: number; listPriceCents: number; taxShipCents: number; title: string; titleEs: string; exactMatch: boolean; shareFavorite: boolean; capturedAt: Date | null; stale: boolean } | null;
@@ -184,6 +191,11 @@ export async function adminPhotoGiftQueue(now = new Date()): Promise<{
   // Data minimisation (plan §7, S5 review): birth year + the parent's max only. No first name, no family name.
   const kids = await Kid.find({ _id: trusted({ $in: kidIds }) }).select("birthYear photoGiftMaxCents").lean<{ _id: unknown; birthYear?: number; photoGiftMaxCents?: number | null }[]>();
   const kidBy = new Map(kids.map((k) => [String(k._id), k]));
+  // Gift wrapping: each family's switch + the admin's fee (the same pure rule the engine uses).
+  const wrapFee = await giftWrapCentsNow();
+  const famIds = [...new Set(rows.map((r) => String(r.familyId)))];
+  const fams = famIds.length === 0 ? [] : await Family.find({ _id: trusted({ $in: famIds }) }).select("giftWrap").lean<{ _id: unknown; giftWrap?: boolean | null }[]>();
+  const wrapBy = new Map(fams.map((f) => [String(f._id), wrapCentsFor(f.giftWrap, wrapFee)]));
   // One read-only transaction per child: backedAvailableCentipoints reads the ledger + payments as one snapshot.
   // Only for children with a row of the CURRENT season: an early row never shows the figure (see backedCentipoints).
   const backed = new Map<string, number>();
@@ -218,6 +230,7 @@ export async function adminPhotoGiftQueue(now = new Date()): Promise<{
         itemId: r.itemId ? String(r.itemId) : null,
         ai: { ...r.ai, brand: r.ai.brand ?? "", visibleIdentifiers: r.ai.visibleIdentifiers ?? [] },
         backedCentipoints: early ? null : (backed.get(String(r.kidId)) ?? 0),
+        wrapCents: wrapBy.get(String(r.familyId)) ?? 0,
         parentMaxCents: kidBy.get(String(r.kidId))?.photoGiftMaxCents ?? null,
         listing:
           l && l.priceCents
@@ -495,6 +508,10 @@ export async function approvePhotoGift(adminId: string, rawRequestId: string, ra
     return { ok: false, error: saved };
   }
   const fav = saved.favorite ? { favorite: saved.favorite } : {};
+  // Review 2026-12-26 (L9): the approval REFRESHED an existing public listing (new admin-checked price, shown again).
+  // Children collecting for, or waiting on, that listing are settled now, like after every other price change (the
+  // daily sweep would only do it tomorrow). After the commit, never inside the transaction; it never throws.
+  if (saved.favorite?.outcome === "refreshed") await priceChanged(saved.favorite.itemId, now);
   if (!v.exactMatch) {
     await notifyParent(reqId, "photoGiftCheck");
     return { ok: true, outcome: "askParent", priceCents, ...fav };

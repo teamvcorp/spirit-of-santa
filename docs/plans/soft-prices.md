@@ -193,3 +193,48 @@ Elf Shop row exists. Two new partial indexes (see the code map); owner step `npm
     shown to them; a new fee under a payment on its way could leave a paid gift short, and it would drop off.
 13. **Tests:** unit 6 (gift-cost), E2E `browser-gift-wrap.ts` 61 checks. Other gift E2Es run with the fee at 0 through
     `noGiftWrap()` (scripts/e2e/lib.ts) so their amounts stay plain prices.
+
+## Review fixes (2026-12-26, one commit) - THE FROZEN RULE
+**Design decision (coordinator, simplest safe rule):** ONCE THE SEASON IS FROZEN (Dec 1) THE AMOUNT AN EXISTING ACTIVE
+GIFT NEEDS NEVER GOES UP, from a price rise, an admin action or a wrap change. Drops still apply. A rise seen while
+frozen is flagged for the admin and applies only to gifts added later / next season; our buffer and the existing $10
+absorb rule carry it. **This replaces** "As built" P1-P3 items 8 (pay-up checks the price first) and 9 (rises allowed
+until 24 h before pay-up ends), the held-while-flagged part of item 9, and P4 item 12's reason (the admin fee guard
+stays as an extra).
+- **Where:** one pure decision `amountMayChange(current, computed, frozen)` in `@repo/lib/gift-cost`, asked by the
+  engine for every active row (so EVERY path is covered: check job, accept, re-price, add/remove offer, wrap switch,
+  wrap fee). While frozen a covered Elf Shop gift is secured at its stored amount (no fresh check: it could only raise).
+- **H1 (paid pay-up ending short):** fixed by the rule. E2E: Checkout opened, price rises (flagged), admin accepts,
+  payment lands, gift fully funded at the amount shown.
+- **M2 / L10:** pay-up never looks at the item (flag, hidden, stale): it charges the stored amount. Accept / re-price /
+  add offer change the ITEM; existing active rows do not rise while frozen (server rule in the engine).
+- **M3:** the parent can not switch wrapping ON while frozen (`frozen`, message EN+ES); OFF works.
+- **M4:** Snap a Gift amounts are price + wrapping: child tile, parent Yes/No + waiting list (with a note), admin queue.
+- **M5:** no inline page read in pay-up at all; cheap refusals first, then settle, then charge. The inline daily budget
+  is now only the admin's "Check prices now". **Kill switch off** = no page reads; existing gifts: in the open season a
+  covered Elf Shop gift waits visibly; from the freeze on it is secured at its stored amount; unfinished ones can be
+  paid up. A covered gift is never dropped while frozen.
+- **M6:** `settleKid` runs before the amount for every kind of gift (stale wrapping amounts included).
+- **M7:** a page that did not load never lowers the price (`checkOutcome` + `currentCents`): retry, then flag.
+- **L8:** comments corrected: Family / PlatformSettings are only read by the engine, so an allocation already running
+  when a switch / fee is saved may complete a gift on the value from a moment before (consistent on the gift itself).
+  No write conflict added (it would make all of a family's allocations collide).
+- **L9:** approving a photo gift that REFRESHES an existing public listing now settles the children on it.
+- **L11 (note):** after a rise, a top-up is filled from ANY available Christmas Magic (not only "backed" Magic), and
+  the parent's `photoGiftMaxCents` is checked when the gift is added only, not when its price later rises. Accepted:
+  the rise is bounded (20% without a person) and the gift is already on the list.
+- **L12:** "accept" keeps the reading's own date (the flag day) as the check date and queues a priority check when it
+  is too old to secure a gift on. "Keep" still counts as checked now (a person looked).
+- **L13 (note, scale only):** `closeUnfunded` reads the first 5,000 active rows by id; held rows stay in that window.
+  Fine while held gifts are few (they are secured within a day); revisit if `heldForPrice` is ever in the thousands.
+- **L14:** the "price went up" note is cleared when the price part comes down again.
+- **L15:** wishlist-engine / browser-family-wishlist / browser-family-surprise change the shared dev settings inside
+  their try/finally.
+- **Open-season surprise "fund now" on an Elf Shop item** also charges the stored amount without a page read: if a
+  later check finds a rise before it is secured, it needs a little more and the parent can pay again (nothing drops
+  in the open season). Owner's earlier "check first, then charge" is therefore fully replaced, not only in December.
+- **Margin exposure added by the rule (accepted):** existing gifts keep the price last synced before the freeze; a
+  retailer rise after Dec 1 on a gift not yet secured is ours (buffer first, then up to `PHOTO_GIFT_ABSORB_CENTS` on
+  buying day; above that the admin's purchase is refused and a person decides).
+- Removed constants: `SOFT_PRICE_PAYUP_FRESH_HOURS`, `SOFT_PRICE_NO_RISE_HOURS_BEFORE_PAYUP_END`. Terms sentence
+  replaced (TERMS_VERSION 2026-12-26). No new index, no backfill, no new dependency.

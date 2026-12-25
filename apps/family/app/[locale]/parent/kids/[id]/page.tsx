@@ -45,7 +45,7 @@ async function SnapCard({ params }: { params: PageProps<"/[locale]/parent/kids/[
   if (!view.switchOn || !kid) return null;
   const [t, locale] = await Promise.all([getTranslations("Snap.parent"), getLocale()]);
   return (
-    <Card className="mt-6" data-testid="snap-card">
+    <Card id="snap" className="mt-6 scroll-mt-6" data-testid="snap-card">
       <h2 className="mb-2 text-lg font-semibold">{t("title")}</h2>
       <p className="mb-2 text-sm">{t("intro", { name: kid.firstName })}</p>
       {/* The notice the opt-in records (PHOTO_GIFTS_CONSENT_VERSION: bump it whenever this wording changes). S7: + what is

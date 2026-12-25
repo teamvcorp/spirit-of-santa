@@ -67,6 +67,8 @@ async function Content() {
   const snapOn = new Set(snap.kids.filter((k) => k.optedIn).map((k) => k.id));
   // Opted in to OLDER wording (S4 review): snapping is paused until the parent confirms the new notice.
   const snapStale = new Set(snap.kids.filter((k) => k.needsReconsent).map((k) => k.id));
+  // Children the parent could turn Snap a Gift on for (in the view = may use it; not on, no older opt-in to confirm).
+  const snapOffer = new Set(snap.kids.filter((k) => !k.optedIn && !k.needsReconsent).map((k) => k.id));
   const locale = (await getLocale()) as "en" | "es";
   // Deed helpers H1: offers/requests waiting for a Yes/No. The ONLY page that shows the place and a requester's contact.
   const [offers, offerT] = [await listParentQueue(parent, locale), await getTranslations("DeedOffers.parent")];
@@ -222,6 +224,16 @@ async function Content() {
                     {tallies.has(k.id) && <>{t("tally", { nice: tallies.get(k.id)!.nice, naughty: tallies.get(k.id)!.naughty, year: tallies.get(k.id)!.listYear })} · </>}
                     {t("capLine", { cap: k.itemCap })}
                     {snap.switchOn && snapOn.has(k.id) && <> · {snapT("dashboardOn")}</>}
+                    {/* Not turned on yet: say so and link straight to the switch (UX test 2026-12-25: a parent had
+                        no way to learn the feature exists; the switch is far down the child's settings page). */}
+                    {snap.switchOn && snapOffer.has(k.id) && (
+                      <>
+                        {" · "}
+                        <Link href={`/parent/kids/${k.id}#snap`} className="underline underline-offset-4" data-testid={`snap-offer-${k.id}`}>
+                          {snapT("dashboardOff")}
+                        </Link>
+                      </>
+                    )}
                     {snap.switchOn && snapStale.has(k.id) && <> · <span data-testid={`snap-stale-${k.id}`}>{snapT("dashboardConfirm")}</span></>}
                   </p>
                   {k.registered && (

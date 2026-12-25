@@ -35,7 +35,13 @@ async function shrinkToJpeg(file: File): Promise<Blob> {
   }
 }
 
-export function SnapForm({ kidId }: { kidId: string }) {
+/**
+ * `paused` (UX test 2026-12-25): the child can't send another picture right now, for a reason that is NOT a mistake:
+ * "tooMany" = the elves are checking 2 pictures, "limit" = today's pictures are used up. The form stays mounted so the
+ * answer to the picture just sent stays on screen; the camera button is replaced by one friendly line.
+ * `leftToday` is display only (the server enforces the limit in submitSnap).
+ */
+export function SnapForm({ kidId, leftToday, paused }: { kidId: string; leftToday: number; paused: "tooMany" | "limit" | null }) {
   const t = useTranslations("Snap");
   const [state, action, pending] = useActionState(snapAction, INITIAL);
   const [unreadable, setUnreadable] = useState(false);
@@ -72,7 +78,8 @@ export function SnapForm({ kidId }: { kidId: string }) {
           </Link>
         </Alert>
       )}
-      {error && !pending && (
+      {/* A "tooMany" / "limit" answer is already said by the friendly `paused` line below: not twice, not in red. */}
+      {error && !pending && !(paused && state.error === paused && !unreadable) && (
         <Alert tone="error">
           <span data-testid="snap-error" data-error={unreadable ? "badPhoto" : state.error} data-reason={state.reason}>
             {error}
@@ -81,10 +88,23 @@ export function SnapForm({ kidId }: { kidId: string }) {
       )}
       {pending && <p role="status">{t("sending")}</p>}
       {/* A label styled as a button opens the camera / photo picker; the input itself is visually hidden but focusable. */}
-      <label className={buttonClass("festive", busy ? "pointer-events-none self-start opacity-60" : "self-start cursor-pointer")}>
-        {t("choose")}
-        <input type="file" name="photo" accept="image/*" capture="environment" className="sr-only" disabled={busy} onChange={onPick} data-testid="snap-input" />
-      </label>
+      {paused ? (
+        !pending && (
+          <p className="font-semibold" data-testid="snap-paused" data-paused={paused}>
+            {t(`paused.${paused}`)}
+          </p>
+        )
+      ) : (
+        <>
+          <label className={buttonClass("festive", busy ? "pointer-events-none self-start opacity-60" : "self-start cursor-pointer")}>
+            {t("choose")}
+            <input type="file" name="photo" accept="image/*" capture="environment" className="sr-only" disabled={busy} onChange={onPick} data-testid="snap-input" />
+          </label>
+          <p className="text-sm text-muted" data-testid="snap-left" data-left={leftToday}>
+            {t("left", { count: leftToday })}
+          </p>
+        </>
+      )}
     </div>
   );
 }

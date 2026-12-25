@@ -27,6 +27,16 @@ export async function overRateLimit(key: string, limit: number, windowSeconds: n
   return (doc?.count ?? 0) >= limit;
 }
 
+/**
+ * Read-only: how many hits `key` has in the current window (0 when none). For SHOWING what is left (Snap a Gift:
+ * "you can send N more pictures today"); the limit itself is still enforced by takeRateLimit / hitRateLimit.
+ */
+export async function rateLimitCount(key: string, windowSeconds: number): Promise<number> {
+  await connectDb();
+  const doc = await RateLimit.findOne({ key: key.slice(0, 200), windowStart: currentWindow(windowSeconds).windowStart }).select("count").lean();
+  return Math.max(0, doc?.count ?? 0);
+}
+
 /** Count one hit for `key` in the window starting at `windowStart`; returns the new count. */
 async function bumpWindow(key: string, windowStart: Date, windowMs: number): Promise<number> {
   const bump = () =>

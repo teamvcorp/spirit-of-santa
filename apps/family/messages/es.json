@@ -1045,6 +1045,11 @@
     "disclosure": "No todos los regalos se pueden hacer con Magia Navideña. Si Spirit of Santa no lo puede conseguir, no aparecerá en la lista de deseos.",
     "privacy": "Nunca guardamos tu foto. Un ayudante de computadora (IA) la mira una sola vez para saber qué regalo es, y listo.",
     "lastDay": "Puedes enviar fotos hasta el {date}.",
+    "left": "{count, plural, one {Hoy puedes enviar # foto más.} other {Hoy puedes enviar # fotos más.}}",
+    "paused": {
+      "tooMany": "Los duendes están revisando tus fotos. Podrás enviar otra cuando terminen.",
+      "limit": "Ya enviaste todas tus fotos de hoy. ¡Mañana puedes enviar más!"
+    },
     "choose": "Toma o elige una foto",
     "sending": "Enviando a los duendes de Santa…",
     "sent": "¡Los duendes de Santa están revisando tu regalo!",
@@ -1097,6 +1102,7 @@
       "saveMax": "Guardar precio máximo",
       "saved": "Guardado.",
       "dashboardOn": "Foto de un regalo: activada",
+      "dashboardOff": "Foto de un regalo: desactivada (activar)",
       "stale": "El aviso de arriba cambió. Foto de un regalo está en pausa para {name} hasta que lo leas y lo confirmes.",
       "confirmNew": "Acepto el nuevo aviso para {name}",
       "dashboardConfirm": "Foto de un regalo: en pausa, confirma el nuevo aviso",

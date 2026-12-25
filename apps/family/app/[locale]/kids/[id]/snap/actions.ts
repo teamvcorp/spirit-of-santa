@@ -24,7 +24,8 @@ export async function snapAction(_prev: SnapState, fd: FormData): Promise<SnapSt
   const parsed = schema.safeParse({ kidId: fd.get("kidId"), photo: fd.get("photo") });
   if (!parsed.success) return { status: "error", error: "badPhoto", nonce: randomUUID() };
   const r = await submitSnap(parent, parsed.data.kidId, parsed.data.photo, { ip: clientIp(await headers()) });
+  // Refresh on EVERY answer: a refused picture also uses one of today's tries, so "N more today" must update.
+  refresh(); // + the wish list's "checking" tile + free slots
   if (!r.ok) return { status: "error", error: r.error, reason: r.reason, nonce: randomUUID() };
-  refresh(); // the wish list's "checking" tile + free slots
   return { status: "done", nonce: randomUUID() };
 }

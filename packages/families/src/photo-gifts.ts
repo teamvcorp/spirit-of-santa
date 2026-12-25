@@ -19,7 +19,7 @@
 import "server-only";
 import { z } from "zod";
 import { ownFamilyId, type Parent } from "@repo/auth/family-owner";
-import { ipKey, takeRateLimit } from "@repo/auth/rate-limit";
+import { ipKey, rateLimitCount, takeRateLimit } from "@repo/auth/rate-limit";
 import { AuditLog, connectDb, Item, Kid, PhotoGiftRequest, trusted, withTransaction, type DbSession } from "@repo/db";
 import { normalizeObjectId } from "@repo/lib/ids";
 import {
@@ -85,6 +85,11 @@ export type SnapStatus = {
    * uses `early && linkVisible` as its allow-list test (apps/family/components/season-gate.tsx).
    */
   early: boolean;
+  /**
+   * How many more pictures this child may send today (PHOTO_GIFT_PER_KID_DAY minus today's counted tries; refused
+   * pictures count, owner rule). For display only ("you can send N more today"): submitSnap enforces the limit.
+   */
+  leftToday: number;
 };
 
 /** Pure order of the checks (the page and submitSnap agree on it). */
@@ -107,7 +112,10 @@ export async function snapStatus(parent: Parent, rawKidId: string, now = new Dat
   const { gifts, waiting } = await slotUse(own.kidId, win.seasonYear);
   // Only consent to the CURRENT wording counts (S4 review): a bumped PHOTO_GIFTS_CONSENT_VERSION hides the link.
   const optedIn = hasCurrentSnapConsent(own.kid.photoGifts);
+  // Same key and window as submitSnap's reservation, read-only.
+  const usedToday = await rateLimitCount(`snap:kid:${own.kidId}`, DAY_SECONDS);
   return {
+    leftToday: Math.max(0, PHOTO_GIFT_PER_KID_DAY - usedToday),
     linkVisible: switchOn && optedIn && win.open,
     block: blockFor({ switchOn, optedIn, windowOpen: win.open, used: gifts + waiting, cap: own.kid.itemCap ?? 5, waiting }),
     lastDay: win.lastDay,

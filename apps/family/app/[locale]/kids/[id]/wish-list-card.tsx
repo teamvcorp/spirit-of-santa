@@ -54,6 +54,13 @@ export async function WishListCard({ kidId, registered, cap, list, snap }: { kid
           </Link>
         )}
       </div>
+      {/* The snap button sits at the TOP of the card, right under the title row (UX test 2026-12-25: under the list
+          it was off the first screen of a phone, and lower than this the floating menu bar covers it). */}
+      {registered && snap.linkVisible && (
+        <Link href={`/kids/${kidId}/snap`} className={buttonClass("festive", "mb-3")} data-testid="snap-link">
+          {s("link")}
+        </Link>
+      )}
       {!list.seasonOpen && list.rows.length > 0 && <p className="mb-3 text-sm">{t("frozen")}</p>}
       {list.rows.length === 0 && snap.tiles.length === 0 ? (
         // Empty list: a friendly picture (Firefly 2026-12-05, decorative) beside the same text as before.
@@ -105,11 +112,6 @@ export async function WishListCard({ kidId, registered, cap, list, snap }: { kid
           {/* Waiting photo requests: a generic picture + fixed words only (the AI's text never reaches the child). */}
           <SnapTileRows tiles={snap.tiles} />
         </ul>
-      )}
-      {registered && snap.linkVisible && (
-        <Link href={`/kids/${kidId}/snap`} className={buttonClass("secondary", "mt-3")} data-testid="snap-link">
-          {s("link")}
-        </Link>
       )}
       {registered && list.seasonOpen && <p className="mt-3 text-sm text-muted">{t("shareHint")}</p>}
       {/* Parent-only page behind the PIN (owner 2026-11-08); the words don't say WHAT the surprise is. */}

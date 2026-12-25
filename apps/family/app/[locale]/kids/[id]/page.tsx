@@ -182,6 +182,13 @@ async function EarlyContent({ params }: { params: PageProps<"/[locale]/kids/[id]
       </div>
       <Card data-testid="early-snap-page">
         <h2 className="mb-2 text-lg font-semibold">{s("early.title")}</h2>
+        {/* The button comes right under the title (UX test 2026-12-25: under the text and the tiles it was off the
+            first screen of a phone). Same rule as the normal page's link (and the gate): only while a snap may be sent. */}
+        {snap.linkVisible && (
+          <Link href={`/kids/${kid.id}/snap`} className={buttonClass("festive", "mb-3")} data-testid="snap-link">
+            {s("link")}
+          </Link>
+        )}
         <p className="mb-3">{s("early.body")}</p>
         {tiles.length > 0 && (
           <>
@@ -190,12 +197,6 @@ async function EarlyContent({ params }: { params: PageProps<"/[locale]/kids/[id]
               <SnapTileRows tiles={tiles} />
             </ul>
           </>
-        )}
-        {/* Same rule as the normal page's link (and the gate): shown only while a snap may be sent. */}
-        {snap.linkVisible && (
-          <Link href={`/kids/${kid.id}/snap`} className={buttonClass("festive", "mt-3")} data-testid="snap-link">
-            {s("link")}
-          </Link>
         )}
       </Card>
     </>

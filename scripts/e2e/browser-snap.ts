@@ -132,6 +132,12 @@ try {
   const notOpted = await snapNow(W.ok);
   check("switch on but the parent hasn't opted in: refused", !notOpted.ok && notOpted.error === "off");
 
+  // UX fix 2026-12-25: the parent dashboard says it is off and links straight to the switch.
+  await page.goto(`${base}/parent`);
+  const offer = page.locator(`main:visible [data-testid="snap-offer-${K}"]`);
+  await offer.waitFor({ timeout: 60_000 });
+  check("parent dashboard: 'Snap a Gift: off (turn on)' links to the switch on the child's page", (await offer.innerText()).includes("Snap a Gift: off") && ((await offer.getAttribute("href")) ?? "").endsWith(`/parent/kids/${K}#snap`));
+
   // 3. Parent opts in (PIN area), with the consent text, and sets a highest price.
   await page.goto(`${base}/parent/kids/${K}`);
   const card = page.locator('main:visible [data-testid="snap-card"]');
@@ -181,6 +187,8 @@ try {
   const person = await upload(W.person);
   check("photo with a person: retake message, nothing stored", person.error === "reject" && person.reason === "person" && person.text.includes("no people") && (await requests()) === 0, JSON.stringify(person));
   check("a reject DOES count as one of the child's daily snaps", (await kidCount()) === 1);
+  await page.locator('main:visible [data-testid="snap-left"][data-left="2"]').waitFor({ timeout: 60_000 });
+  check("the page now says 2 more pictures today", (await page.locator('main:visible [data-testid="snap-left"]').innerText()).includes("2 more pictures today"));
   const busy = await upload(W.busy);
   check("AI busy: 'The elves are busy, try again later', nothing stored", busy.error === "busy" && busy.text.includes("The elves are busy, try again later") && (await requests()) === 0, JSON.stringify(busy));
   check("AI busy does NOT count against the child", (await kidCount()) === 1);
@@ -220,8 +228,11 @@ try {
   const fourth = await snapNow(W.ok);
   check("3 snaps a day per child, the 4th is refused ('limit', nothing stored)", three.every((r) => !r.ok && r.error === "reject") && !fourth.ok && fourth.error === "limit" && (await requests()) === 1, JSON.stringify(fourth));
   await page.goto(`${base}/kids/${K}/snap`);
-  const limited = await upload(W.ok);
-  check("the child sees 'That's enough pictures for today'", limited.error === "limit" && limited.text.includes("enough pictures for today"), JSON.stringify(limited));
+  // UX fix 2026-12-25: with today's pictures used up the page says so in friendly words and shows NO camera button
+  // (before, the child found out only after taking a 4th picture). The server refusal is checked just above.
+  const pausedLine = page.locator('main:visible [data-testid="snap-paused"]');
+  await pausedLine.waitFor({ timeout: 60_000 });
+  check("today's pictures used up: friendly line, no camera button, no error box", (await pausedLine.getAttribute("data-paused")) === "limit" && (await pausedLine.innerText()).includes("all your pictures for today") && (await page.locator('main:visible [data-testid="snap-input"]').count()) === 0 && (await page.locator('main:visible [data-testid="snap-blocked"]').count()) === 0);
 
   // 7. At most 2 waiting per child: a second good one is saved, then the page says the elves are still checking.
   await resetKidCounters();
@@ -229,7 +240,7 @@ try {
   check("a second good snap is saved (2 waiting)", second.ok && (await PhotoGiftRequest.countDocuments({ kidId: K, status: "pending_admin" })) === 2);
   await page.goto(`${base}/kids/${K}/snap`);
   await page.locator('main:visible [data-testid="snap-disclosure"]').waitFor({ timeout: 60_000 });
-  check("2 waiting: the snap page says 'still checking', no camera button", (await page.locator('main:visible [data-testid="snap-blocked"]').getAttribute("data-block")) === "tooMany" && (await page.locator('main:visible [data-testid="snap-input"]').count()) === 0);
+  check("2 waiting: the snap page says the elves are checking (friendly line, not an error box), no camera button", (await page.locator('main:visible [data-testid="snap-paused"]').getAttribute("data-paused")) === "tooMany" && (await page.locator('main:visible [data-testid="snap-blocked"]').count()) === 0 && (await page.locator('main:visible [data-testid="snap-input"]').count()) === 0);
   const third = await snapNow(W.ok);
   check("…and the server refuses a third", !third.ok && third.error === "tooMany");
 

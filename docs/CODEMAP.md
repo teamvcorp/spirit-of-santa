@@ -1154,6 +1154,22 @@ bottom of the spec. Charity on receipts = The Von Der Becke Academy Corp (EIN 46
   gift with "donor signed the acknowledgment" tick: ensureDonationReceipt refuses gifts without donorAck).
 
 ## Snap a Gift (plan docs/plans/photo-gifts.md, owner 2026-12-05; Anthropic notes docs/vendor/anthropic.md; LAUNCH: docs/plans/snap-launch-checklist.md)
+- **UX TEST + 4 FIXES (DONE, branch snap-ux-fixes, owner 2026-12-25 "make sure it's intuitive"):**
+  - Walkthrough script `scripts/e2e/ux-snap-walk.ts <familyUrl> <adminUrl> <outDir>`: NOT pass/fail; phone-size (390x844) screenshots of every
+    step (child, parent, admin, closed week) + tap-target measurements + `notes.txt`. Needs both dev servers with SOS_FAKE_VISION=1
+    (it proves the fake with its first picture). *_dev only; restores Season, the Snap switch and snap:* / snapfind:* counters.
+  - Fix 1, second picture: `tooMany` is no longer an error box that replaces the form. page.tsx keeps `<SnapForm>` mounted and passes
+    `paused` ("tooMany" | "limit" | null); the "elves are checking your gift!" answer stays and one friendly line (`Snap.paused.*`,
+    testid `snap-paused`, data-paused) replaces the camera button. Only off / closed / full still show `snap-blocked`.
+  - Fix 2, pictures left today: `snapStatus().leftToday` (PHOTO_GIFT_PER_KID_DAY minus today's `snap:kid:<id>` count, read-only via
+    `rateLimitCount(key, windowSeconds)` in @repo/auth/rate-limit; display only, submitSnap enforces). Shown under the button
+    (`Snap.left`, testid `snap-left`, data-left). `snapAction` now calls refresh() on EVERY answer (refused pictures count).
+  - Fix 3, button position: `snap-link` sits right under the wish list title row (wish-list-card.tsx, festive style) and right under
+    the title of the closed-week card (kids/[id]/page.tsx). Lower than that the floating menu bar covers it on a phone.
+  - Fix 4, parent pointer: /parent child line shows a link "Snap a Gift: off (turn on)" (`Snap.parent.dashboardOff`, testid
+    `snap-offer-<kid>`) to `/parent/kids/<id>#snap` (the Snap card has id="snap") when the switch is on and the child isn't opted in.
+  - Verified: turbo 51/51, browser-snap 63/63, browser-snap-early 118/118, browser-snap-privacy 68/68, 3-site build. Not judged:
+    real camera / real AI wait, admin queue on a phone.
 - **EARLY SNAP A GIFT: opens Dec 26 for NEXT Christmas (DONE, branch snap-early-open, owner 2026-12-25; plan docs/plans/snap-early-open.md):**
   - Rule: in the closed week (phase "closed", Dec 26-31; follows an admin-moved first closed day) and while Jan 1 waits
     for the reset (phase "resetting") an opted-in child may snap. The request is stored for the season about to open

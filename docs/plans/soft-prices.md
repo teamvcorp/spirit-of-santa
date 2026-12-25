@@ -296,7 +296,8 @@ keeps its open-season rules. Decided per case:
 - **L7:** a check that ends in "try again" saves the offers whose pages DID load and marks their read date on the
   item (`Item.soft.partialAt`, new plain Date field, NO index, no backfill); the next run uses exactly those
   readings (same date, definitive verdict, inside the freshness window) and pays only for the page that failed.
-- **L2, L8:** to be documented here by the coordinator: their text was not part of the task handed to the builder.
+- **L2 (scale only, no change):** rows the frozen rule skips stay "stale" for the whole freeze, so the daily sweep opens a no-op transaction per such child each day; `staleWrapKidIds` has no sort and a 5,000 limit, so above 5,000 such children the same ones come back each run. Revisit before that scale (sort + cursor).
+- **L8 (naming only, no change):** pay-up error code `priceCheck` (packages/families/src/payup.ts) now means "settling the gift's amount failed, nothing was charged"; the message shown is correct.
 - **Tests:** unit: isDateFrozen (season), syncedParts with the reviewer's numbers (gift-cost), frozenLockKind
   (soft-price). E2E: browser-soft-funding (force-freeze does not secure; out-of-stock item → substitute, no stock),
   browser-gift-wrap (all freezes are real freeze dates; force-freeze keeps ON working; card notes),

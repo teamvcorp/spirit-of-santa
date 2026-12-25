@@ -213,6 +213,102 @@ export function snapWindow(state: Pick<SeasonState, "phase" | "dates">, now: Dat
   return { open: state.phase === "open" && now.getTime() < closesAt.getTime(), lastDay, closesAt };
 }
 
+// ── Early Snap a Gift (owner 2026-12-25, docs/plans/snap-early-open.md) ─────────────────────────────────────────────
+/*
+ * "Let's open up the kids' Snap a Gift each year on Dec 26 so they can start adding gifts; everything else can start
+ * Jan 1 like we planned." The season calendar itself does NOT change. These pure helpers are the ONE place that says
+ * (a) may a child snap now, (b) which Christmas does that snap belong to, (c) is a request's season not open yet
+ * (then an approval only PARKS it), (d) which requests the daily expiry keeps, (e) from when the waiting clocks count.
+ * They all take the SeasonState from getSeasonState() (admin dates + the Jan 1 reset gate applied), never the clock
+ * alone, so every server and page agrees on the same instant (Central-Time midnight).
+ *
+ * Phase by phase:
+ *   open       snap until the last snap day (snapWindow)          → this Christmas (state.year)
+ *   frozen     no snaps (Dec 1 - 25; also the admin's emergency freeze)
+ *   closed     EARLY window (Dec 26 - 31, family site closed)     → NEXT Christmas (state.year + 1)
+ *   resetting  EARLY window continues (Jan 1 until last season's reset is done: the calendar year already IS the new
+ *              season, so state.year). Decision: snapping stays allowed here. A snap moves no Christmas Magic (it only
+ *              stores the AI's product words), so the reset can't be disturbed by it, and a child who could snap on
+ *              Dec 31 is not shut out for the hours before the Jan 1 job has run.
+ */
+
+export type SnapSeason = {
+  /** May a child send a NEW photo right now? */
+  open: boolean;
+  /** True in the early window (closed week / Jan 1 reset wait): the snap's season is not open yet, nothing is added. */
+  early: boolean;
+  /** The Christmas a snap sent now belongs to (PhotoGiftRequest.seasonYear; its wish-list slot counts in THAT year). */
+  seasonYear: number;
+  /** This season's last snap day ("YYYY-MM-DD"). Only meaningful while `early` is false. */
+  lastDay: string;
+};
+
+/** THE rule for "can a child snap now, and for which Christmas". Pure; unit-tested across Dec 25/26 and Dec 31/Jan 1. */
+export function snapSeason(state: Pick<SeasonState, "phase" | "dates" | "year">, now: Date = new Date()): SnapSeason {
+  const win = snapWindow(state, now);
+  if (state.phase === "closed") return { open: true, early: true, seasonYear: state.year + 1, lastDay: win.lastDay };
+  // A reset stuck past the last snap day (should never happen) must not keep snapping open into the freeze.
+  if (state.phase === "resetting") return { open: now.getTime() < win.closesAt.getTime(), early: true, seasonYear: state.year, lastDay: win.lastDay };
+  return { open: win.open, early: false, seasonYear: state.year, lastDay: win.lastDay };
+}
+
+/**
+ * Is this request an EARLY snap whose season has not opened yet? (Sent in the closed week for next Christmas, or the
+ * new year's reset is still running.) While true, NOTHING may be added to a wish list: an approval only parks the
+ * request (ready_needs_magic) and the daily retry adds it once the season is open. Exact years only, so odd data
+ * (a request dated years ahead) is never "parked" for ever: it is refused instead.
+ */
+export function snapSeasonPending(requestYear: number, state: Pick<SeasonState, "phase" | "year">): boolean {
+  return (state.phase === "closed" && requestYear === state.year + 1) || (state.phase === "resetting" && requestYear === state.year);
+}
+
+/**
+ * What an admin approval (or a parent's Yes, or "Try adding now") may do with a request right now:
+ *  - "add":    its season is open: price it and try the add (every money rule is checked by the wish-list engine);
+ *  - "park":   an early snap: price it, but add nothing yet;
+ *  - "refuse": anything else (the December freeze, a request of an ended season).
+ */
+export function snapApprovalMode(requestYear: number, state: Pick<SeasonState, "phase" | "year">): "add" | "park" | "refuse" {
+  if (snapSeasonPending(requestYear, state)) return "park";
+  return state.phase === "open" && requestYear === state.year ? "add" : "refuse";
+}
+
+/**
+ * The oldest season whose waiting requests the daily expiry KEEPS. Everything older is closed ("the season is over").
+ *   open / resetting → this year's (state.year): last year's leftovers go;
+ *   frozen / closed  → only NEXT year's (state.year + 1): at the freeze every request of this Christmas closes (lists
+ *                      are fixed), but the early snaps of the closed week are for next Christmas and stay.
+ */
+export function oldestLiveSnapYear(state: Pick<SeasonState, "phase" | "year">): number {
+  return state.phase === "open" || state.phase === "resetting" ? state.year : state.year + 1;
+}
+
+/**
+ * The "waited too long" clocks (PHOTO_GIFT_PENDING_DAYS / PHOTO_GIFT_READY_DAYS) count from the season's Jan 1 for an
+ * early snap, so nothing expires before children can earn Christmas Magic: start = the later of `at` and Jan 1 of the
+ * request's season (season time zone). For a snap sent during its own season this is simply `at`.
+ */
+export function snapClockStart(at: Date | string, seasonYear: number): Date {
+  const seasonStart = startOfDayInZone(`${seasonYear}-01-01`);
+  const t = new Date(at);
+  return t.getTime() > seasonStart.getTime() ? t : seasonStart;
+}
+
+/**
+ * The same rule as a DATABASE cutoff for the daily expiry of season `seasonYear`: a clock of `days` has run out for a
+ * request whose own timestamp is before the returned date. null = the season is younger than `days`, so no clock of
+ * that length can have run out yet (whatever the request's own timestamp says).
+ */
+export function snapExpiryCutoff(seasonYear: number, days: number, now: Date = new Date()): Date | null {
+  const cutoff = new Date(now.getTime() - days * DAY_MS);
+  return startOfDayInZone(`${seasonYear}-01-01`).getTime() < cutoff.getTime() ? cutoff : null;
+}
+
+/** Has a request waited more than `days` (clock from snapClockStart)? Agrees with snapExpiryCutoff by construction. */
+export function snapWaitedTooLong(at: Date | string, seasonYear: number, days: number, now: Date = new Date()): boolean {
+  return snapClockStart(at, seasonYear).getTime() < now.getTime() - days * DAY_MS;
+}
+
 // ── S5: the admin queue ("Find it", approve, reject, expiry) ─────────────────────────────────────────────────────────
 
 /**

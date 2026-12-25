@@ -6,7 +6,10 @@
  *  - Reads for the pages: `snapStatus` (link + snap page), `kidSnapTiles` (fixed tiles, NO AI text), `parentSnapView`.
  *
  * Rules (owner 2026-12-05), all re-checked on the server: kill switch on (PlatformSettings) · child opted in · season
- * open and on/before the last snap day (snapWindow) · a free wish-list slot (gifts + waiting requests < cap) · fewer
+ * open and on/before the last snap day, OR the early window (owner 2026-12-25: Dec 26 until the season opens; the snap
+ * then belongs to NEXT Christmas and nothing is added before the season is open). ONE pure rule decides both the
+ * window and the season year: snapSeason (@repo/lib/photo-gifts) · a free wish-list slot IN THAT SEASON (gifts +
+ * waiting requests < cap) · fewer
  * than PHOTO_GIFT_MAX_OPEN_PER_KID waiting · daily limits (kid 3, family 10, IP 20, whole site 200 AI calls).
  * Backed Christmas Magic is NOT needed to snap (the tile says "Needs N more Christmas Magic" instead).
  *
@@ -37,7 +40,8 @@ import {
   PHOTO_GIFT_QUIET_REJECT_REASONS,
   PHOTO_GIFTS_CONSENT_VERSION,
   snapConsentIsStale,
-  snapWindow,
+  snapSeason,
+  snapSeasonPending,
   type SnapConsentRecord,
   type SnapRejectReason,
 } from "@repo/lib/photo-gifts";
@@ -73,7 +77,14 @@ export type SnapStatus = {
   linkVisible: boolean;
   /** Why a snap can't be sent right now (null = it can). */
   block: SnapBlock | null;
+  /** This season's last snap day. Not shown while `early` (the snap is for next Christmas). */
   lastDay: string;
+  /**
+   * Early window (owner 2026-12-25: Dec 26 until the new season is open): a snap sent now is for NEXT Christmas and
+   * goes on the list only after the season opens. The pages use it for their words; the family site's closed-week gate
+   * uses `early && linkVisible` as its allow-list test (apps/family/components/season-gate.tsx).
+   */
+  early: boolean;
 };
 
 /** Pure order of the checks (the page and submitSnap agree on it). */
@@ -90,19 +101,41 @@ export async function snapStatus(parent: Parent, rawKidId: string, now = new Dat
   const own = await ownKid(parent, rawKidId);
   if (!own) return null;
   const [switchOn, season] = [await photoGiftsSwitchOn(), await getSeasonState(now)];
-  const win = snapWindow(season, now);
-  const { gifts, waiting } = await slotUse(own.kidId, season.year);
+  const win = snapSeason(season, now);
+  // Slots are counted in the season the snap BELONGS to: in the closed week that is next Christmas's (empty) list, so
+  // last season's gifts never block an early snap, and an early snap takes one of next year's slots.
+  const { gifts, waiting } = await slotUse(own.kidId, win.seasonYear);
   // Only consent to the CURRENT wording counts (S4 review): a bumped PHOTO_GIFTS_CONSENT_VERSION hides the link.
   const optedIn = hasCurrentSnapConsent(own.kid.photoGifts);
   return {
     linkVisible: switchOn && optedIn && win.open,
     block: blockFor({ switchOn, optedIn, windowOpen: win.open, used: gifts + waiting, cap: own.kid.itemCap ?? 5, waiting }),
     lastDay: win.lastDay,
+    early: win.early,
   };
 }
 
-/** What the CHILD sees for a waiting request: fixed words only (never the AI's text). */
-export type SnapTile = { id: string; kind: "checking" | "grownUp" | "needsMagic"; needCentipoints: number };
+/**
+ * For the family site's "closed" card and banner (owner 2026-12-25): this family's children who may snap RIGHT NOW in
+ * the early window. Empty unless the window is the early one, the kill switch is on and the child has the parent's
+ * current opt-in, so the "Snap a Gift is open for next Christmas" line never shows to a family that can't use it.
+ * First names only (the same the family's own home page shows); the caller must pass the SIGNED-IN family.
+ */
+export async function earlySnapKids(parent: Parent, now = new Date()): Promise<{ id: string; firstName: string }[]> {
+  const fid = await ownFamilyId(parent);
+  if (!fid) return [];
+  await connectDb();
+  const win = snapSeason(await getSeasonState(now), now);
+  if (!win.early || !win.open || !(await photoGiftsSwitchOn())) return [];
+  const kids = await Kid.find({ familyId: fid, archivedAt: null, "registration.status": "registered" }).sort({ createdAt: 1 }).select("firstName photoGifts").lean<KidLite[]>();
+  return kids.filter((k) => hasCurrentSnapConsent(k.photoGifts)).map((k) => ({ id: String(k._id), firstName: k.firstName }));
+}
+
+/**
+ * What the CHILD sees for a waiting request: fixed words only (never the AI's text). "nextChristmas" (owner
+ * 2026-12-25) = an early snap the elves already priced: it can go on the list once the season is open.
+ */
+export type SnapTile = { id: string; kind: "checking" | "grownUp" | "needsMagic" | "nextChristmas"; needCentipoints: number };
 
 /**
  * Tiles for the child's wish list. Rejected / expired / cancelled requests show NOTHING (owner); an added one is a
@@ -113,8 +146,10 @@ export type SnapTile = { id: string; kind: "checking" | "grownUp" | "needsMagic"
 export async function kidSnapTiles(parent: Parent, rawKidId: string, now = new Date()): Promise<SnapTile[]> {
   const own = await ownKid(parent, rawKidId);
   if (!own) return [];
-  const season = await getSeasonState(now);
-  const rows = await PhotoGiftRequest.find({ kidId: own.kidId, seasonYear: season.year, status: OPEN() })
+  // The season a snap sent NOW belongs to (next Christmas in the closed week), so the early page shows the early
+  // requests and never last season's leftovers.
+  const win = snapSeason(await getSeasonState(now), now);
+  const rows = await PhotoGiftRequest.find({ kidId: own.kidId, seasonYear: win.seasonYear, status: OPEN() })
     .sort({ createdAt: 1 })
     .limit(10)
     .select("status listing.priceCents listing.capturedAt")
@@ -122,7 +157,10 @@ export async function kidSnapTiles(parent: Parent, rawKidId: string, now = new D
   let backed: number | null = null;
   const tiles: SnapTile[] = [];
   for (const r of rows) {
-    if (r.status === "ready_needs_magic" && r.listing?.priceCents && !isListingStale(r.listing.capturedAt, now)) {
+    // Early window: NEVER "Needs N more Christmas Magic". The magic on the account is LAST season's (it resets on
+    // Jan 1), so any number here would be wrong. Fixed words instead: it goes on the list after the season opens.
+    if (win.early && r.status === "ready_needs_magic") tiles.push({ id: String(r._id), kind: "nextChristmas", needCentipoints: 0 });
+    else if (r.status === "ready_needs_magic" && r.listing?.priceCents && !isListingStale(r.listing.capturedAt, now)) {
       // Read-only transaction: backedAvailableCentipoints reads the ledger + payments as one snapshot.
       backed ??= await withTransaction((s) => backedAvailableCentipoints(own.kidId, s, now));
       const need = itemPriceCentsToCentipoints(r.listing.priceCents) - backed;
@@ -144,14 +182,22 @@ export type ParentSnapConfirm = { id: string; kidName: string; brand: string; pr
  * S5 review: a priced gift (ready_needs_magic) that is NOT on the list yet, so the parent area always shows where a
  * "Yes" (or an exact match) ended up. Title + price were set by an admin; the elves add it once Christmas Magic covers it.
  */
-export type ParentSnapWaiting = { id: string; kidName: string; title: string; titleEs: string; priceCents: number };
+export type ParentSnapWaiting = {
+  id: string;
+  kidName: string;
+  title: string;
+  titleEs: string;
+  priceCents: number;
+  /** Owner 2026-12-25: an early snap whose season is not open yet (it goes on the list after January 1 at the earliest). */
+  early: boolean;
+};
 
 /**
  * The parent area: is the feature on, each child's opt-in + max, "We couldn't get this one" notes (rejected or expired
  * requests, except the ones the parent declined; the TTL removes them PHOTO_GIFT_RETENTION_DAYS after closing) and
  * (S5) the close matches waiting for the parent's Yes/No. AI text is shown to the PARENT only.
  */
-export async function parentSnapView(parent: Parent): Promise<{ switchOn: boolean; kids: ParentSnapKid[]; notes: ParentSnapNote[]; confirm: ParentSnapConfirm[]; waiting: ParentSnapWaiting[] }> {
+export async function parentSnapView(parent: Parent, now = new Date()): Promise<{ switchOn: boolean; kids: ParentSnapKid[]; notes: ParentSnapNote[]; confirm: ParentSnapConfirm[]; waiting: ParentSnapWaiting[] }> {
   const fid = await ownFamilyId(parent);
   if (!fid) return { switchOn: false, kids: [], notes: [], confirm: [], waiting: [] };
   await connectDb();
@@ -174,8 +220,10 @@ export async function parentSnapView(parent: Parent): Promise<{ switchOn: boolea
   const ready = await PhotoGiftRequest.find({ familyId: fid, status: "ready_needs_magic" })
     .sort({ createdAt: 1 })
     .limit(10)
-    .select("kidId listing.displayName listing.displayNameEs listing.priceCents")
-    .lean<{ _id: unknown; kidId: unknown; listing?: { displayName?: string; displayNameEs?: string; priceCents?: number } }[]>();
+    .select("kidId seasonYear listing.displayName listing.displayNameEs listing.priceCents")
+    .lean<{ _id: unknown; kidId: unknown; seasonYear: number; listing?: { displayName?: string; displayNameEs?: string; priceCents?: number } }[]>();
+  // Only read when something is waiting (most families: nothing): is that request's season still to open?
+  const season = ready.length > 0 ? await getSeasonState(now) : null;
   return {
     switchOn,
     kids: kids.map((k) => ({
@@ -191,7 +239,14 @@ export async function parentSnapView(parent: Parent): Promise<{ switchOn: boolea
       .map((r) => ({ id: String(r._id), kidName: names.get(String(r.kidId))!, brand: r.ai?.brand ?? "", productName: r.ai?.productName ?? "", at: r.closedAt ?? r.updatedAt ?? new Date(0) })),
     waiting: ready
       .filter((r) => names.has(String(r.kidId)) && (r.listing?.priceCents ?? 0) > 0)
-      .map((r) => ({ id: String(r._id), kidName: names.get(String(r.kidId))!, title: r.listing?.displayName ?? "", titleEs: r.listing?.displayNameEs ?? "", priceCents: r.listing!.priceCents! })),
+      .map((r) => ({
+        id: String(r._id),
+        kidName: names.get(String(r.kidId))!,
+        title: r.listing?.displayName ?? "",
+        titleEs: r.listing?.displayNameEs ?? "",
+        priceCents: r.listing!.priceCents!,
+        early: !!season && snapSeasonPending(r.seasonYear, season),
+      })),
     confirm: asking
       .filter((r) => names.has(String(r.kidId)) && (r.listing?.priceCents ?? 0) > 0)
       .map((r) => ({
@@ -366,19 +421,26 @@ export async function submitSnap(
     const again = await ownKid(parent, kidId, session);
     if (!again) return { ok: false, error: "notFound" };
     await Kid.updateOne({ _id: kidId }, { $set: { wishListChangedAt: now } }, { session });
-    const season = await getSeasonState(now);
-    const { gifts, waiting } = await slotUse(kidId, season.year, { session });
+    // ONE rule for the window AND the year (snapSeason): in the early window the request is stored for NEXT Christmas
+    // and its slot is counted there. Read again here, so a snap that straddles a midnight (Dec 25 → 26, Dec 31 → Jan 1)
+    // is judged, counted and stored by the SAME instant's rule.
+    const win = snapSeason(await getSeasonState(now), now);
+    const { gifts, waiting } = await slotUse(kidId, win.seasonYear, { session });
     const block = blockFor({
       switchOn: await photoGiftsSwitchOn(session),
       optedIn: hasCurrentSnapConsent(again.kid.photoGifts),
-      windowOpen: snapWindow(season, now).open,
+      windowOpen: win.open,
       used: gifts + waiting,
       cap: again.kid.itemCap ?? 5,
       waiting,
     });
     if (block) return { ok: false, error: block };
-    const [req] = await PhotoGiftRequest.create([{ familyId: fid, kidId, seasonYear: season.year, status: "pending_admin", ai: result.fields }], { session });
-    await AuditLog.create([{ actorUserId: parent.id, action: "photo_gift.submit", targetType: "photo_gift_request", targetId: String(req!._id), details: { kidId, category: result.fields.category } }], { session });
+    const [req] = await PhotoGiftRequest.create([{ familyId: fid, kidId, seasonYear: win.seasonYear, status: "pending_admin", ai: result.fields }], { session });
+    // `early` + the year in the audit row: an admin can later see WHY a December request carries next year's number.
+    await AuditLog.create(
+      [{ actorUserId: parent.id, action: "photo_gift.submit", targetType: "photo_gift_request", targetId: String(req!._id), details: { kidId, category: result.fields.category, seasonYear: win.seasonYear, ...(win.early ? { early: true } : {}) } }],
+      { session },
+    );
     return { ok: true };
   });
   // Something changed during the AI call, so nothing was saved. A REAL, PAID AI call happened, so the FAMILY counter

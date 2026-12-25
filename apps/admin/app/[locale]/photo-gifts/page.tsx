@@ -7,6 +7,8 @@
  *  3. Priced, waiting for Christmas Magic (retried daily; "Try adding now"; an old price must be re-priced).
  *  4. Closed in the last 7 days (where each one ended up).
  * The photo itself never exists here: it was never stored (S4).
+ * Owner 2026-12-25: from Dec 26 children snap for NEXT Christmas. Those rows are marked "For next Christmas"; they can be
+ * found and priced in the closed week, but the server only parks them (nothing is added before the new season opens).
  */
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -47,6 +49,8 @@ async function Content() {
   const facts = (r: AdminQueueRow) => (
     <div className="flex flex-col gap-1 text-sm">
       <p className="font-semibold" data-testid="who">{t("who", { age: r.kidAge ?? "?", days: r.ageDays })}</p>
+      {/* An early snap (season not open yet): the age above is the child's age NEXT Christmas. */}
+      {r.early && <p className="font-semibold" data-testid="early-snap">{t("early")}</p>}
       <p data-testid="ai-product">{t("aiProduct", { product: [r.ai.brand, r.ai.productName].filter(Boolean).join(" ") })}</p>
       <p className="text-muted">{t("aiDetails", { category: r.ai.category, age: r.ai.ageGrade, confidence: r.ai.confidence })}</p>
       {r.ai.visibleIdentifiers.length > 0 && <p className="text-muted">{t("identifiers", { ids: r.ai.visibleIdentifiers.join(", ") })}</p>}
@@ -65,7 +69,8 @@ async function Content() {
   return (
     <div className="flex flex-col gap-6">
       {!q.switchOn && <Alert tone="error">{t("switchOff")}</Alert>}
-      {!q.seasonOpen && <Alert tone="error">{t("seasonShut")}</Alert>}
+      {/* Closed week / Jan 1 reset wait: not an error, the elves can price early snaps (the server parks them). */}
+      {!q.seasonOpen && (q.earlyWindow ? <Alert><span data-testid="early-window">{t("earlyWindow")}</span></Alert> : <Alert tone="error">{t("seasonShut")}</Alert>)}
 
       <Card data-testid="pending-admin">
         <h2 className="mb-3 text-lg font-semibold">{t("pendingTitle")}</h2>

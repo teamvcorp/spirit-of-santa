@@ -1154,6 +1154,42 @@ bottom of the spec. Charity on receipts = The Von Der Becke Academy Corp (EIN 46
   gift with "donor signed the acknowledgment" tick: ensureDonationReceipt refuses gifts without donorAck).
 
 ## Snap a Gift (plan docs/plans/photo-gifts.md, owner 2026-12-05; Anthropic notes docs/vendor/anthropic.md; LAUNCH: docs/plans/snap-launch-checklist.md)
+- **EARLY SNAP A GIFT: opens Dec 26 for NEXT Christmas (DONE, branch snap-early-open, owner 2026-12-25; plan docs/plans/snap-early-open.md):**
+  - Rule: in the closed week (phase "closed", Dec 26-31; follows an admin-moved first closed day) and while Jan 1 waits
+    for the reset (phase "resetting") an opted-in child may snap. The request is stored for the season about to open
+    (closed: year+1; resetting: year). NOTHING is added to a wish list and no Christmas Magic moves before the season
+    is open. Season calendar, kill switch, parent opt-in/consent version, caps, money rules, purge dates: unchanged.
+  - Pure helpers, single source, `@repo/lib/photo-gifts` (unit test packages/lib/test/snap-early.test.ts, 8 tests at
+    the Central-Time midnights): `snapSeason(state, now)` → {open, early, seasonYear} (use this, not snapWindow, to
+    decide "may snap + which year"); `snapSeasonPending(requestYear, state)` (early request whose season isn't open);
+    `snapApprovalMode` add | park | refuse; `oldestLiveSnapYear(state)` (open/resetting → year, frozen/closed →
+    year+1); `snapClockStart` / `snapExpiryCutoff(seasonYear, days, now)` (waiting clocks count from Jan 1 Central of
+    the request's season; null while the season is younger than the clock); `snapWaitedTooLong`.
+  - Family services `@repo/families/photo-gifts`: snapStatus (adds `early`; slots via slotUse(kid, win.seasonYear) =
+    NEXT year's cap), submitSnap (window + seasonYear decided inside the transaction; audit details seasonYear/early),
+    `earlySnapKids(parent)` (kids who may snap now in the early window; [] otherwise), kidSnapTiles (tile kind
+    "nextChristmas" instead of "Needs N more": old magic resets Jan 1), parentSnapView (`early` on waiting rows).
+  - Admin `@repo/families/photo-gift-admin`: approve allowed when snapApprovalMode != refuse; **tryAddReady returns
+    "parked"** for an early request (one add path → admin approve, "Try adding now" and the parent's Yes all park; no
+    engine call, no money read). The ordinary daily retryReadyPhotoGifts (phase open only) adds it after Jan 1; ALL
+    money rules (14-day price freshness from the pricing day, NOT shifted to Jan 1; parent's max; slots; backed magic
+    with the 7-day hold) are checked at ADD time by the engine. expirePhotoGifts: season-over branch
+    `seasonYear $lt oldestLiveSnapYear`; waiting clocks only in phase open, this season's rows, from Jan 1. Queue rows
+    carry `early`; queue returns `earlyWindow`; kidAge = age at the request's Christmas. NO new index.
+  - Family gate (apps/family/components/season-gate.tsx) is an ALLOW-LIST: `<SeasonGate earlySnap={{ params, page? }}>`
+    on exactly two pages: /kids/[id] (renders the reduced `EarlyContent`: name, "Start your list for next Christmas",
+    snap tiles, snap button; no wish list, magic, deeds, QR) and /kids/[id]/snap. Test per child = snapStatus.early &&
+    linkVisible (signed-in own family + switch on + current opt-in). Everything else keeps the closed card; the server
+    actions of the other pages still refuse on their own season checks. `EarlySnapNote` (closed card + SeasonNotice
+    banner on home/parent) shows "Snap a Gift is open for next Christmas" + a link per child, only to such a family.
+    Never gated before and unchanged: /, /parent, /parent/kids/[id] (opt-in + max price), /parent/helpers.
+  - Copy EN+ES: family SeasonClosed.snapEarly/snapEarlyLink, Snap.early.*, Snap.tiles.nextChristmas,
+    Snap.parent.waitingEarly; admin PhotoGifts.earlyWindow/early/outcomes.parked. testids: early-snap-note,
+    early-snap-link, early-snap-page, early-snap-tiles, snap-early-note, snap-waiting-early, early-snap, early-window.
+  - Untouched and unaffected: runSeasonReset (never reads PhotoGiftRequest), purgePhotoGiftData (closed statuses
+    only), deed phone reminders (packages/deeds/src/reminders.ts has no season/snap dependency), money cron order.
+  - E2E: scripts/e2e/browser-snap-early.ts <familyUrl> [adminUrl] (105 checks with admin, 100 without; saves and
+    restores Season doc, settings, balances, counter; refuses outside *_dev).
 - **S1 house store + leak filters (DONE, branch snap-a-gift):**
   - `Store.kind` "partner" (default) | "platform" (@repo/lib/store STORE_KINDS, isPlatformStore, HOUSE_STORE_NAME/SLUG).
     `kind` is immutable; unique PARTIAL index `kind_1` {kind:"platform"} = at most one house store. Old stores have NO

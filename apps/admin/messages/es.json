@@ -912,6 +912,8 @@
     "intro": "Fotos de regalos que tomaron los niños. La IA nombró cada producto; búscalo en una de nuestras tiendas en línea, revísalo y ponle precio. El niño nunca ve estas palabras. El servidor fija el precio: (precio de venta + impuestos/envío) + 10%.",
     "switchOff": "Foto de un regalo está desactivada (Ajustes). Buscar y Aprobar están en pausa.",
     "seasonShut": "La temporada no está abierta, así que ahora no se puede agregar nada a las listas de deseos.",
+    "earlyWindow": "La temporada está cerrada hasta el 1 de enero. Los niños ya pueden enviar fotos de regalos para la próxima Navidad: puedes buscarlos y ponerles precio ahora. No se agrega nada a ninguna lista de deseos hasta que abra la nueva temporada; después, el proceso diario agrega cada uno cuando haya suficiente Magia Navideña respaldada.",
+    "early": "Para la próxima Navidad",
     "pendingTitle": "Esperando a los duendes",
     "parentTitle": "Esperando el Sí de un padre o una madre",
     "readyTitle": "Con precio, esperando Magia Navideña",
@@ -981,7 +983,8 @@
       "rejected": "Cerrado: supera el precio máximo del padre o la madre, la temporada cerró, o el juguete ya está en la lista del niño o niña.",
       "stale": "El precio es demasiado antiguo: ponle precio de nuevo primero.",
       "waiting": "Con precio, pero ahora no se puede agregar (interruptor, permiso o lista). Se vuelve a intentar cada día.",
-      "gone": "Ya cambió mientras tanto."
+      "gone": "Ya cambió mientras tanto.",
+      "parked": "Con precio, para la próxima Navidad. Se agrega a la lista de deseos después de que abra la nueva temporada, cuando haya suficiente Magia Navideña respaldada (se intenta cada día)."
     },
     "errors": {
       "invalid": "Revisa los campos: el enlace debe ser de la tienda, los montos deben estar en dólares y las 3 comprobaciones son obligatorias.",

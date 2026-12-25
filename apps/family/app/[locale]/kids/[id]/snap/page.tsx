@@ -3,6 +3,9 @@
  * same access as the child's other pages. Shows the camera button only when a snap can be sent right now; otherwise
  * one fixed message (switched off / time is over / list full / elves still checking). The disclosure (EN+ES) is always
  * shown: not every present can be made with Christmas Magic. No AI text ever appears on this page.
+ * Owner 2026-12-25: this page is also reachable in the closed week (Dec 26 - 31) for a child who may snap early
+ * (<SeasonGate earlySnap>, an allow-list). The snap is then for NEXT Christmas: the page says so and shows no
+ * "last day" (that date belongs to the season that just ended).
  */
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
@@ -50,13 +53,19 @@ async function Content({ params }: { params: PageProps<"/[locale]/kids/[id]/snap
       ) : (
         <>
           <p className="mb-2 text-sm">{t("tip")}</p>
-          <p className="mb-4 text-sm text-muted">{t("lastDay", { date: formatLongDate(startOfDayInZone(status.lastDay), locale) })}</p>
+          {status.early ? (
+            <p className="mb-4 text-sm font-semibold" data-testid="snap-early-note">
+              {t("early.note")}
+            </p>
+          ) : (
+            <p className="mb-4 text-sm text-muted">{t("lastDay", { date: formatLongDate(startOfDayInZone(status.lastDay), locale) })}</p>
+          )}
           <SnapForm kidId={kidId} />
         </>
       )}
       <p className="mt-4 text-sm text-muted">{t("privacy")}</p>
       <Link href={`/kids/${kidId}#wishlist`} className="mt-4 inline-block text-sm underline underline-offset-4">
-        ← {t("back")}
+        ← {status.early ? t("early.back") : t("back")}
       </Link>
     </Card>
   );
@@ -65,7 +74,8 @@ async function Content({ params }: { params: PageProps<"/[locale]/kids/[id]/snap
 export default async function SnapPage(props: PageProps<"/[locale]/kids/[id]/snap">) {
   return (
     <main className="mx-auto w-full max-w-2xl flex-1 p-6">
-      <SeasonGate>
+      {/* earlySnap = this page's entry on the closed-week allow-list (season-gate.tsx): same content, early words. */}
+      <SeasonGate earlySnap={{ params: props.params }}>
         <Suspense fallback={null}>
           <Content params={props.params} />
         </Suspense>

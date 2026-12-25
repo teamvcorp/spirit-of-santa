@@ -20,6 +20,24 @@ import { buttonClass } from "@repo/ui/button";
 import { ILLUSTRATIONS, PICTURES } from "@/lib/illustrations";
 import { Illustration } from "@/components/illustration";
 
+/**
+ * The fixed-words tiles of waiting photo requests (a generic picture, never the AI's text). ONE renderer for the wish
+ * list below and for the early page of the closed week (owner 2026-12-25; kids/[id]/page.tsx).
+ */
+export async function SnapTileRows({ tiles }: { tiles: SnapTile[] }) {
+  const s = await getTranslations("Snap");
+  return tiles.map((tile) => (
+    <li key={tile.id} className="flex gap-4 py-4" data-testid="snap-tile" data-kind={tile.kind}>
+      {/* eslint-disable-next-line @next/next/no-img-element -- a tiny static SVG; next/image adds nothing */}
+      <img src={ILLUSTRATIONS.giftBox} alt="" width={96} height={72} className="aspect-[4/3] h-18 w-24 shrink-0 rounded-2xl bg-foreground/5 object-contain p-2" />
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <p className="font-semibold">{s("tileTitle")}</p>
+        <p className="text-sm">{tile.kind === "needsMagic" ? s("tiles.needsMagic", { points: formatPoints(tile.needCentipoints) }) : s(`tiles.${tile.kind}`)}</p>
+      </div>
+    </li>
+  ));
+}
+
 export async function WishListCard({ kidId, registered, cap, list, snap }: { kidId: string; registered: boolean; cap: number; list: KidWishList; snap: { linkVisible: boolean; tiles: SnapTile[] } }) {
   const t = await getTranslations("Gifts");
   const s = await getTranslations("Snap");
@@ -85,16 +103,7 @@ export async function WishListCard({ kidId, registered, cap, list, snap }: { kid
             </li>
           ))}
           {/* Waiting photo requests: a generic picture + fixed words only (the AI's text never reaches the child). */}
-          {snap.tiles.map((tile) => (
-            <li key={tile.id} className="flex gap-4 py-4" data-testid="snap-tile" data-kind={tile.kind}>
-              {/* eslint-disable-next-line @next/next/no-img-element -- a tiny static SVG; next/image adds nothing */}
-              <img src={ILLUSTRATIONS.giftBox} alt="" width={96} height={72} className="aspect-[4/3] h-18 w-24 shrink-0 rounded-2xl bg-foreground/5 object-contain p-2" />
-              <div className="flex min-w-0 flex-1 flex-col gap-1">
-                <p className="font-semibold">{s("tileTitle")}</p>
-                <p className="text-sm">{tile.kind === "needsMagic" ? s("tiles.needsMagic", { points: formatPoints(tile.needCentipoints) }) : s(`tiles.${tile.kind}`)}</p>
-              </div>
-            </li>
-          ))}
+          <SnapTileRows tiles={snap.tiles} />
         </ul>
       )}
       {registered && snap.linkVisible && (

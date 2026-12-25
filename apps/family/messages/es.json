@@ -989,6 +989,8 @@
       "body": "Estamos preparando una nueva temporada de Magia Navideña. Vuelve a intentarlo en un rato."
     },
     "rights": "Los padres pueden entrar al área de padres en cualquier momento para ver, descargar o borrar la información de su familia.",
+    "snapEarly": "Buenas noticias: ¡Foto de un regalo ya está abierta para la próxima Navidad! Tómale una foto a un regalo que te encantaría, y podrá estar en tu lista de deseos después del 1 de enero.",
+    "snapEarlyLink": "Foto de un regalo para {name}",
     "home": "Inicio",
     "parentArea": "Área de padres"
   },
@@ -1052,7 +1054,15 @@
     "tiles": {
       "checking": "Los duendes de Santa están revisando tu regalo",
       "grownUp": "Un adulto tiene que decir que sí",
-      "needsMagic": "Necesita {points} más de Magia Navideña"
+      "needsMagic": "Necesita {points} más de Magia Navideña",
+      "nextChristmas": "¡Los duendes lo encontraron! Podrá estar en tu lista después del 1 de enero."
+    },
+    "early": {
+      "title": "¡Empieza tu lista para la próxima Navidad!",
+      "body": "Spirit of Santa descansa hasta el 1 de enero, pero ya puedes tomarles fotos a los regalos que te encantarían para la próxima Navidad. Los duendes de Santa los revisarán. Podrán estar en tu lista de deseos después del 1 de enero, cuando tengas suficiente Magia Navideña.",
+      "tilesTitle": "Regalos que fotografiaste para la próxima Navidad",
+      "note": "Esta foto es para la próxima Navidad. Si los duendes pueden conseguir el regalo, se añade a tu lista de deseos después del 1 de enero, cuando tengas suficiente Magia Navideña.",
+      "back": "Volver a mi página"
     },
     "errors": {
       "off": "Foto de un regalo no está activada. Pregúntale a un adulto.",
@@ -1107,7 +1117,8 @@
       },
       "waitingTitle": "Esperando Magia Navideña",
       "waitingIntro": "Regalos a los que los duendes ya les pusieron precio. Cada uno se añade automáticamente a la lista de deseos en cuanto haya suficiente Magia Navideña (el dinero cuenta 7 días después de pagarse).",
-      "waitingItem": "Para {name}: {title}. Cuesta {magic} de Magia Navideña."
+      "waitingItem": "Para {name}: {title}. Cuesta {magic} de Magia Navideña.",
+      "waitingEarly": "Este es para la próxima Navidad: se puede añadir a la lista de deseos a partir del 1 de enero, cuando abra la nueva temporada."
     }
   },
   "DeedOffers": {

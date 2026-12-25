@@ -989,6 +989,8 @@
       "body": "We're preparing a brand-new season of Christmas Magic. Please check back in a little while."
     },
     "rights": "Parents can still sign in to the parent area at any time to see, download or delete their family's information.",
+    "snapEarly": "Good news: Snap a Gift is already open for next Christmas! Take a picture of a present you'd love, and it can go on your wish list after January 1.",
+    "snapEarlyLink": "Snap a gift for {name}",
     "home": "Home",
     "parentArea": "Parent area"
   },
@@ -1052,7 +1054,15 @@
     "tiles": {
       "checking": "Santa's elves are checking your gift",
       "grownUp": "A grown-up needs to say yes",
-      "needsMagic": "Needs {points} more Christmas Magic"
+      "needsMagic": "Needs {points} more Christmas Magic",
+      "nextChristmas": "The elves found it! It can go on your list after January 1."
+    },
+    "early": {
+      "title": "Start your list for next Christmas!",
+      "body": "Spirit of Santa is resting until January 1, but you can already snap presents you'd love for next Christmas. Santa's elves will check them. They can go on your wish list after January 1, when you have enough Christmas Magic.",
+      "tilesTitle": "Presents you snapped for next Christmas",
+      "note": "This picture is for next Christmas. If the elves can get it, it goes on your wish list after January 1, once you have enough Christmas Magic.",
+      "back": "Back to my page"
     },
     "errors": {
       "off": "Snap a Gift isn't turned on. Ask a grown-up.",
@@ -1107,7 +1117,8 @@
       },
       "waitingTitle": "Waiting for Christmas Magic",
       "waitingIntro": "Gifts the elves have priced. Each one goes on the wish list by itself as soon as enough Christmas Magic is ready (money counts 7 days after it is paid).",
-      "waitingItem": "For {name}: {title}. Costs {magic} Christmas Magic."
+      "waitingItem": "For {name}: {title}. Costs {magic} Christmas Magic.",
+      "waitingEarly": "This one is for next Christmas: it can go on the wish list from January 1, when the new season opens."
     }
   },
   "DeedOffers": {

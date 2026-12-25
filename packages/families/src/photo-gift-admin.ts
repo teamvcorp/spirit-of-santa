@@ -12,6 +12,14 @@
  *   ready_needs_magic ─over the parent's max / season shut─▶ rejected (over_parent_max / season_closed)
  *   any open ─waited too long / season froze─▶ expired (daily job)
  *
+ * EARLY SNAPS (owner 2026-12-25, docs/plans/snap-early-open.md): a child may snap from Dec 26 for NEXT Christmas
+ * (PhotoGiftRequest.seasonYear = next year). The elves can price those in the closed week, but NOTHING is added to a
+ * wish list before that season is open: tryAddReady answers "parked" (the request stays ready_needs_magic; no engine
+ * call, no money read), and the ordinary daily retry adds it once the season is open. Every money rule (price
+ * freshness, the parent's max, slots, backed Christmas Magic, opt-in, kill switch) is therefore checked AT ADD TIME by
+ * the engine, never at parking time. The pure rules live in @repo/lib/photo-gifts (snapApprovalMode,
+ * snapSeasonPending, oldestLiveSnapYear, snapExpiryCutoff).
+ *
  * Why approval first moves the request and only THEN adds: the private Item and the admin's listing must be saved
  * (committed) before the wish-list engine can add the gift in its OWN transaction. The add then re-reads the request
  * (the gate: status ready_needs_magic + this request's item + the parent's CURRENT opt-in + the kill switch) inside
@@ -43,10 +51,14 @@ import {
   approvePhotoGiftSchema,
   hasCurrentSnapConsent,
   isListingStale,
+  oldestLiveSnapYear,
   PHOTO_GIFT_OPEN_STATUSES,
   photoGiftPriceCents,
   productKey as productKeyOf,
   recallCheckIsRecent,
+  snapApprovalMode,
+  snapExpiryCutoff,
+  snapSeasonPending,
   type FindCandidate,
   type PhotoGiftRejectReason,
   type PhotoGiftStatus,
@@ -105,7 +117,12 @@ export type AdminQueueRow = {
   /** Whole days since the child's snap (pending_admin) or since the admin priced it (the other two). */
   ageDays: number;
   /**
-   * The child's age this Christmas (season year − birth year; we only keep the birth year). Plan §7 / S5 review:
+   * Owner 2026-12-25: an early snap (sent from Dec 26 for NEXT Christmas) whose season is not open yet. The page marks
+   * it "For next Christmas"; pricing it parks it, nothing is added before the season opens.
+   */
+  early: boolean;
+  /**
+   * The child's age at the Christmas the request is FOR (its season year − birth year; we only keep the birth year). Plan §7 / S5 review:
    * the queue shows the AGE, never a name. Names appear only after the gift is locked (to-buy list, sort label).
    */
   kidAge: number | null;
@@ -130,7 +147,14 @@ export type AdminRecentRow = { id: string; status: "added" | "rejected" | "expir
  * Everything still open, for /photo-gifts: waiting for the elves (oldest first: first come, first served), then the
  * ones waiting for a parent's Yes, then the priced ones waiting for Christmas Magic.
  */
-export async function adminPhotoGiftQueue(now = new Date()): Promise<{ switchOn: boolean; seasonOpen: boolean; rows: AdminQueueRow[]; recent: AdminRecentRow[] }> {
+export async function adminPhotoGiftQueue(now = new Date()): Promise<{
+  switchOn: boolean;
+  seasonOpen: boolean;
+  /** Closed week / Jan 1 reset wait: early snaps can be priced (parked); nothing can be added yet. */
+  earlyWindow: boolean;
+  rows: AdminQueueRow[];
+  recent: AdminRecentRow[];
+}> {
   await connectDb();
   const [switchOn, season] = [await photoGiftsSwitchOn(), await getSeasonState(now)];
   const reqs = await PhotoGiftRequest.find({ status: OPEN() })
@@ -156,6 +180,7 @@ export async function adminPhotoGiftQueue(now = new Date()): Promise<{ switchOn:
   return {
     switchOn,
     seasonOpen: season.phase === "open",
+    earlyWindow: season.phase === "closed" || season.phase === "resetting",
     recent: closed.map((r) => ({
       id: String(r._id),
       status: r.status,
@@ -174,7 +199,9 @@ export async function adminPhotoGiftQueue(now = new Date()): Promise<{ switchOn:
         status: r.status as AdminQueueRow["status"],
         createdAt: new Date(r.createdAt),
         ageDays: Math.max(0, Math.floor((now.getTime() - since.getTime()) / DAY_MS)),
-        kidAge: typeof birthYear === "number" ? Math.max(0, season.year - birthYear) : null,
+        early: snapSeasonPending(r.seasonYear, season),
+        // The age at the Christmas the gift is FOR: an early snap is for next Christmas, when the child is a year older.
+        kidAge: typeof birthYear === "number" ? Math.max(0, r.seasonYear - birthYear) : null,
         itemId: r.itemId ? String(r.itemId) : null,
         ai: { ...r.ai, brand: r.ai.brand ?? "", visibleIdentifiers: r.ai.visibleIdentifiers ?? [] },
         backedCentipoints: backed.get(String(r.kidId)) ?? 0,
@@ -244,6 +271,7 @@ export async function findForRequest(adminId: string, rawRequestId: string, { cl
 /** Injected in the E2E (no Blob token locally, no real retailer): the download and the upload of the seller picture. */
 export type ApproveDeps = PictureDeps & { now?: Date };
 
+/** "parked" (an AddOutcome) = an early snap: priced now, added by the daily retry once its season is open. */
 export type ApproveOutcome = AddOutcome | "askParent";
 export type ApproveResult =
   | { ok: true; outcome: ApproveOutcome; priceCents: number; /** S6: the public Kids' favorite listing, when shared. */ favorite?: { itemId: string; outcome: ShareOutcome } }
@@ -253,14 +281,16 @@ export type ApproveResult =
  * Approve a request (first time: pending_admin) or RE-PRICE one (ready_needs_magic whose listing is older than
  * PHOTO_GIFT_LISTING_DAYS, plan §8: an old price goes back to the admin). Steps:
  *  1. Zod (the action already checked; checked again here) incl. the 3 attestations and a RECENT recall check, kill
- *     switch on, season open, house store exists. The form's `mode` must match the request's state (S5 review):
+ *     switch on, season open for THIS request (or it is an early snap for the season about to open: then step 4 parks
+ *     it; snapApprovalMode), house store exists. The form's `mode` must match the request's state (S5 review):
  *     "approve" ⇒ pending_admin; "reprice" ⇒ ready_needs_magic, listing stale, still on the item the admin saw.
  *     Anything else = another admin (or the parent, or the daily job) got there first → "changed", nothing written.
  *  2. Seller picture (optional): downloaded on the SERVER through the SSRF fence (exact retailer hosts, https,
  *     redirects re-checked, size + time limits), then re-encoded by processImage and stored under items/<house id>.
  *  3. ONE transaction: the child (still registered, family not closing) → a NEW private Item in the house store
  *     (privateForKidId, inventory 1, server price) → compare-and-set the request → audit. A re-price archives the old item.
- *  4. Exact match → try the add now (tryAddReady). Close match → email the parent to say Yes or No.
+ *  4. Exact match → try the add now (tryAddReady; an early snap comes back "parked": nothing is added, no money is
+ *     read, the daily retry adds it after the season opens). Close match → email the parent to say Yes or No.
  */
 export async function approvePhotoGift(adminId: string, rawRequestId: string, raw: unknown, deps: ApproveDeps = {}): Promise<ApproveResult> {
   const now = deps.now ?? new Date();
@@ -287,7 +317,10 @@ export async function approvePhotoGift(adminId: string, rawRequestId: string, ra
   if (!stillAsSeen) return { ok: false, error: "changed" };
   if (!(await photoGiftsSwitchOn())) return { ok: false, error: "off" };
   const season = await getSeasonState(now);
-  if (season.phase !== "open" || req.seasonYear !== season.year) return { ok: false, error: "seasonClosed" };
+  // "add" = the request's season is open; "park" = an early snap (closed week / Jan 1 reset wait) for the season about
+  // to open: it may be priced now, tryAddReady below will not add it. Anything else (the December freeze, a request of
+  // an ended season) is refused as before.
+  if (snapApprovalMode(req.seasonYear, season) === "refuse") return { ok: false, error: "seasonClosed" };
   const houseId = await getHouseStoreId();
   if (!houseId) return { ok: false, error: "noHouseStore" };
   const priceCents = photoGiftPriceCents(v.listPriceCents, v.taxShipCents);
@@ -443,8 +476,12 @@ export async function approvePhotoGift(adminId: string, rawRequestId: string, ra
 
 // ── Adding a priced gift (auto-add, daily retry, parent's Yes) ───────────────────────────────────────────────────
 
-/** added · needsMagic (stays; retried daily) · rejected (over the parent's max / season shut) · stale (re-price) · waiting (anything else; retried) · gone. */
-export type AddOutcome = "added" | "needsMagic" | "rejected" | "stale" | "waiting" | "gone";
+/**
+ * added · needsMagic (stays; retried daily) · rejected (over the parent's max / season shut) · stale (re-price) ·
+ * waiting (anything else; retried) · gone · parked (owner 2026-12-25: an early snap whose season is not open yet;
+ * it stays ready_needs_magic and the daily retry adds it after the season opens).
+ */
+export type AddOutcome = "added" | "needsMagic" | "rejected" | "stale" | "waiting" | "gone" | "parked";
 
 /**
  * Try to put a ready_needs_magic request's gift on the child's list through the engine's photo mode. The gate is
@@ -452,13 +489,22 @@ export type AddOutcome = "added" | "needsMagic" | "rejected" | "stale" | "waitin
  * ready_needs_magic for THIS item and child, that the parent's opt-in is to the CURRENT wording, and that the kill
  * switch is on. On success, the onAdded hook moves the request to "added" + writes the audit row IN THE SAME
  * transaction (if that compare-and-set fails, the whole add rolls back).
+ *
+ * EARLY SNAPS are parked HERE, in the one add path, so the admin's approval, "Try adding now" AND the parent's Yes all
+ * behave the same in the closed week. Teaching note: without this the engine would answer "seasonNotOpen" and the
+ * code below would REJECT the request (season_closed): right for the December freeze, wrong for a gift that is simply
+ * waiting for January 1. Parking reads no money and checks no price on purpose: everything is checked when the gift
+ * is really added (the engine, in one transaction), with the prices, the parent's max and the magic of THAT day.
  */
 export async function tryAddReady(rawRequestId: string, { now = new Date(), actorId = null }: { now?: Date; actorId?: string | null } = {}): Promise<AddOutcome> {
   const reqId = normalizeObjectId(rawRequestId);
   if (!reqId) return "gone";
   await connectDb();
-  const req = await PhotoGiftRequest.findOne({ _id: reqId, status: "ready_needs_magic" }).select("familyId kidId itemId listing.capturedAt").lean<Pick<RequestLite, "familyId" | "kidId" | "itemId" | "listing">>();
+  const req = await PhotoGiftRequest.findOne({ _id: reqId, status: "ready_needs_magic" })
+    .select("familyId kidId seasonYear itemId listing.capturedAt")
+    .lean<Pick<RequestLite, "familyId" | "kidId" | "seasonYear" | "itemId" | "listing">>();
   if (!req || !req.itemId) return "gone";
+  if (snapSeasonPending(req.seasonYear, await getSeasonState(now))) return "parked";
   // Plan §8: a price older than PHOTO_GIFT_LISTING_DAYS is not bought blind; the admin re-prices it first.
   if (isListingStale(req.listing?.capturedAt, now)) return "stale";
   const fam = await Family.findOne({ _id: String(req.familyId), deletionRequestedAt: null }).select("ownerUserId").lean<{ ownerUserId: unknown }>();
@@ -583,24 +629,31 @@ const scope = (kidIds?: string[]) => (kidIds ? { kidId: trusted({ $in: kidIds })
 /**
  * Close what waited too long: pending_admin > PHOTO_GIFT_PENDING_DAYS after the snap; pending_parent >
  * PHOTO_GIFT_PENDING_DAYS after the admin priced it; ready_needs_magic > PHOTO_GIFT_READY_DAYS after pricing; and
- * EVERYTHING still open once the season is not open any more (the freeze: lists can't change, so nothing can be added)
- * or from an older season. `kidIds` limits it (E2E on a shared dev database).
+ * EVERYTHING still open whose season is over: at the freeze every request of this Christmas (lists can't change, so
+ * nothing can be added), and any leftover of an older season. `kidIds` limits it (E2E on a shared dev database).
+ *
+ * Owner 2026-12-25 (early snaps): "whose season is over" is decided per REQUEST by its own season year
+ * (oldestLiveSnapYear), not by "the season isn't open": in the closed week and on Jan 1 the early snaps for next
+ * Christmas stay. The waiting clocks run only while the season is open and count from that season's Jan 1
+ * (snapExpiryCutoff), so an early snap is never closed for waiting through the closed week.
  */
 export async function expirePhotoGifts(now = new Date(), { kidIds }: { kidIds?: string[] } = {}): Promise<{ expired: number; failed: number }> {
   await connectDb();
   const season = await getSeasonState(now);
-  const filter: Record<string, unknown> =
-    season.phase !== "open"
-      ? { status: OPEN(), ...scope(kidIds) }
-      : {
-          ...scope(kidIds),
-          $or: [
-            { status: OPEN(), seasonYear: trusted({ $ne: season.year }) },
-            { status: "pending_admin", createdAt: trusted({ $lt: daysAgo(now, PHOTO_GIFT_PENDING_DAYS) }) },
-            { status: "pending_parent", "listing.capturedAt": trusted({ $lt: daysAgo(now, PHOTO_GIFT_PENDING_DAYS) }) },
-            { status: "ready_needs_magic", "listing.capturedAt": trusted({ $lt: daysAgo(now, PHOTO_GIFT_READY_DAYS) }) },
-          ],
-        };
+  // 1. Season over: every open request of a season older than the oldest one still alive.
+  const branches: Record<string, unknown>[] = [{ status: OPEN(), seasonYear: trusted({ $lt: oldestLiveSnapYear(season) }) }];
+  // 2. The waiting clocks, only while the season is open, and only for THIS season's requests (a cutoff is null while
+  // the season is younger than the clock: counted from Jan 1, nothing can have waited that long yet).
+  if (season.phase === "open") {
+    const pending = snapExpiryCutoff(season.year, PHOTO_GIFT_PENDING_DAYS, now);
+    const ready = snapExpiryCutoff(season.year, PHOTO_GIFT_READY_DAYS, now);
+    if (pending) {
+      branches.push({ status: "pending_admin", seasonYear: season.year, createdAt: trusted({ $lt: pending }) });
+      branches.push({ status: "pending_parent", seasonYear: season.year, "listing.capturedAt": trusted({ $lt: pending }) });
+    }
+    if (ready) branches.push({ status: "ready_needs_magic", seasonYear: season.year, "listing.capturedAt": trusted({ $lt: ready }) });
+  }
+  const filter: Record<string, unknown> = { ...scope(kidIds), $or: branches };
   // sanitizeFilter walks into $or branches itself; each branch's operators are wrapped in trusted() above.
   const rows = await PhotoGiftRequest.find(filter).sort({ createdAt: 1 }).limit(JOB_LIMIT).select("status").lean<{ _id: unknown; status: PhotoGiftStatus }[]>();
   let expired = 0;
@@ -619,6 +672,8 @@ export async function expirePhotoGifts(now = new Date(), { kidIds }: { kidIds?: 
 /**
  * Daily retry of priced gifts waiting for Christmas Magic (a tip or a donation share may have landed, or a payment
  * passed its 7-day hold). Only while the season is open (the engine refuses otherwise). Oldest priced first.
+ * This is also what adds the EARLY snaps the elves priced in the closed week: from the first run after the Jan 1 reset
+ * they are ordinary ready_needs_magic requests of the open season (nothing special is stored on them).
  */
 export async function retryReadyPhotoGifts(now = new Date(), { kidIds, limit = JOB_LIMIT }: { kidIds?: string[]; limit?: number } = {}) {
   await connectDb();

@@ -179,6 +179,8 @@ async function Content() {
                   title: locale === "es" && w.titleEs ? w.titleEs : w.title,
                   magic: formatPoints(itemPriceCentsToCentipoints(w.priceCents), intlLocale(locale)),
                 })}
+                {/* Owner 2026-12-25: priced in the closed week for next Christmas; nothing is added before the season opens. */}
+                {w.early && <> <span data-testid="snap-waiting-early">{snapT("waitingEarly")}</span></>}
               </li>
             ))}
           </ul>

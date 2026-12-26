@@ -192,6 +192,11 @@ try {
   // ── 2. Find it (fake: pauses once, then 5 rows of which 3 are dropped) ─────────────────────────────────────────
   await row.getByRole("button", { name: "Find it" }).click();
   await row.locator('[data-testid="candidate"]').first().waitFor({ timeout: 60_000 });
+  // Barcode database (UPCitemdb; the dev server answers with its fake): the admin sees what the number is, as a hint.
+  const says = row.locator('[data-testid="barcode-says"]');
+  check("Find it shows what the barcode database says the number is", (await says.getAttribute("data-found")) === "yes" && (await says.innerText()).includes("Acme Toys Robot Builder Kit 500"));
+  const looked = await PhotoGiftRequest.findOne({ kidId: kExact }).select("ai").lean();
+  check("the lookup answer is kept on the request (asked once)", looked?.ai?.upcTitle === "Robot Builder Kit 500" && looked.ai.upcBrand === "Acme Toys" && looked.ai.upcCheckedAt instanceof Date);
   const urls = await row.locator('[data-testid="candidate-url"]').allInnerTexts();
   check("Find it shows exactly the 2 allowlisted suggestions", JSON.stringify(urls) === JSON.stringify(FAKE_FIND.good.map((g) => g.url)), JSON.stringify(urls));
   const html = await page.content();

@@ -57,6 +57,9 @@ async function Content() {
           {t("barcode", { upc: r.ai.upc })}
         </p>
       )}
+      {r.ai.upcTitle && (
+        <p data-testid="ai-upc-title">{t("barcodeSays", { product: [r.ai.upcBrand, r.ai.upcTitle].filter(Boolean).join(" ") })}</p>
+      )}
       {r.ai.upc && barcodeOnlyUpc(r.ai.productName) && (
         <p className="font-semibold text-berry" data-testid="ai-barcode-only">
           {t("barcodeOnly")}

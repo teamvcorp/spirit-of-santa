@@ -53,6 +53,12 @@ function FindPanel({ id, onUse }: { id: string; onUse: (c: FindCandidate) => voi
         <span className="text-sm text-muted">{t("findHint")}</span>
       </form>
       {state.status === "error" && state.error && <Alert tone="error">{t(`errors.${state.error}`)}</Alert>}
+      {/* Barcode database (UPCitemdb): third-party words, plain text, a HINT for the admin's own check. */}
+      {state.status === "done" && state.barcode && (
+        <p className="text-sm font-semibold" data-testid="barcode-says" data-found={state.barcode === "notFound" ? "no" : "yes"}>
+          {state.barcode === "notFound" ? t("barcodeUnknown") : t("barcodeSays", { product: [state.barcode.brand, state.barcode.title].filter(Boolean).join(" ") })}
+        </p>
+      )}
       {state.status === "done" && <CandidateList candidates={state.candidates ?? []} onUse={onUse} />}
     </div>
   );

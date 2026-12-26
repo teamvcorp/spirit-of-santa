@@ -955,6 +955,8 @@
     "identifiers": "Números de modelo vistos: {ids}",
     "barcode": "Código de barras (UPC): {upc}. El número pasó su verificación. Confirma que la página del producto muestre este mismo número.",
     "barcodeOnly": "Solo código de barras: la IA NO pudo ver el producto, así que no revisó si está permitido. Revisa tú que sea un regalo seguro y permitido para un niño.",
+    "barcodeSays": "La base de datos de códigos de barras dice: {product}. Es solo una pista: compárala con la página del producto.",
+    "barcodeUnknown": "La base de datos de códigos de barras no conoce este número.",
     "screenPhoto": "Foto tomada de una pantalla",
     "backed": "Magia Navideña respaldada ahora: {magic}",
     "parentMax": "Precio máximo del padre o la madre: {max}",

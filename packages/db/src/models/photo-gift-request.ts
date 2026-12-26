@@ -54,6 +54,13 @@ const aiSchema = new Schema(
     },
     /** Barcode first (2026-12-25): the checked UPC-A / EAN-13 number read from the picture, if any. No index. */
     upc: { type: String, match: PHOTO_AI_UPC_RE },
+    /**
+     * What the barcode database (UPCitemdb) says this number is. THIRD-PARTY text, cleaned and cut by lookupUpc;
+     * an admin-only hint. upcCheckedAt = we asked (found or not), so the same number is not asked twice.
+     */
+    upcTitle: { type: String, trim: true, maxlength: PHOTO_AI_NAME_MAX },
+    upcBrand: { type: String, trim: true, maxlength: PHOTO_AI_BRAND_MAX },
+    upcCheckedAt: Date,
     ageGrade: { type: String, enum: PHOTO_AI_AGE_GRADES, required: true },
     confidence: { type: String, enum: PHOTO_AI_CONFIDENCE, required: true },
     /** Which model answered (a refusal fallback may have run). Letters, digits, dots and dashes only. */

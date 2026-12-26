@@ -32,6 +32,7 @@ import "server-only";
 import { z } from "zod";
 import { ownFamilyId, type Parent } from "@repo/auth/family-owner";
 import { hitRateLimit } from "@repo/auth/rate-limit";
+import { fakeLookupUpc, lookupUpc, type UpcLookup } from "./upc-lookup.ts";
 import { AuditLog, connectDb, Family, Item, Kid, PhotoGiftRequest, trusted, User, withTransaction, type DbSession } from "@repo/db";
 import { sendEmail } from "@repo/email";
 import { localizePath } from "@repo/i18n/paths";
@@ -39,6 +40,7 @@ import { normalizeObjectId } from "@repo/lib/ids";
 import {
   PHOTO_GIFT_FIND_PER_ADMIN_HOUR,
   PHOTO_GIFT_FIND_PER_DAY,
+  UPC_LOOKUP_PER_DAY,
   PHOTO_GIFT_LISTING_DAYS,
   PHOTO_GIFT_PENDING_DAYS,
   PHOTO_GIFT_READY_DAYS,
@@ -71,7 +73,8 @@ import { shopAddSeason } from "@repo/stores/elf-shop-carry";
 import { getHouseStoreId } from "@repo/stores/house-store";
 import { getSeasonState } from "@repo/stores/season";
 import { familyAppOrigin } from "@repo/stores/urls";
-import { findProduct, type VisionMessagesClient } from "@repo/vision";
+import { fakeVisionAllowed, findProduct, type VisionMessagesClient } from "@repo/vision";
+import { barcodeOnlyUpc } from "@repo/lib/photo-gifts";
 import { backedAvailableCentipoints } from "@repo/wishlists/backing";
 import { giftWrapCentsNow } from "@repo/wishlists/wrap";
 import { wrapCentsFor } from "@repo/lib/gift-cost";
@@ -88,7 +91,7 @@ const daysAgo = (now: Date, days: number) => new Date(now.getTime() - days * DAY
 /** Thrown inside a transaction to roll it back when a compare-and-set found the request already moved on. */
 class RequestChanged extends Error {}
 
-type AiFields = { category: string; screenPhoto: boolean; brand: string; productName: string; visibleIdentifiers: string[]; ageGrade: string; confidence: string; /** checked barcode number, if the picture showed one */ upc?: string };
+type AiFields = { category: string; screenPhoto: boolean; brand: string; productName: string; visibleIdentifiers: string[]; ageGrade: string; confidence: string; /** checked barcode number, if the picture showed one */ upc?: string; /** barcode database's words (third-party hint) */ upcTitle?: string; upcBrand?: string; upcCheckedAt?: Date };
 type ListingLite = {
   retailer?: RetailerId;
   listPriceCents?: number;
@@ -254,14 +257,16 @@ export async function adminPhotoGiftQueue(now = new Date()): Promise<{
 
 // ── Find it (Claude web search on the retailer allowlist) ────────────────────────────────────────────────────────
 
-export type FindResultView = { ok: true; candidates: FindCandidate[] } | { ok: false; error: "notFound" | "limit" | "busy" | "refused" | "off" };
+/** `barcode`: what the barcode database said ("found" words / "notFound"), or absent when it wasn't or couldn't be asked. */
+export type BarcodeSays = { title: string; brand: string } | "notFound";
+export type FindResultView = { ok: true; candidates: FindCandidate[]; barcode?: BarcodeSays } | { ok: false; error: "notFound" | "limit" | "busy" | "refused" | "off" };
 
 /**
  * "Find it": ask Claude to look for the product on OUR retailers only. Sends PRODUCT WORDS ONLY (the AI fields we
  * stored), never a name, age, id or price. Rate-limited per admin per hour AND for the whole site per day (real cost),
  * counted before the call. Audited (outcome + counts, no URLs). The answers are SUGGESTIONS the admin checks.
  */
-export async function findForRequest(adminId: string, rawRequestId: string, { client }: { client?: VisionMessagesClient } = {}): Promise<FindResultView> {
+export async function findForRequest(adminId: string, rawRequestId: string, { client, lookup }: { client?: VisionMessagesClient; lookup?: (upc: string) => Promise<UpcLookup> } = {}): Promise<FindResultView> {
   const id = normalizeObjectId(rawRequestId);
   const admin = normalizeObjectId(adminId);
   if (!id || !admin) return { ok: false, error: "notFound" };
@@ -272,16 +277,43 @@ export async function findForRequest(adminId: string, rawRequestId: string, { cl
   // Both limits are counted on every try (a refused or failed lookup still cost an API call or could be a loop).
   if (!(await hitRateLimit(`snapfind:admin:${admin}`, PHOTO_GIFT_FIND_PER_ADMIN_HOUR, HOUR_SECONDS))) return { ok: false, error: "limit" };
   if (!(await hitRateLimit("snapfind:all", PHOTO_GIFT_FIND_PER_DAY, DAY_SECONDS))) return { ok: false, error: "limit" };
+  // Barcode database first (owner 2026-12-25): ONE lookup per request, its answer kept on the request. Only the number
+  // goes out. Its words are a third-party HINT: shown to the admin, and given to the AI search as data. For a
+  // barcode-only picture (no name read) they replace the "UPC <number>" placeholder in the search.
+  let barcode: BarcodeSays | undefined;
+  let upcOutcome: string | undefined;
+  if (req.ai.upc) {
+    if (req.ai.upcCheckedAt) barcode = req.ai.upcTitle ? { title: req.ai.upcTitle, brand: req.ai.upcBrand ?? "" } : "notFound";
+    else if (await hitRateLimit("upclookup:all", UPC_LOOKUP_PER_DAY, DAY_SECONDS)) {
+      const l = await (lookup ?? (fakeVisionAllowed() ? fakeLookupUpc : lookupUpc))(req.ai.upc);
+      upcOutcome = l.kind;
+      if (l.kind !== "unavailable") {
+        barcode = l.kind === "found" ? { title: l.title, brand: l.brand } : "notFound";
+        await PhotoGiftRequest.updateOne({ _id: id }, { $set: { "ai.upcCheckedAt": new Date(), ...(l.kind === "found" ? { "ai.upcTitle": l.title, "ai.upcBrand": l.brand } : {}) } });
+      }
+    } else upcOutcome = "limit";
+  }
+  const known = typeof barcode === "object" ? barcode : null;
+  const nameless = barcodeOnlyUpc(req.ai.productName) !== null;
   let view: FindResultView;
   let details: Record<string, unknown>;
   try {
-    const r = await findProduct({ brand: req.ai.brand ?? "", productName: req.ai.productName, visibleIdentifiers: req.ai.visibleIdentifiers ?? [], ageGrade: req.ai.ageGrade as never, ...(req.ai.upc ? { upc: req.ai.upc } : {}) }, { client });
+    const r = await findProduct(
+      {
+        brand: (req.ai.brand || known?.brand) ?? "",
+        productName: nameless && known ? known.title : req.ai.productName,
+        visibleIdentifiers: req.ai.visibleIdentifiers ?? [],
+        ageGrade: req.ai.ageGrade as never,
+        ...(req.ai.upc ? { upc: req.ai.upc } : {}),
+      },
+      { client },
+    );
     if (r.kind === "ok") {
-      view = { ok: true, candidates: r.candidates };
-      details = { kidId: String(req.kidId), outcome: "ok", count: r.candidates.length, dropped: r.dropped, resumes: r.resumes, searches: r.searches };
+      view = { ok: true, candidates: r.candidates, ...(barcode ? { barcode } : {}) };
+      details = { kidId: String(req.kidId), outcome: "ok", count: r.candidates.length, dropped: r.dropped, resumes: r.resumes, searches: r.searches, ...(upcOutcome ? { upcLookup: upcOutcome } : {}) };
     } else {
       view = { ok: false, error: r.kind };
-      details = { kidId: String(req.kidId), outcome: r.kind };
+      details = { kidId: String(req.kidId), outcome: r.kind, ...(upcOutcome ? { upcLookup: upcOutcome } : {}) };
     }
   } catch {
     // A stored field that no longer passes the query check (shouldn't happen: same limits). Nothing was sent.

@@ -1206,6 +1206,12 @@ bottom of the spec. Charity on receipts = The Von Der Becke Academy Corp (EIN 46
     allowed); "Find it" told to report nothing for blocked kinds; parent pages say "a present from a barcode picture" via
     `barcodeOnlyUpc(name)`; Privacy "what we keep" now lists the barcode number (versions NOT bumped: owner/lawyer call).
   - Same single AI call, photo never kept, same limits. No new dependency, no new index.
+  - **Barcode database lookup (branch upc-lookup, owner 2026-12-25; vendor notes docs/vendor/upcitemdb.md):** admin "Find it" on a
+    request with `ai.upc` first asks UPCitemdb's FREE lookup (`@repo/families/upc-lookup` `lookupUpc`: only the checked number goes
+    out, fixed host, 5 s, no redirects, Zod + cleaned text). ONE lookup per request: `ai.upcTitle` / `ai.upcBrand` / `ai.upcCheckedAt`.
+    Site cap `UPC_LOOKUP_PER_DAY` 90 (`upclookup:all`; their free plan = 100/day, 2 numbers per call). The words are a third-party
+    HINT: shown to the admin (`barcode-says`, row `ai-upc-title`) and used as the product words of the AI search for a barcode-only
+    picture. Never sets price, link or approval. Dev/E2E: `fakeLookupUpc` under SOS_FAKE_VISION=1.
 - **EARLY SNAP A GIFT: opens Dec 26 for NEXT Christmas (DONE, branch snap-early-open, owner 2026-12-25; plan docs/plans/snap-early-open.md):**
   - Rule: in the closed week (phase "closed", Dec 26-31; follows an admin-moved first closed day) and while Jan 1 waits
     for the reset (phase "resetting") an opted-in child may snap. The request is stored for the season about to open

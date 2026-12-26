@@ -173,6 +173,12 @@ export const PHOTO_GIFT_READY_DAYS = 30;
 export const PHOTO_GIFT_FIND_PER_ADMIN_HOUR = 20;
 export const PHOTO_GIFT_FIND_PER_DAY = 100;
 /**
+ * Barcode lookups at UPCitemdb (docs/vendor/upcitemdb.md): its free plan allows 100 a day, so we stop at 90. One
+ * lookup per request (the answer is stored on the request). 5 s and one attempt: "Find it" never waits long for it.
+ */
+export const UPC_LOOKUP_PER_DAY = 90;
+export const UPC_LOOKUP_TIMEOUT_MS = 5_000;
+/**
  * S5 review: the admin's "no CPSC recall found" check must be from today or the last this-many days (season time
  * zone) when they approve. Older = check again (recalls are announced every week).
  */

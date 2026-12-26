@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     "./kids": "./src/kids.ts",
+    "./upc-lookup": "./src/upc-lookup.ts",
     "./erase": "./src/erase.ts",
     "./data-export": "./src/data-export.ts",
     "./registration": "./src/registration.ts",

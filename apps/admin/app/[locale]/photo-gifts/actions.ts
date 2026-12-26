@@ -11,7 +11,7 @@ import { randomUUID } from "node:crypto";
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { requireRole } from "@repo/auth";
-import { approvePhotoGift, findForRequest, rejectPhotoGift, retryPhotoGift, type AddOutcome, type ApproveOutcome } from "@repo/families/photo-gift-admin";
+import { approvePhotoGift, findForRequest, rejectPhotoGift, retryPhotoGift, type AddOutcome, type ApproveOutcome, type BarcodeSays } from "@repo/families/photo-gift-admin";
 import { parseDollarsToCents } from "@repo/lib/format";
 import { formString } from "@repo/lib/form";
 import { OBJECT_ID_RE } from "@repo/lib/ids";
@@ -20,14 +20,14 @@ import { authOptions } from "@/auth";
 
 const idSchema = z.string().regex(OBJECT_ID_RE);
 
-export type FindState = { status: "idle" | "done" | "error"; candidates?: FindCandidate[]; error?: "notFound" | "limit" | "busy" | "refused" | "off"; nonce?: string };
+export type FindState = { status: "idle" | "done" | "error"; candidates?: FindCandidate[]; barcode?: BarcodeSays; error?: "notFound" | "limit" | "busy" | "refused" | "off"; nonce?: string };
 
 export async function findAction(_prev: FindState, fd: FormData): Promise<FindState> {
   const admin = await requireRole(authOptions, "admin");
   const id = idSchema.safeParse(formString(fd, "id"));
   if (!id.success) return { status: "error", error: "notFound", nonce: randomUUID() };
   const r = await findForRequest(admin.id, id.data);
-  return r.ok ? { status: "done", candidates: r.candidates, nonce: randomUUID() } : { status: "error", error: r.error, nonce: randomUUID() };
+  return r.ok ? { status: "done", candidates: r.candidates, ...(r.barcode ? { barcode: r.barcode } : {}), nonce: randomUUID() } : { status: "error", error: r.error, nonce: randomUUID() };
 }
 
 /** What the admin typed, echoed back on an error (React 19 resets a form after its action). */

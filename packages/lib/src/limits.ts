@@ -172,6 +172,10 @@ export const PHOTO_GIFT_READY_DAYS = 30;
 /** S5 "Find it" (Claude web search, real cost): per admin per hour, and for the whole site per day. */
 export const PHOTO_GIFT_FIND_PER_ADMIN_HOUR = 20;
 export const PHOTO_GIFT_FIND_PER_DAY = 100;
+/** The store search also runs by itself (2026-12-26): at most this many at once from the admin page. */
+export const PHOTO_GIFT_AUTO_FIND_AT_ONCE = 3;
+/** A search that never reported back (the server stopped) may be started again after this many minutes (one takes up to 4). */
+export const PHOTO_GIFT_FIND_STUCK_MINUTES = 10;
 /**
  * Barcode lookups at UPCitemdb (docs/vendor/upcitemdb.md): its free plan allows 100 a day, so we stop at 90. One
  * lookup per request (the answer is stored on the request). 5 s and one attempt: "Find it" never waits long for it.

@@ -38,8 +38,10 @@ import { sendEmail } from "@repo/email";
 import { localizePath } from "@repo/i18n/paths";
 import { normalizeObjectId } from "@repo/lib/ids";
 import {
+  PHOTO_GIFT_AUTO_FIND_AT_ONCE,
   PHOTO_GIFT_FIND_PER_ADMIN_HOUR,
   PHOTO_GIFT_FIND_PER_DAY,
+  PHOTO_GIFT_FIND_STUCK_MINUTES,
   UPC_LOOKUP_PER_DAY,
   UPC_LOOKUP_PER_MINUTE,
   PHOTO_GIFT_LISTING_DAYS,
@@ -51,6 +53,7 @@ import { DEFAULT_LOCALE, isLocale, type Locale } from "@repo/lib/locales";
 import {
   ADMIN_REJECT_REASONS,
   approvePhotoGiftSchema,
+  buyFromStoreSchema,
   hasCurrentSnapConsent,
   isListingStale,
   newestLiveSnapYear,
@@ -69,6 +72,7 @@ import {
   type RetailerId,
   type SnapConsentRecord,
 } from "@repo/lib/photo-gifts";
+import { calendarDateIn, isoDay } from "@repo/lib/season";
 import { DAY_MS } from "@repo/lib/time";
 import { getPriceBuffer, photoGiftsSwitchOn } from "@repo/payments/settings";
 import { shopAddSeason } from "@repo/stores/elf-shop-carry";
@@ -105,7 +109,21 @@ type ListingLite = {
   displayNameEs?: string;
   capturedAt?: Date;
 };
+type SearchLite = { startedAt?: Date | null; at?: Date | null; outcome?: "ok" | "limit" | "busy" | "refused"; candidates?: FindCandidate[] | null };
+/** The saved store search of one waiting request, for the admin page. "none" = never ran (the page starts it). */
+export type SearchView = { state: "none" | "searching" | "done"; outcome: SearchLite["outcome"] | null; candidates: FindCandidate[] };
+const stuckBefore = (now: Date) => new Date(now.getTime() - PHOTO_GIFT_FIND_STUCK_MINUTES * 60_000);
+function searchView(s: SearchLite | null | undefined, now: Date): SearchView {
+  const searching = !!s?.startedAt && new Date(s.startedAt) >= stuckBefore(now);
+  return {
+    state: searching ? "searching" : s?.at ? "done" : "none",
+    outcome: s?.outcome ?? null,
+    // Field by field: plain objects for the client form.
+    candidates: (s?.candidates ?? []).map((c) => ({ retailer: c.retailer, url: c.url, title: c.title, priceCents: c.priceCents ?? null, imageUrl: c.imageUrl ?? null, inStock: c.inStock ?? null })),
+  };
+}
 type RequestLite = {
+  search?: SearchLite | null;
   _id: unknown;
   familyId: unknown;
   kidId: unknown;
@@ -143,6 +161,8 @@ export type AdminQueueRow = {
   itemId: string | null;
   /** The AI's checked fields (admin + parent only; never shown to the child). */
   ai: AiFields;
+  /** The saved store search (waiting-for-the-elves rows). */
+  search: SearchView;
   /**
    * BACKED Christmas Magic the child has right now (centipoints; what the engine will check). null for an EARLY row:
    * the only magic the child has then is last season's, which resets on Jan 1 and can never pay for this gift, so
@@ -217,7 +237,7 @@ export async function adminPhotoGiftQueue(now = new Date()): Promise<{
   const reqs = await PhotoGiftRequest.find({ status: OPEN() })
     .sort({ createdAt: 1, _id: 1 })
     .limit(QUEUE_LIMIT * 3)
-    .select("familyId kidId seasonYear status ai listing itemId createdAt")
+    .select("familyId kidId seasonYear status ai listing search itemId createdAt")
     .lean<RequestLite[]>();
   const order: Record<string, number> = { pending_admin: 0, pending_parent: 1, ready_needs_magic: 2 };
   reqs.sort((a, b) => order[a.status]! - order[b.status]! || new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
@@ -272,6 +292,7 @@ export async function adminPhotoGiftQueue(now = new Date()): Promise<{
         kidAge: typeof birthYear === "number" ? Math.max(0, r.seasonYear - birthYear) : null,
         itemId: r.itemId ? String(r.itemId) : null,
         ai: { ...r.ai, brand: r.ai.brand ?? "", visibleIdentifiers: r.ai.visibleIdentifiers ?? [] },
+        search: searchView(r.search, now),
         backedCentipoints: early ? null : (backed.get(String(r.kidId)) ?? 0),
         wrapCents: wrapBy.get(String(r.familyId)) ?? 0,
         parentMaxCents: kidBy.get(String(r.kidId))?.photoGiftMaxCents ?? null,
@@ -307,7 +328,8 @@ export type FindResultView = { ok: true; candidates: FindCandidate[]; barcode?: 
  * stored), never a name, age, id or price. Rate-limited per admin per hour AND for the whole site per day (real cost),
  * counted before the call. Audited (outcome + counts, no URLs). The answers are SUGGESTIONS the admin checks.
  */
-export async function findForRequest(adminId: string, rawRequestId: string, { client, lookup }: { client?: VisionMessagesClient; lookup?: (upc: string) => Promise<UpcLookup> } = {}): Promise<FindResultView> {
+export type FindDeps = { client?: VisionMessagesClient; lookup?: (upc: string) => Promise<UpcLookup> };
+export async function findForRequest(adminId: string, rawRequestId: string, deps: FindDeps = {}): Promise<FindResultView> {
   const id = normalizeObjectId(rawRequestId);
   const admin = normalizeObjectId(adminId);
   if (!id || !admin) return { ok: false, error: "notFound" };
@@ -317,6 +339,60 @@ export async function findForRequest(adminId: string, rawRequestId: string, { cl
   if (!req) return { ok: false, error: "notFound" };
   // Both limits are counted on every try (a refused or failed lookup still cost an API call or could be a loop).
   if (!(await hitRateLimit(`snapfind:admin:${admin}`, PHOTO_GIFT_FIND_PER_ADMIN_HOUR, HOUR_SECONDS))) return { ok: false, error: "limit" };
+  await PhotoGiftRequest.updateOne({ _id: id, status: "pending_admin" }, { $set: { "search.startedAt": new Date() } });
+  return searchAndSave(id, admin, req, deps);
+}
+
+/**
+ * The same search WITHOUT an admin's tap (owner 2026-12-26: "I would rather just confirm the store"): started right
+ * after a snap is saved (family app, `after()`) and by the admin page for rows that never had one. Never throws.
+ * One claim (compare-and-set on `search.startedAt`), so the two callers, or two open admin pages, never pay twice.
+ * It runs ONCE per request: after any answer, also a failed one, only an admin's "Search again" runs it again.
+ */
+export async function autoSearchRequest(rawRequestId: string, deps: FindDeps = {}): Promise<void> {
+  try {
+    const id = normalizeObjectId(rawRequestId);
+    if (!id) return;
+    await connectDb();
+    if (!(await photoGiftsSwitchOn())) return;
+    const now = new Date();
+    const req = await PhotoGiftRequest.findOneAndUpdate(
+      // $not $gte = never started, or started so long ago that the server running it must be gone.
+      { _id: id, status: "pending_admin", "search.at": null, "search.startedAt": trusted({ $not: { $gte: stuckBefore(now) } }) },
+      { $set: { "search.startedAt": now } },
+    )
+      .select("kidId ai")
+      .lean<Pick<RequestLite, "kidId" | "ai">>();
+    if (req) await searchAndSave(id, null, req, deps);
+  } catch (e) {
+    console.error(`[photo-gifts] auto search failed: ${e instanceof Error ? e.constructor.name : typeof e}`);
+  }
+}
+
+/** The admin page's part: which waiting rows still need their first search, a few at a time. */
+export const rowsToSearch = (rows: Pick<AdminQueueRow, "id" | "status" | "search">[]): string[] => {
+  const waiting = rows.filter((r) => r.status === "pending_admin");
+  const running = waiting.filter((r) => r.search.state === "searching").length;
+  return waiting.filter((r) => r.search.state === "none").slice(0, Math.max(0, PHOTO_GIFT_AUTO_FIND_AT_ONCE - running)).map((r) => r.id);
+};
+
+/** Run the search and KEEP its answer on the request, so nobody has to search twice. A failed one keeps older results. */
+async function searchAndSave(id: string, admin: string | null, req: Pick<RequestLite, "kidId" | "ai">, deps: FindDeps): Promise<FindResultView> {
+  let view: FindResultView = { ok: false, error: "busy" };
+  try {
+    view = await runSearch(id, admin, req, deps);
+    return view;
+  } finally {
+    const outcome = view.ok ? "ok" : view.error;
+    await PhotoGiftRequest.updateOne(
+      { _id: id, status: "pending_admin" },
+      { $set: { "search.at": new Date(), "search.outcome": outcome, ...(view.ok ? { "search.candidates": view.candidates } : {}) }, $unset: { "search.startedAt": 1 } },
+      { runValidators: true },
+    );
+  }
+}
+
+async function runSearch(id: string, admin: string | null, req: Pick<RequestLite, "kidId" | "ai">, { client, lookup }: FindDeps): Promise<FindResultView> {
   if (!(await hitRateLimit("snapfind:all", PHOTO_GIFT_FIND_PER_DAY, DAY_SECONDS))) return { ok: false, error: "limit" };
   // Barcode database first (owner 2026-12-25): ONE lookup per request, its answer kept on the request. Only the number
   // goes out. Its words are a third-party HINT: shown to the admin, and given to the AI search as data. For a
@@ -363,7 +439,7 @@ export async function findForRequest(adminId: string, rawRequestId: string, { cl
     view = { ok: false, error: "busy", ...(barcode ? { barcode } : {}) };
     details = { kidId: String(req.kidId), outcome: "invalid_query" };
   }
-  await AuditLog.create({ actorUserId: admin, action: "photo_gift.find", targetType: "photo_gift_request", targetId: id, details });
+  await AuditLog.create({ ...(admin ? { actorUserId: admin } : {}), action: "photo_gift.find", targetType: "photo_gift_request", targetId: id, details: { ...details, auto: !admin } });
   return view;
 }
 
@@ -395,6 +471,43 @@ export type ApproveResult =
  *  bound | kept | taken  see BarcodeOutcome (@repo/families/elf-shop).
  */
 export type BarcodeBound = "none" | "skipped" | "unshared" | BarcodeOutcome;
+
+/**
+ * "Buy from this store": approve with ONE saved search result (owner 2026-12-26). The browser names the result by its
+ * link; the store, link, name and picture used are the SAVED ones, so a changed form can't slip in another product.
+ * The price is what the admin saw in the box and confirmed; approvePhotoGift computes the final one and re-checks all.
+ * The one tick = every attestation of the long form, made today: exact product (so the barcode, if there is one, is
+ * saved on the Elf Shop item), right age, allowed, no recall. A close match goes through the long form.
+ * A store picture we can't fetch never blocks the approval: the gift is then saved without one.
+ */
+export async function buyFromStore(adminId: string, rawRequestId: string, raw: unknown, deps: ApproveDeps = {}): Promise<ApproveResult> {
+  const id = normalizeObjectId(rawRequestId);
+  const parsed = buyFromStoreSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: "invalid" };
+  if (!id) return { ok: false, error: "notFound" };
+  const v = parsed.data;
+  await connectDb();
+  const req = await PhotoGiftRequest.findOne({ _id: id, status: "pending_admin" }).select("search ai.upc").lean<{ search?: SearchLite; ai?: { upc?: string } }>();
+  if (!req) return { ok: false, error: "notFound" };
+  const c = req.search?.candidates?.find((x) => x.url === v.url);
+  if (!c) return { ok: false, error: "changed" }; // a new search replaced the list meanwhile
+  const input = {
+    mode: "approve",
+    retailer: c.retailer,
+    productUrl: c.url,
+    title: c.title,
+    listPriceCents: v.listPriceCents,
+    taxShipCents: v.taxShipCents,
+    exactMatch: true,
+    shareFavorite: true, // "then it gets added to the db": the public Elf Shop listing
+    bindBarcode: !!req.ai?.upc,
+    ageSuitable: true,
+    notBlocked: true,
+    recallCheckedOn: isoDay(calendarDateIn(deps.now ?? new Date())),
+  };
+  const r = await approvePhotoGift(adminId, id, { ...input, ...(c.imageUrl ? { imageUrl: c.imageUrl } : {}) }, deps);
+  return !r.ok && r.error === "image" ? approvePhotoGift(adminId, id, input, deps) : r;
+}
 
 /**
  * Approve a request (first time: pending_admin) or RE-PRICE one (ready_needs_magic whose listing is older than

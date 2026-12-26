@@ -23,6 +23,9 @@ import { requireParent } from "@/lib/parent";
 import { SeasonGate } from "@/components/season-gate";
 import { SnapForm } from "./snap-form";
 
+/** The store search that runs after a snap (actions.ts, `after()`) can take a few minutes. */
+export const maxDuration = 300;
+
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("Snap");
   return { title: t("title"), robots: { index: false, follow: false } };

@@ -99,6 +99,40 @@ const listingSchema = new Schema(
   { _id: false },
 );
 
+/**
+ * The saved store search (owner 2026-12-26: the admin only confirms the store). Filled by @repo/families/photo-gift-admin
+ * (by itself right after the snap, or "Search again"). The candidates are AI SUGGESTIONS from the web, each checked
+ * against the retailer allowlist; nothing here is a price until an admin confirms it. Holds product facts only.
+ */
+export const PHOTO_SEARCH_OUTCOMES = ["ok", "limit", "busy", "refused"] as const;
+const searchSchema = new Schema(
+  {
+    /** A search is running since (a claim, so two pages never pay for the same search). Cleared when it ends. */
+    startedAt: Date,
+    /** When the last search ended, and how. */
+    at: Date,
+    outcome: { type: String, enum: PHOTO_SEARCH_OUTCOMES },
+    candidates: {
+      type: [
+        new Schema(
+          {
+            retailer: { type: String, enum: RETAILER_IDS, required: true },
+            url: { type: String, maxlength: 500, required: true, validate: { validator: (v: unknown) => isRetailerProductUrl(v), message: "not an allowed retailer link" } },
+            title: { type: String, maxlength: 120, required: true },
+            priceCents: { ...centsField(false), default: null },
+            imageUrl: { type: String, maxlength: 1000, default: null },
+            inStock: { type: Boolean, default: null },
+          },
+          { _id: false },
+        ),
+      ],
+      default: undefined,
+      validate: { validator: (v: unknown[] | undefined) => !v || v.length <= 5, message: "too many candidates" },
+    },
+  },
+  { _id: false },
+);
+
 const photoGiftRequestSchema = new Schema(
   {
     familyId: objectId("Family"),
@@ -107,6 +141,8 @@ const photoGiftRequestSchema = new Schema(
     status: { type: String, enum: PHOTO_GIFT_STATUSES, default: "pending_admin", required: true },
     ai: { type: aiSchema, required: true },
     listing: { type: listingSchema, default: undefined },
+    /** Admin-only (select: false): never read by the family app's pages. */
+    search: { type: searchSchema, default: undefined, select: false },
     /** S5: fixed reason enum when the elves can't get it (the child sees nothing; the parent gets a short note). */
     rejectReason: { type: String, maxlength: 40, match: /^[a-z_]+$/ },
     itemId: objectId("Item", false),

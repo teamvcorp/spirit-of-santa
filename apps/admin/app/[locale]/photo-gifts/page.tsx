@@ -13,12 +13,12 @@
  * found and priced in the closed week, but the server only parks them (nothing is added before the new season opens).
  */
 import type { Metadata } from "next";
-import { connection } from "next/server";
+import { after, connection } from "next/server";
 import { getLocale, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { requireRole } from "@repo/auth";
 import { barcodeHolders } from "@repo/families/elf-shop";
-import { adminPhotoGiftQueue, type AdminQueueRow } from "@repo/families/photo-gift-admin";
+import { adminPhotoGiftQueue, autoSearchRequest, rowsToSearch, type AdminQueueRow } from "@repo/families/photo-gift-admin";
 import { formatCents, formatPoints } from "@repo/lib/format";
 import { intlLocale } from "@repo/lib/locales";
 import { PHOTO_GIFT_LISTING_DAYS } from "@repo/lib/limits";
@@ -27,7 +27,7 @@ import { itemPriceCentsToCentipoints } from "@repo/lib/points";
 import { Alert } from "@repo/ui/alert";
 import { Card } from "@repo/ui/card";
 import { authOptions } from "@/auth";
-import { RejectForm, RequestTools, RetryButton } from "./forms";
+import { RefreshWhileSearching, RejectForm, RequestTools, RetryButton } from "./forms";
 
 /** "Find it" can take a few minutes (web search, resumed up to 3 times): the Server Actions on this page need it. */
 export const maxDuration = 300;
@@ -44,6 +44,11 @@ async function Content() {
   const numbers = intlLocale(await getLocale());
   const magic = (cp: number) => formatPoints(cp, numbers);
   const pending = q.rows.filter((r) => r.status === "pending_admin");
+  // Rows whose store search never ran (the snap's own background run was missed, or an older request): start it now,
+  // after this page is sent. Claimed per request on the server, so reloading never starts or pays for it twice.
+  const toSearch = q.switchOn ? rowsToSearch(q.rows) : [];
+  if (toSearch.length > 0) after(() => Promise.all(toSearch.map((id) => autoSearchRequest(id))));
+  const searching = q.switchOn && pending.some((r) => r.search.state !== "done");
   const parent = q.rows.filter((r) => r.status === "pending_parent");
   const ready = q.rows.filter((r) => r.status === "ready_needs_magic");
   // Barcode on Elf Shop items (docs/plans/upc-match.md): which waiting barcodes are ALREADY on a shop item? Told on the
@@ -109,6 +114,7 @@ async function Content() {
 
   return (
     <div className="flex flex-col gap-6">
+      {searching && <RefreshWhileSearching />}
       {!q.switchOn && <Alert tone="error">{t("switchOff")}</Alert>}
       {/* Closed week / Jan 1 reset wait: not an error, the elves can price early snaps (the server parks them). */}
       {!q.seasonOpen && (q.earlyWindow ? <Alert><span data-testid="early-window">{t("earlyWindow")}</span></Alert> : <Alert tone="error">{t("seasonShut")}</Alert>)}
@@ -122,7 +128,7 @@ async function Content() {
               {pending.map((r) => (
                 <li key={r.id} className="flex flex-col gap-3 border-t border-current/20 pt-4 first:border-0 first:pt-0" data-testid="photo-request" data-id={r.id}>
                   {facts(r)}
-                  <RequestTools id={r.id} mode="approve" canFind={q.switchOn} upc={r.ai.upc} />
+                  <RequestTools id={r.id} mode="approve" canFind={q.switchOn} upc={r.ai.upc} search={r.search} />
                   <RejectForm id={r.id} />
                 </li>
               ))}

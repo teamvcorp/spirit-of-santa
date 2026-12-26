@@ -465,6 +465,7 @@ try {
     check("admin page: the row is marked 'For next Christmas'", (await row.locator('[data-testid="early-snap"]').innerText()).includes("For next Christmas"));
     const form = row.locator('[data-testid="approve-form"]');
     await adminHydrated();
+    await row.locator('[data-testid="manual"] summary').click(); // the long form (2026-12-26: folded away)
     await form.locator('[name="retailer"]').selectOption("lego");
     await form.locator('[name="productUrl"]').fill(FAKE_FIND.good[0].url);
     await form.locator('[name="title"]').fill(`Early UI ${tag}`);

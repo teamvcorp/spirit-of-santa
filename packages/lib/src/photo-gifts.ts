@@ -564,12 +564,24 @@ export const approvePhotoGiftSchema = z
   });
 export type ApprovePhotoGiftInput = z.infer<typeof approvePhotoGiftSchema>;
 
-/** One "Find it" suggestion (S5). A SUGGESTION only: the admin confirms every field and the server prices it. */
+/**
+ * "Buy from this store" (owner 2026-12-26): the admin confirms one SAVED search result. Only the link (which picks the
+ * saved result), the money the admin saw and confirmed, and ONE tick travel; store, name and picture come from the
+ * stored result. The tick's text covers all of approvePhotoGiftSchema's checks: exact product, age, allowed, recall today.
+ */
+export const buyFromStoreSchema = z.strictObject({
+  url: z.string().min(1).max(PRODUCT_URL_MAX),
+  listPriceCents: z.number().int().min(1).max(MAX_ONLINE_COST_CENTS),
+  taxShipCents: z.number().int().min(0).max(MAX_ONLINE_COST_CENTS),
+  checked: z.literal(true),
+});
+
+/** One store search suggestion (S5). A SUGGESTION only: the admin confirms it and the server prices it. */
 export type FindCandidate = {
   retailer: RetailerId;
   url: string;
   title: string;
-  /** What the page seemed to say. Never used as a price (owner: the AI never sets a price). */
+  /** What the page seemed to say. Fills the price box the admin confirms; never a price by itself (the AI never sets one). */
   priceCents: number | null;
   /** Only kept when it passes isRetailerImageUrl for this retailer. */
   imageUrl: string | null;

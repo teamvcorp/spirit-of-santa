@@ -419,3 +419,22 @@ Owner: "the upc should be checked in real time ... if it is not found in the mom
   present, and the request holds the name AND the scanned number. So no request exists that nobody can identify.
 - The database's words are never shown to the child (third-party text, sometimes wrong): admin hint only.
 - If many children get "take a picture" for ordinary toys, the free 90 a day is used up: see docs/vendor/upcitemdb.md.
+
+### Admin only confirms the store (owner 2026-12-26)
+Owner: "i would rather just confirm the store i will buy from and connect it to the product then it gets added to the db".
+- **The search runs by itself.** A saved snap starts it after the child's answer is sent (`after()` → `autoSearchRequest`);
+  the admin page starts it for waiting rows that never had one (3 at a time). It runs ONCE per request; a claim on
+  `search.startedAt` stops double (paid) searches; stuck for 10 minutes = may start again. "Search again" is the only
+  repeat. Site-wide limit unchanged: 100 searches a day, now shared by automatic ones.
+- **Results are kept** on the request (`search`, admin-only, `select: false`): product facts and allowlisted links only. They
+  are deleted with the request.
+- **"Buy from <store>"** (`buyFromStore`): the browser sends the chosen result's link, the two amounts and one tick; store,
+  name and picture come from the saved result. Exact match, shared in the Elf Shop, barcode saved. A store picture we
+  can't download never blocks it (saved without one).
+- **Price**: the box starts with the page's price (CHANGED: it used to stay empty). It is web text, so the admin compares and
+  confirms it; the server still computes the final price. Some stores (often Amazon, Walmart) show no price to the search:
+  then the box is empty and says so.
+- **One tick** covers the same promises as before (exact product, age, allowed, no recall); the recall date is today's. Never
+  pre-ticked, because Terms promise a recall check.
+- The long form stays under "Enter it myself" / "Not exactly this?" (close match → the parent is asked).
+- Test: `scripts/e2e/browser-snap-onetap.ts <family> <admin> [shots]` (24 checks, runs in the closed week).

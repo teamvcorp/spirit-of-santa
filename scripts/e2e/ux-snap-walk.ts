@@ -270,23 +270,16 @@ try {
       await row.waitFor({ timeout: 60_000 });
       await shot(ap, "admin-queue");
       await row.screenshot({ path: join(outDir, `${String(++n).padStart(2, "0")}-admin-one-request.png`) });
-      note(`D. Fields the admin fills to approve one gift: ${await row.locator('[data-testid="approve-form"] input:not([type=hidden]), [data-testid="approve-form"] select').count()}`);
-      await row.getByRole("button", { name: "Find it" }).click();
       const t0 = Date.now();
-      await row.locator('[data-testid="candidate"]').first().waitFor({ timeout: 60_000 });
-      note(`D. Find it answered in ${Date.now() - t0} ms (fake)`);
+      await row.locator('[data-testid="store-option"]').first().waitFor({ timeout: 60_000 });
+      note(`D. The store results were there after in ${Date.now() - t0} ms (fake)`);
       await row.screenshot({ path: join(outDir, `${String(++n).padStart(2, "0")}-admin-find-it-suggestions.png`) });
-      await row.locator('[data-testid="candidate"]').first().getByRole("button", { name: "Use this" }).click();
-      const form = row.locator('[data-testid="approve-form"]');
-      await form.locator('[name="imageUrl"]').fill("");
+      const form = row.locator('[data-testid="buy-form"]');
       await form.locator('[name="listPrice"]').fill("99.99");
       await form.locator('[name="taxShip"]').fill("8.00");
-      await form.locator('[name="exactMatch"]').check();
-      await form.locator('[name="ageSuitable"]').check();
-      await form.locator('[name="notBlocked"]').check();
-      await form.locator('[name="recallCheckedOn"]').fill(today);
+      await form.locator('[name="checked"]').check();
       await row.screenshot({ path: join(outDir, `${String(++n).padStart(2, "0")}-admin-approve-form-filled.png`) });
-      await form.getByRole("button", { name: "Approve and price" }).click();
+      await form.getByRole("button", { name: /^Buy from/ }).click();
       await ap.locator(`main:visible [data-testid="recent-row"][data-id="${String(reqs[0]!._id)}"]`).waitFor({ timeout: 60_000 });
       await shot(ap, "admin-after-approve");
       if (reqs[1]) {

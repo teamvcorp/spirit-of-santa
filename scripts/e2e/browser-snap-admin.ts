@@ -197,23 +197,25 @@ try {
   check("row shows the child's backed Christmas Magic (150)", (await row.locator('[data-testid="backed"]').innerText()).includes("150"));
   check("no Elf Shop item holds this barcode yet: the row has no 'already saved' line", (await row.locator('[data-testid="barcode-held"]').count()) === 0);
 
-  // ── 2. Find it (fake: pauses once, then 5 rows of which 3 are dropped) ─────────────────────────────────────────
-  await row.getByRole("button", { name: "Find it" }).click();
-  await row.locator('[data-testid="candidate"]').first().waitFor({ timeout: 60_000 });
+  // ── 2. The store search (2026-12-26: it runs by itself; here also "Search again"; fake: pauses once, then 5 rows of which 3 are dropped) ─────────────────────────────────────────
+  await row.locator('[data-testid="store-option"]').first().waitFor({ timeout: 60_000 });
+  await row.getByRole("button", { name: "Search again" }).click();
+  for (let i = 0; i < 60 && !(await AuditLog.exists({ targetId: rExact, action: "photo_gift.find", actorUserId: admin.id })); i++) await page.waitForTimeout(500);
   // Barcode database (UPCitemdb; the dev server answers with its fake): the admin sees what the number is, as a hint.
-  const says = row.locator('[data-testid="barcode-says"]');
-  check("Find it shows what the barcode database says the number is", (await says.getAttribute("data-found")) === "yes" && (await says.innerText()).includes("Acme Toys Robot Builder Kit 500"));
+  const says = row.locator('[data-testid="ai-upc-title"]');
+  await says.waitFor({ timeout: 30_000 });
+  check("Find it shows what the barcode database says the number is", (await says.innerText()).includes("Acme Toys Robot Builder Kit 500"));
   const looked = await PhotoGiftRequest.findOne({ kidId: kExact }).select("ai").lean();
   check("the lookup answer is kept on the request (asked once)", looked?.ai?.upcTitle === "Robot Builder Kit 500" && looked.ai.upcBrand === "Acme Toys" && looked.ai.upcCheckedAt instanceof Date);
-  const urls = await row.locator('[data-testid="candidate-url"]').allInnerTexts();
+  const urls = await row.locator('[data-testid="candidate-url"]').evaluateAll((els) => els.map((e) => (e as HTMLAnchorElement).href));
   check("Find it shows exactly the 2 allowlisted suggestions", JSON.stringify(urls) === JSON.stringify(FAKE_FIND.good.map((g) => g.url)), JSON.stringify(urls));
   const html = await page.content();
   check("look-alike / wrong-retailer / http-picture suggestions never reach the page", !html.includes("evil.example") && !html.includes("A-1") && !html.includes("A-2"));
-  const findAudit = await AuditLog.findOne({ targetId: rExact, action: "photo_gift.find" }).lean<{ actorUserId: unknown; details: { count: number; dropped: number; outcome: string; resumes: number } }>();
+  const findAudit = await AuditLog.findOne({ targetId: rExact, action: "photo_gift.find", actorUserId: admin.id }).lean<{ actorUserId: unknown; details: { count: number; dropped: number; outcome: string; resumes: number } }>();
   check("photo_gift.find audited by the admin with counts only", !!findAudit && String(findAudit.actorUserId) === admin.id && findAudit.details.count === 2 && findAudit.details.dropped === 3 && findAudit.details.resumes === 1, JSON.stringify(findAudit?.details));
 
-  // ── 3. Use this → prefilled form → approve (exact) → auto-added, fully funded ─────────────────────────────────
-  await row.locator('[data-testid="candidate"]').first().getByRole("button", { name: "Use this" }).click();
+  // ── 3. The long form (the one-confirm way is browser-snap-onetap.ts): prefilled form → approve (exact) → auto-added, fully funded ─────────────────────────────────
+  await row.getByRole("button", { name: "Not exactly this? Change the details" }).click();
   const form = row.locator('[data-testid="approve-form"]');
   check("Use this prefills retailer, link and name", (await form.locator('[name="retailer"]').inputValue()) === "lego" && (await form.locator('[name="productUrl"]').inputValue()) === FAKE_FIND.good[0].url && (await form.locator('[name="title"]').inputValue()) === FAKE_FIND.good[0].title);
   // S5 review: the page price is web-page text (untrusted): a hint only, the admin types the price.

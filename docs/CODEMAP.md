@@ -2578,3 +2578,6 @@ dollars per gift, but let that amount be set and changed in admin".
   `kids/[id]/snap/barcode-scanner.tsx` (camera UI), `submitSnap(..., { scanned })`, `SNAP_HINTS` (what to fix), E2E
   `scripts/e2e/browser-snap-scan.ts <familyUrl> [shots]`. Details: docs/plans/photo-gifts.md end.
 - **Real-time barcode check (2026-12-26)**: `packages/families/src/upc-identify.ts`, `submitSnap` step 4c, error `needPicture`.
+- **Admin confirms the store (2026-12-26)**: `autoSearchRequest`, `rowsToSearch`, `buyFromStore` in
+  `packages/families/src/photo-gift-admin.ts`; `PhotoGiftRequest.search`; `buyFromStoreSchema`; admin `photo-gifts/forms.tsx`
+  (`BuyForm`, `SearchAgain`). E2E `scripts/e2e/browser-snap-onetap.ts`. Details: docs/plans/photo-gifts.md end.

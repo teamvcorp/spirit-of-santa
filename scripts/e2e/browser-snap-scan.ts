@@ -42,7 +42,10 @@ async function cameraFile(dir: string, name: string, stripes: boolean) {
 
 const tag = randomBytes(4).toString("hex");
 const PW = `scan pass ${tag}`;
-const savedLookups = await RateLimit.collection.find({ key: { $regex: "^upclookup:" } }).toArray();
+// The barcode lookups + this computer's own daily snap counter (20 a day per address; a few runs would use it up).
+const LIMITS = { key: { $regex: "^(upclookup:|snap:ip:0:0:0:0::)" } };
+const savedLookups = await RateLimit.collection.find(LIMITS).toArray();
+await RateLimit.collection.deleteMany(LIMITS);
 const saved = await PlatformSettings.collection.findOne({ key: "platform" });
 const browsers: Browser[] = [];
 const missing: string[] = []; // texts we forgot to write + script errors on the page
@@ -153,7 +156,7 @@ try {
   for (const b of browsers) await b.close().catch(() => undefined);
   await PlatformSettings.collection.deleteOne({ key: "platform" });
   if (saved) await PlatformSettings.collection.insertOne(saved);
-  await RateLimit.collection.deleteMany({ key: { $regex: "^upclookup:" } });
+  await RateLimit.collection.deleteMany(LIMITS);
   if (savedLookups.length) await RateLimit.collection.insertMany(savedLookups);
   if (famId) {
     await PhotoGiftRequest.deleteMany({ familyId: famId });

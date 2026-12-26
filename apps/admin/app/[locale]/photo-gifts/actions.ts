@@ -5,13 +5,14 @@
  * kill switch, season, compare-and-set, audit) → refresh().
  *
  * Money: the admin types DOLLARS; parseDollarsToCents turns them into whole cents without float maths. The SERVER
- * computes the price from those cents (the AI's page price is never used).
+ * computes the price from those cents. ("Buy from this store" fills the price box with the page's price; what counts is
+ * the amount the admin saw there and confirmed.)
  */
 import { randomUUID } from "node:crypto";
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { requireRole } from "@repo/auth";
-import { approvePhotoGift, findForRequest, rejectPhotoGift, retryPhotoGift, type AddOutcome, type ApproveOutcome, type BarcodeBound, type BarcodeSays } from "@repo/families/photo-gift-admin";
+import { approvePhotoGift, buyFromStore, findForRequest, rejectPhotoGift, retryPhotoGift, type AddOutcome, type ApproveOutcome, type BarcodeBound, type BarcodeSays } from "@repo/families/photo-gift-admin";
 import { parseDollarsToCents } from "@repo/lib/format";
 import { formString } from "@repo/lib/form";
 import { OBJECT_ID_RE } from "@repo/lib/ids";
@@ -27,6 +28,7 @@ export async function findAction(_prev: FindState, fd: FormData): Promise<FindSt
   const id = idSchema.safeParse(formString(fd, "id"));
   if (!id.success) return { status: "error", error: "notFound", nonce: randomUUID() };
   const r = await findForRequest(admin.id, id.data);
+  refresh(); // the results are saved on the request: the page shows them from there
   return r.ok ? { status: "done", candidates: r.candidates, ...(r.barcode ? { barcode: r.barcode } : {}), nonce: randomUUID() } : { status: "error", error: r.error, ...(r.barcode ? { barcode: r.barcode } : {}), nonce: randomUUID() };
 }
 
@@ -112,6 +114,30 @@ export async function approveAction(_prev: ApproveState, fd: FormData): Promise<
   if (!r.ok) return err(r.error, r.detail && IMAGE_DETAIL.test(r.detail) ? r.detail : undefined);
   refresh();
   return { status: "done", outcome: r.outcome, barcodeBound: r.barcodeBound, nonce: randomUUID() };
+}
+
+/** "Buy from this store": which saved result, the confirmed money and the one tick. Echoed back on an error. */
+export type BuyValues = { url: string; listPrice: string; taxShip: string; checked: boolean };
+export type BuyState = Pick<ApproveState, "status" | "outcome" | "error" | "nonce"> & { values?: BuyValues };
+
+export async function buyAction(_prev: BuyState, fd: FormData): Promise<BuyState> {
+  const admin = await requireRole(authOptions, "admin");
+  const values: BuyValues = {
+    url: formString(fd, "url").slice(0, 600),
+    listPrice: formString(fd, "listPrice").trim().slice(0, 20),
+    taxShip: formString(fd, "taxShip").trim().slice(0, 20),
+    checked: formString(fd, "checked") === "yes",
+  };
+  const err = (error: NonNullable<BuyState["error"]>): BuyState => ({ status: "error", error, values, nonce: randomUUID() });
+  const id = idSchema.safeParse(formString(fd, "id"));
+  if (!id.success) return err("notFound");
+  const list = parseDollarsToCents(values.listPrice);
+  const taxShip = values.taxShip === "" ? 0 : parseDollarsToCents(values.taxShip);
+  if (list === null || taxShip === null) return err("invalid");
+  const r = await buyFromStore(admin.id, id.data, { url: values.url, listPriceCents: list, taxShipCents: taxShip, checked: values.checked });
+  if (!r.ok) return err(r.error);
+  refresh();
+  return { status: "done", outcome: r.outcome, nonce: randomUUID() };
 }
 
 export type RowState = { status: "idle" | "done" | "error"; outcome?: AddOutcome; error?: "invalid" | "notFound"; nonce?: string };

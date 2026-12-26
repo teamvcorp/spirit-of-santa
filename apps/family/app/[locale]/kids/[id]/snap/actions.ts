@@ -12,8 +12,10 @@
 import { randomUUID } from "node:crypto";
 import { headers } from "next/headers";
 import { refresh } from "next/cache";
+import { after } from "next/server";
 import { z } from "zod";
 import { clientIp } from "@repo/auth/rate-limit";
+import { autoSearchRequest } from "@repo/families/photo-gift-admin";
 import { submitSnap, type SnapError, type SnapResult } from "@repo/families/photo-gifts";
 import { OBJECT_ID_RE } from "@repo/lib/ids";
 import { BARCODE_INPUT_MAX, SNAP_MODES, type SnapHint, type SnapMatchKind, type SnapRejectReason } from "@repo/lib/photo-gifts";
@@ -53,6 +55,9 @@ export async function snapAction(_prev: SnapState, fd: FormData): Promise<SnapSt
   // Refresh on EVERY answer: a refused picture may also use one of today's tries, so "N more today" must update.
   refresh(); // + the wish list's "checking" tile + free slots
   if (!r.ok) return { status: "error", error: r.error, reason: r.reason, hint: r.hint, upc: r.upc ?? upc, nonce: randomUUID() };
+  // The elves' store search starts now, after this answer is sent: the child never waits for it (it never throws).
+  const saved = r.requestId;
+  if (saved) after(() => autoSearchRequest(saved));
   if (!r.match) return { status: "done", nonce: randomUUID() };
   // Copy field by field (never spread the service answer into the browser): only what the screen needs.
   const m = r.match;

@@ -403,7 +403,7 @@ export type SnapError = "notFound" | SnapBlock | "limit" | "badPhoto" | "busy" |
  * ok without `match` = today's answer: a request was saved and the elves will check it.
  * ok WITH `match` = the barcode match: NO request was saved (see ./snap-match.ts `SnapMatch` for the three kinds).
  */
-export type SnapResult = { ok: true; match?: SnapMatch } | { ok: false; error: SnapError; reason?: SnapRejectReason; /** what to fix in the next picture */ hint?: SnapHint; /** needPicture: the number to send along with the picture */ upc?: string };
+export type SnapResult = { ok: true; match?: SnapMatch; /** the saved request (server only: the store search starts from it) */ requestId?: string } | { ok: false; error: SnapError; reason?: SnapRejectReason; /** what to fix in the next picture */ hint?: SnapHint; /** needPicture: the number to send along with the picture */ upc?: string };
 export type { SnapMatch } from "./snap-match.ts";
 
 /**
@@ -545,7 +545,7 @@ export async function submitSnap(
       [{ actorUserId: parent.id, action: "photo_gift.submit", targetType: "photo_gift_request", targetId: String(req!._id), details: { kidId, category: result.fields.category, seasonYear: win.seasonYear, mode, ...(read ? { scanned: true } : {}), barcode: Boolean(ai.upc), ...(win.early ? { early: true } : {}) } }],
       { session },
     );
-    return { ok: true };
+    return { ok: true, requestId: String(req!._id) };
   });
   // Something changed during the AI call, so nothing was saved. A REAL, PAID AI call happened, so the FAMILY counter
   // always keeps the hit (S4 review): otherwise a parent could opt out (or fill the list) mid-call on purpose, get

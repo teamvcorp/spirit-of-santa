@@ -40,10 +40,6 @@ async function Content({ params }: { params: PageProps<"/[locale]/kids/[id]/snap
     <Card>
       <h1 className="mb-2 text-2xl font-bold">{t("title")}</h1>
       <p className="mb-2">{t("intro")}</p>
-      {/* Owner wording (EN+ES), always visible on the snap screen. */}
-      <p className="mb-4 text-sm font-semibold" data-testid="snap-disclosure">
-        {t("disclosure")}
-      </p>
       {/* "tooMany" (2 pictures being checked) and "full" (the list has no free place) are NOT errors and keep the form
           on screen (UX test + review 2026-12-25): both are what a child sees right after a SUCCESSFUL picture, so the
           "elves are checking" answer must stay; the pause is said in friendly words inside the form. Only off /
@@ -67,7 +63,12 @@ async function Content({ params }: { params: PageProps<"/[locale]/kids/[id]/snap
           <SnapForm kidId={kidId} leftToday={status.leftToday} paused={status.block === "tooMany" || status.block === "full" ? status.block : status.leftToday === 0 ? "limit" : null} />
         </>
       )}
-      <p className="mt-4 text-sm text-muted">{t("privacy")}</p>
+      {/* Owner wording (EN+ES), always on the snap screen. Small print UNDER the buttons since 2026-12-26: in bold at the
+          top it read like an answer to the picture ("this item cannot be a present"). */}
+      <p className="mt-4 text-sm text-muted" data-testid="snap-disclosure">
+        {t("disclosure")}
+      </p>
+      <p className="mt-2 text-sm text-muted">{t("privacy")}</p>
       <Link href={`/kids/${kidId}#wishlist`} className="mt-4 inline-block text-sm underline underline-offset-4">
         ← {status.early ? t("early.back") : t("back")}
       </Link>

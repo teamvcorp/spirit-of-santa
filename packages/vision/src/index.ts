@@ -14,7 +14,7 @@
  */
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
-import { barcodeOnlyName, checkedBarcode, type PhotoAiFields, type SnapMode, type SnapRejectReason } from "@repo/lib/photo-gifts";
+import { barcodeOnlyName, checkedBarcode, type PhotoAiFields, type SnapHint, type SnapMode, type SnapRejectReason } from "@repo/lib/photo-gifts";
 import { isJpeg } from "./jpeg.ts";
 import { BARCODE_INSTRUCTION, BARCODE_SCHEMA, BARCODE_SYSTEM, barcodeAnswerSchema, IDENTIFY_INSTRUCTION, IDENTIFY_SCHEMA, IDENTIFY_SYSTEM, identifyAnswerSchema, type IdentifyAnswer } from "./schema.ts";
 import { fakeVisionClient } from "./fake.ts";
@@ -77,7 +77,7 @@ export interface VisionMessagesClient {
 
 export type IdentifyResult =
   | { kind: "ok"; fields: PhotoAiFields & { model: string } }
-  | { kind: "reject"; reason: SnapRejectReason }
+  | { kind: "reject"; reason: SnapRejectReason; /** what to fix in the next picture, when we know */ hint?: SnapHint }
   | { kind: "busy" };
 
 /**
@@ -105,6 +105,8 @@ export function buildIdentifyRequest(jpegBase64: string, mode: SnapMode = "produ
   };
 }
 
+const unusable = (reason: SnapRejectReason, problem: SnapHint | "none"): IdentifyResult => ({ kind: "reject", reason, ...(problem === "none" ? {} : { hint: problem }) });
+
 /** Only a plain model id is kept (the model field is validated the same way). */
 const plainModel = (model: string) => (/^[a-z0-9.-]{1,60}$/.test(model) ? model : VISION_MODEL);
 
@@ -113,9 +115,10 @@ const plainModel = (model: string) => (/^[a-z0-9.-]{1,60}$/.test(model) ? model 
  * "try again". The other fields are fixed neutral words: we know nothing else about the picture. The admin finds out
  * what the number is ("Find it" asks the barcode database) and decides.
  */
-export function decideBarcode(raw: string, model: string): IdentifyResult {
+export function decideBarcode(raw: string, model: string, problem: SnapHint | "none" = "none"): IdentifyResult {
   const upc = checkedBarcode(raw);
-  if (!upc) return { kind: "reject", reason: "unsure" };
+  // Digits were read but the check digit is wrong: a misread, so the picture was not sharp or close enough.
+  if (!upc) return unusable("unsure", problem === "none" && raw ? "blurry" : problem);
   return {
     kind: "ok",
     fields: { category: "other", screenPhoto: false, brand: "", productName: barcodeOnlyName(upc), visibleIdentifiers: [], upc, ageGrade: "unknown", confidence: "high", model: plainModel(model) },
@@ -136,9 +139,9 @@ export function decide(a: IdentifyAnswer, model: string): IdentifyResult {
   // picture is usable even when no name could be read (a close-up of the stripes). A number that fails the check is
   // dropped and the picture is judged by the old rule, as if no barcode had been seen.
   const upc = checkedBarcode(a.barcode);
-  if (!upc && a.verdict === "not_product") return { kind: "reject", reason: "not_product" };
-  if (a.verdict === "multiple_products") return { kind: "reject", reason: "unsure" };
-  if (!upc && (a.verdict !== "product" || a.confidence === "low" || a.product_name === "")) return { kind: "reject", reason: "unsure" };
+  if (!upc && a.verdict === "not_product") return unusable("not_product", a.problem === "none" ? "no_product" : a.problem);
+  if (a.verdict === "multiple_products") return unusable("unsure", "many_products");
+  if (!upc && (a.verdict !== "product" || a.confidence === "low" || a.product_name === "")) return unusable("unsure", a.problem);
   return {
     kind: "ok",
     fields: {
@@ -238,7 +241,7 @@ export async function identifyProduct(jpeg: Uint8Array, { client, mode = "produc
   const model = typeof msg.model === "string" ? msg.model : VISION_MODEL;
   if (mode === "barcode") {
     const read = barcodeAnswerSchema.safeParse(raw);
-    return read.success ? decideBarcode(read.data.barcode, model) : { kind: "reject", reason: "unsure" };
+    return read.success ? decideBarcode(read.data.barcode, model, read.data.problem) : { kind: "reject", reason: "unsure" };
   }
   const parsed = identifyAnswerSchema.safeParse(raw);
   if (!parsed.success) return { kind: "reject", reason: "unsure" };

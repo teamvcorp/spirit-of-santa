@@ -40,7 +40,7 @@ We use **Embedded Checkout** (`@stripe/react-stripe-js` EmbeddedCheckout) = Stri
 - `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` (old browsers; CSP frame-ancestors is the modern one).
 - `Referrer-Policy: strict-origin-when-cross-origin`: other sites see only our origin, never token paths like
   /k/<token> or /reset-password?token=.
-- `Permissions-Policy: camera=(), microphone=(), geolocation=(), browsing-topics=()` (we use none of them).
+- `Permissions-Policy: camera=(), microphone=(), geolocation=(), browsing-topics=()` (we use none of them, except the family app: `camera=(self)` for the live barcode scanner, 2026-12-26).
 
 ## Vercel toolbar on PREVIEW deployments (source: https://vercel.com/docs/vercel-toolbar/managing-toolbar, fetched 2026-11-06)
 

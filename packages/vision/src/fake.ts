@@ -50,6 +50,7 @@ const GOOD = {
   barcode: "",
   age_grade: "6_8",
   confidence: "high",
+  problem: "none",
 };
 
 /** A response with only the fields our code reads (the real type has many more; cast on purpose: test double). */
@@ -89,7 +90,7 @@ export function fakeVisionClient() {
           const barcodeAsk = body.system === BARCODE_SYSTEM;
           const answer = (patch: Record<string, unknown>) => {
             const full = { ...GOOD, ...patch };
-            return message("end_turn", JSON.stringify(barcodeAsk ? { barcode: full.barcode } : full));
+            return message("end_turn", JSON.stringify(barcodeAsk ? { barcode: full.barcode, problem: full.barcode ? "none" : "no_barcode" } : full));
           };
           switch (width) {
             case W.person:
@@ -101,7 +102,7 @@ export function fakeVisionClient() {
             case W.notProduct:
               return answer({ verdict: "not_product", brand: "", product_name: "" });
             case W.unclear:
-              return answer({ verdict: "unclear", confidence: "low" });
+              return answer({ verdict: "unclear", confidence: "low", problem: "blurry" });
             case W.refusal:
               return message("refusal", null);
             case W.maxTokens:

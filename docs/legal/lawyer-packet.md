@@ -449,3 +449,5 @@ itself). The picture is still sent once and never stored by us. The AI no longer
 warns our team, who decide. Question: does this wording change need a new notice version (parents confirm again)?
 Also added 2026-12-26: a child may send a saved picture or a screenshot of a shop's page. The notices say that people in
 the shop's own pictures and an account name or delivery place on that page are ignored and never kept (not refused).
+Also added 2026-12-26: a live barcode scanner. The camera picture is read on the phone and never leaves it; only the
+barcode number is sent to us (no AI). The privacy notice says so.

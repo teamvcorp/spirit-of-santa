@@ -48,6 +48,7 @@ import {
   snapSeason,
   snapSeasonPending,
   type SnapConsentRecord,
+  type SnapHint,
   type SnapRejectReason,
 } from "@repo/lib/photo-gifts";
 import { neededCentipoints } from "@repo/lib/gift-cost";
@@ -55,7 +56,7 @@ import { DAY_MS } from "@repo/lib/time";
 import { photoGiftsSwitchOn } from "@repo/payments/settings";
 import { ImageUploadError, processVisionPhoto } from "@repo/storage/images";
 import { getSeasonState } from "@repo/stores/season";
-import { identifyProduct, type VisionMessagesClient } from "@repo/vision";
+import { decideBarcode, identifyProduct, type VisionMessagesClient } from "@repo/vision";
 import type { SnapMode } from "@repo/lib/photo-gifts";
 import { tryBarcodeMatch, type SnapMatch } from "./snap-match.ts";
 import { backedAvailableCentipoints } from "@repo/wishlists/backing";
@@ -397,7 +398,7 @@ export type SnapError = "notFound" | SnapBlock | "limit" | "badPhoto" | "busy" |
  * ok without `match` = today's answer: a request was saved and the elves will check it.
  * ok WITH `match` = the barcode match: NO request was saved (see ./snap-match.ts `SnapMatch` for the three kinds).
  */
-export type SnapResult = { ok: true; match?: SnapMatch } | { ok: false; error: SnapError; reason?: SnapRejectReason };
+export type SnapResult = { ok: true; match?: SnapMatch } | { ok: false; error: SnapError; reason?: SnapRejectReason; /** what to fix in the next picture */ hint?: SnapHint };
 export type { SnapMatch } from "./snap-match.ts";
 
 /**
@@ -407,11 +408,13 @@ export type { SnapMatch } from "./snap-match.ts";
  * `mode` = which camera button. It is written to the audit row AND it gates the barcode match: only "barcode" may
  * take the shortcut. It is a client value; @repo/lib/photo-gifts SNAP_MODES explains why trusting it is safe (a lie
  * can only choose the careful path, or gain nothing).
+ * LIVE SCANNER (2026-12-26): instead of a picture the caller may pass `{ scanned: "<number>" }`, read on the phone. The
+ * check digit is verified here, there is no picture and NO AI call; every other rule below is the same.
  */
 export async function submitSnap(
   parent: Parent,
   rawKidId: string,
-  photo: Blob,
+  photo: Blob | { scanned: string },
   { ip, now = new Date(), client, mode = "product" }: { ip: string; now?: Date; client?: VisionMessagesClient; /** which camera button (audit row + the barcode match: only "barcode" may take the shortcut) */ mode?: SnapMode },
 ): Promise<SnapResult> {
   // 1. Cheap checks first (nothing counted yet).
@@ -421,7 +424,9 @@ export async function submitSnap(
   const status = await snapStatus(parent, kidId, now);
   if (!status) return { ok: false, error: "notFound" };
   if (status.block) return { ok: false, error: status.block };
-  if (photo.size === 0 || photo.size > PHOTO_GIFT_MAX_BYTES) return { ok: false, error: "badPhoto" };
+  const read = "scanned" in photo ? decideBarcode(photo.scanned, "phone-scanner") : null;
+  if (read && read.kind !== "ok") return { ok: false, error: "badPhoto" };
+  if (!("scanned" in photo) && (photo.size === 0 || photo.size > PHOTO_GIFT_MAX_BYTES)) return { ok: false, error: "badPhoto" };
 
   // 2. Daily limits, RESERVED before the AI call (parallel snaps can't slip past). Any one over → give all back.
   const taken: { undo: () => Promise<void> }[] = [];
@@ -432,7 +437,8 @@ export async function submitSnap(
     [`snap:kid:${kidId}`, PHOTO_GIFT_PER_KID_DAY],
     [`snap:family:${fid}`, PHOTO_GIFT_PER_FAMILY_DAY],
     [`snap:ip:${ipKey(ip)}`, PHOTO_GIFT_PER_IP_DAY],
-    [`snap:ai:all`, PHOTO_GIFT_AI_CALLS_PER_DAY],
+    // The whole-site cap guards the AI bill: a scanned number costs nothing, so it doesn't use it up.
+    ...(read ? [] : [[`snap:ai:all`, PHOTO_GIFT_AI_CALLS_PER_DAY] as const]),
   ] as const) {
     const t = await takeRateLimit(key, limit, DAY_SECONDS);
     taken.push(t);
@@ -444,9 +450,9 @@ export async function submitSnap(
   const [kidHit, familyHit] = taken;
 
   // 3. Re-encode in memory (EXIF/GPS gone, ≤1568 px JPEG). A broken file isn't the child's daily try.
-  let jpeg: Buffer | null;
+  let jpeg: Buffer | null = null;
   try {
-    jpeg = await processVisionPhoto(photo, { maxBytes: PHOTO_GIFT_MAX_BYTES, maxEdgePx: PHOTO_GIFT_MAX_EDGE_PX });
+    if (!("scanned" in photo)) jpeg = await processVisionPhoto(photo, { maxBytes: PHOTO_GIFT_MAX_BYTES, maxEdgePx: PHOTO_GIFT_MAX_EDGE_PX });
   } catch (e) {
     await undoAll();
     if (e instanceof ImageUploadError) return { ok: false, error: "badPhoto" };
@@ -454,7 +460,7 @@ export async function submitSnap(
   }
 
   // 4. ONE AI call, then the photo is DROPPED: `jpeg` is cleared and never stored, logged or returned.
-  const result = await identifyProduct(jpeg, { client, mode });
+  const result = read ?? (await identifyProduct(jpeg!, { client, mode }));
   jpeg = null;
   if (result.kind === "busy") {
     // Owner rule: an outage never uses up the child's (or family's) snaps. The IP and whole-site counters keep the
@@ -464,8 +470,11 @@ export async function submitSnap(
   }
   if (result.kind === "reject") {
     // Anonymous: the child's id + the reason enum. Nothing about the photo.
-    await AuditLog.create({ actorUserId: parent.id, action: "photo_gift.ai_reject", targetType: "kid", targetId: kidId, details: { reason: result.reason } });
-    return { ok: false, error: "reject", reason: result.reason };
+    await AuditLog.create({ actorUserId: parent.id, action: "photo_gift.ai_reject", targetType: "kid", targetId: kidId, details: { reason: result.reason, ...(result.hint ? { hint: result.hint } : {}) } });
+    // We told the child what to fix, so trying again must be possible: their own daily try comes back. The FAMILY
+    // counter keeps the hit (a real, paid AI call), so retries stay bounded by PHOTO_GIFT_PER_FAMILY_DAY.
+    if (result.hint) await undoAll([kidHit!]);
+    return { ok: false, error: "reject", reason: result.reason, hint: result.hint };
   }
 
   // 4b. BARCODE MATCH (docs/plans/upc-match.md Part B). The barcode button + an open season + a checked number that
@@ -506,7 +515,7 @@ export async function submitSnap(
     const [req] = await PhotoGiftRequest.create([{ familyId: fid, kidId, seasonYear: win.seasonYear, status: "pending_admin", ai: result.fields }], { session });
     // `early` + the year in the audit row: an admin can later see WHY a December request carries next year's number.
     await AuditLog.create(
-      [{ actorUserId: parent.id, action: "photo_gift.submit", targetType: "photo_gift_request", targetId: String(req!._id), details: { kidId, category: result.fields.category, seasonYear: win.seasonYear, mode, barcode: Boolean(result.fields.upc), ...(win.early ? { early: true } : {}) } }],
+      [{ actorUserId: parent.id, action: "photo_gift.submit", targetType: "photo_gift_request", targetId: String(req!._id), details: { kidId, category: result.fields.category, seasonYear: win.seasonYear, mode, ...(read ? { scanned: true } : {}), barcode: Boolean(result.fields.upc), ...(win.early ? { early: true } : {}) } }],
       { session },
     );
     return { ok: true };

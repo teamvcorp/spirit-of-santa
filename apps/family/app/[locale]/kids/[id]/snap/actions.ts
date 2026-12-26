@@ -6,17 +6,17 @@
  * Zod here only checks the shape. The photo is passed straight to the service and never stored.
  *
  * Barcode match (docs/plans/upc-match.md Part B): the answer may carry `match` = the snapped barcode is a toy already
- * in the Elf Shop. The form sends NO barcode number and NO item id: the number is read from the picture on the server,
- * and the item id in the answer comes from the server's own lookup.
+ * in the Elf Shop. The form never sends an item id: that comes from the server's own lookup. The live scanner
+ * (2026-12-26) sends the barcode NUMBER instead of a picture; the server verifies it (why that is safe: SNAP_MODES).
  */
 import { randomUUID } from "node:crypto";
 import { headers } from "next/headers";
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { clientIp } from "@repo/auth/rate-limit";
-import { submitSnap, type SnapError } from "@repo/families/photo-gifts";
+import { submitSnap, type SnapError, type SnapResult } from "@repo/families/photo-gifts";
 import { OBJECT_ID_RE } from "@repo/lib/ids";
-import { SNAP_MODES, type SnapMatchKind, type SnapRejectReason } from "@repo/lib/photo-gifts";
+import { BARCODE_INPUT_MAX, SNAP_MODES, type SnapHint, type SnapMatchKind, type SnapRejectReason } from "@repo/lib/photo-gifts";
 import { requireParent } from "@/lib/parent";
 
 /**
@@ -28,19 +28,29 @@ import { requireParent } from "@/lib/parent";
  * action: it throws). The form is a client component on that route, so it knows (`useLocale`).
  */
 export type SnapMatchView = { kind: SnapMatchKind; name?: string; nameEs?: string | null; itemId?: string; waitingForPrice?: boolean };
-export type SnapState = { status: "idle" | "done" | "error"; error?: SnapError; reason?: SnapRejectReason; match?: SnapMatchView; nonce?: string };
+export type SnapState = { status: "idle" | "done" | "error"; error?: SnapError; reason?: SnapRejectReason; hint?: SnapHint; match?: SnapMatchView; nonce?: string };
 
 // mode = which camera button (barcode first, owner 2026-12-25). Anything unknown counts as a picture of the present.
 const schema = z.object({ kidId: z.string().regex(OBJECT_ID_RE), photo: z.instanceof(Blob), mode: z.enum(SNAP_MODES).catch("product") });
 
+const scanSchema = z.object({ kidId: z.string().regex(OBJECT_ID_RE), upc: z.string().min(1).max(BARCODE_INPUT_MAX) });
+
 export async function snapAction(_prev: SnapState, fd: FormData): Promise<SnapState> {
   const parent = await requireParent();
-  const parsed = schema.safeParse({ kidId: fd.get("kidId"), photo: fd.get("photo"), mode: fd.get("mode") });
-  if (!parsed.success) return { status: "error", error: "badPhoto", nonce: randomUUID() };
-  const r = await submitSnap(parent, parsed.data.kidId, parsed.data.photo, { ip: clientIp(await headers()), mode: parsed.data.mode });
-  // Refresh on EVERY answer: a refused picture also uses one of today's tries, so "N more today" must update.
+  const ip = clientIp(await headers());
+  let r: SnapResult;
+  if (fd.has("upc")) {
+    const scan = scanSchema.safeParse({ kidId: fd.get("kidId"), upc: fd.get("upc") });
+    if (!scan.success) return { status: "error", error: "badPhoto", nonce: randomUUID() };
+    r = await submitSnap(parent, scan.data.kidId, { scanned: scan.data.upc }, { ip, mode: "barcode" });
+  } else {
+    const parsed = schema.safeParse({ kidId: fd.get("kidId"), photo: fd.get("photo"), mode: fd.get("mode") });
+    if (!parsed.success) return { status: "error", error: "badPhoto", nonce: randomUUID() };
+    r = await submitSnap(parent, parsed.data.kidId, parsed.data.photo, { ip, mode: parsed.data.mode });
+  }
+  // Refresh on EVERY answer: a refused picture may also use one of today's tries, so "N more today" must update.
   refresh(); // + the wish list's "checking" tile + free slots
-  if (!r.ok) return { status: "error", error: r.error, reason: r.reason, nonce: randomUUID() };
+  if (!r.ok) return { status: "error", error: r.error, reason: r.reason, hint: r.hint, nonce: randomUUID() };
   if (!r.match) return { status: "done", nonce: randomUUID() };
   // Copy field by field (never spread the service answer into the browser): only what the screen needs.
   const m = r.match;

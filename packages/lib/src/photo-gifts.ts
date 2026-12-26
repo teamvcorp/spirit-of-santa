@@ -187,6 +187,13 @@ export const SNAP_REJECT_REASONS = ["person", "personal_text", "not_product", "u
 export type SnapRejectReason = (typeof SNAP_REJECT_REASONS)[number];
 
 /**
+ * WHAT TO FIX in the next picture (owner 2026-12-26: "give corrective feedback to user so the next image is
+ * corrected"). The AI picks one of these fixed words; the child sees our own EN/ES sentence for it, never AI text.
+ */
+export const SNAP_HINTS = ["no_barcode", "wrong_code", "too_far", "blurry", "too_dark", "glare", "cut_off", "many_products", "no_product"] as const;
+export type SnapHint = (typeof SNAP_HINTS)[number];
+
+/**
  * Barcode first (owner 2026-12-25): which camera button the child used. "barcode" = the stripes with numbers on the
  * box (preferred: one number = one exact product, easy for the admin to verify), "product" = the present itself.
  *
@@ -196,9 +203,10 @@ export type SnapRejectReason = (typeof SNAP_REJECT_REASONS)[number];
  * ALWAYS skips it and goes to the admin queue as before.
  * Teaching note: `mode` comes from the browser, and the house rule is "never trust client values". It is safe here
  * because of which way a lie can push: saying "product" only ever picks the careful path (a person checks), and
- * saying "barcode" gains nothing by itself: the number still has to be read from the picture by the server's AI call,
- * pass the check digit, and equal a number an admin saved on exactly one Elf Shop item. The client never sends the
- * number or an item id. Every other rule (limits, consent, slots, money) is the same for both buttons.
+ * saying "barcode" gains nothing by itself: the number must pass the check digit and equal a number an admin saved on
+ * exactly one Elf Shop item. Since 2026-12-26 the live scanner sends the NUMBER itself (read on the phone). A made-up
+ * number gains nothing either: it can only add a toy the child could add with the shop's own "Add" button, by the same
+ * money and slot rules, or put a request in the queue that an admin looks up. Every other rule (limits, consent, slots, money) is the same for both buttons.
  */
 export const SNAP_MODES = ["barcode", "product"] as const;
 export type SnapMode = (typeof SNAP_MODES)[number];

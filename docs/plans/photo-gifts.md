@@ -399,3 +399,14 @@ Third button `snap-input-gallery` = a file input WITHOUT `capture` (that attribu
 The prompt treats a shop-page screenshot as its ONE main product and ignores suggested products, people in the shop's
 own pictures and account / delivery names (never copied). A letter with a name and address is still refused. Real AI
 check with made-up pictures: 2 shop pages accepted with the right name, 1 letter refused. Notices reworded EN/ES.
+
+### Live scanner + "what to fix" answers (owner 2026-12-26)
+- **Scanner**: `barcode-scanner.tsx` shows the camera in the page; our own reader (`@repo/lib/barcode-scan`, no library:
+  iPhone Safari has no BarcodeDetector) looks ~8x a second ON THE PHONE. Same number twice = sent by itself. Only the
+  digits go to the server (`submitSnap(parent, kid, { scanned })`): no picture, no AI call, check digit re-verified; the
+  kid / family / IP daily limits still apply. The site's camera policy is `camera=(self)` for the family app only.
+  Backup: "Take a picture of the barcode" (one still picture, read by the AI).
+- **What to fix**: the AI answers with one fixed word (`SNAP_HINTS`), shown as our own EN/ES sentence
+  (`Snap.errors.hints`). A refused picture WITH a hint gives the child's daily try back; the family's 10 a day still counts.
+- Test: `scripts/e2e/browser-snap-scan.ts` (fake camera file with a real UPC; runs in the closed week). Not proven by
+  tests: focus and light on a real phone.

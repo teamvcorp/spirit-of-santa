@@ -82,7 +82,7 @@
       },
       "snap": {
         "title": "Snap a Gift (pictures of presents)",
-        "body": "Snap a Gift is OFF unless you turn it on for a child in the parent area (behind your parent PIN). You can turn it off for that child at any time, in the same place; that also cancels any pictures still being checked.\nWhen it is on, your child can take a picture of a present they found. Our server cleans the picture (location and camera details removed) and sends it ONCE to our AI service provider, Anthropic, which checks it for safety and names the product. Spirit of Santa NEVER stores the picture: not in our database, our files or our logs, and our team never sees it. Anthropic works for us as a service provider: it may keep a request for a short time for safety and abuse checks, and it does not use it to train AI. For a barcode picture we only ask for the barcode number; everything else in the picture is ignored, and the picture is dropped at once. A picture of the present itself that shows a person or personal writing (like a name or an address) is refused and dropped at once. In a screenshot of a shop's page we ignore the people in the shop's own pictures and any account name or delivery place at the top of the page, and we never keep them.\nWhat we keep: only the checked product words (brand, product name, model number, barcode number, age range and type of product), the request's status, and what our team found (retailer, product link, price and the seller's product picture). Nothing else from the picture. If the picture shows a barcode, our team may send only the barcode number (nothing about your child or family) to a barcode database, UPCitemdb, to look up the product's name, and we keep the name it returns with the request.\nHow long: a request that we can't make, that expires or that you cancel is deleted {days} days after it closes. A request that became a gift is deleted {days} days after the gift is sent to you, together with the retailer, product link and seller's picture we kept to buy it; the gift itself (its name and price) stays in your child's gift history, like every other gift, until you delete the child or your account. Deleting a child or your account deletes their requests at once. Your data download (parent area) lists every request.\nKids' favorites: a present our team approves may also be offered to all children as a \"Kids' favorite\". It never shows who asked for it. We only ever show a total (\"wished by 12 kids\"), and only once at least {min} children wished for it.\nYour child never sees text written by the AI: only our fixed messages and product names our team checked."
+        "body": "Snap a Gift is OFF unless you turn it on for a child in the parent area (behind your parent PIN). You can turn it off for that child at any time, in the same place; that also cancels any pictures still being checked.\nWhen it is on, your child can take a picture of a present they found. Our server cleans the picture (location and camera details removed) and sends it ONCE to our AI service provider, Anthropic, which checks it for safety and names the product. Spirit of Santa NEVER stores the picture: not in our database, our files or our logs, and our team never sees it. Anthropic works for us as a service provider: it may keep a request for a short time for safety and abuse checks, and it does not use it to train AI. If your child uses the live barcode scanner, the camera picture never leaves the phone: the phone reads the barcode, and only its number is sent to us. For a barcode picture we only ask for the barcode number; everything else in the picture is ignored, and the picture is dropped at once. A picture of the present itself that shows a person or personal writing (like a name or an address) is refused and dropped at once. In a screenshot of a shop's page we ignore the people in the shop's own pictures and any account name or delivery place at the top of the page, and we never keep them.\nWhat we keep: only the checked product words (brand, product name, model number, barcode number, age range and type of product), the request's status, and what our team found (retailer, product link, price and the seller's product picture). Nothing else from the picture. If the picture shows a barcode, our team may send only the barcode number (nothing about your child or family) to a barcode database, UPCitemdb, to look up the product's name, and we keep the name it returns with the request.\nHow long: a request that we can't make, that expires or that you cancel is deleted {days} days after it closes. A request that became a gift is deleted {days} days after the gift is sent to you, together with the retailer, product link and seller's picture we kept to buy it; the gift itself (its name and price) stays in your child's gift history, like every other gift, until you delete the child or your account. Deleting a child or your account deletes their requests at once. Your data download (parent area) lists every request.\nKids' favorites: a present our team approves may also be offered to all children as a \"Kids' favorite\". It never shows who asked for it. We only ever show a total (\"wished by 12 kids\"), and only once at least {min} children wished for it.\nYour child never sees text written by the AI: only our fixed messages and product names our team checked."
       },
       "helpers": {
         "title": "Good-deed helpers and requests",
@@ -1076,7 +1076,7 @@
   },
   "Snap": {
     "title": "Snap a gift",
-    "intro": "Found a present you love? Take a picture of the barcode on its box, and Santa's elves will try to find it.",
+    "intro": "Found a present you love? Scan the barcode on its box, and Santa's elves will try to find it.",
     "tip": "Only the present in the picture: no people, and nothing with your name or address on it. Words on the box are fine!",
     "disclosure": "Not every present can be made with Christmas Magic. If Spirit of Santa can't get it, it won't show up on the wish list.",
     "privacy": "We never keep your picture. A computer helper (AI) looks at it once to name the present, then we let it go.",
@@ -1087,7 +1087,7 @@
       "full": "Your wish list is full, so there's no room for another picture right now.",
       "limit": "That's all your pictures for now. You can send more later!"
     },
-    "chooseBarcode": "Take a picture of the barcode",
+    "chooseBarcode": "Scanner not working? Take a picture of the barcode",
     "barcodeHint": "The barcode is the stripes with numbers under them, on the back or bottom of the box. It helps the elves find the exact present.",
     "choosePresent": "No barcode? Take a picture of the present",
     "chooseGallery": "Pick from my photos or screenshots",
@@ -1128,6 +1128,17 @@
         "not_product": "We couldn't tell what that is. Try again closer up, in good light.",
         "unsure": "We couldn't tell what that is. Try again closer up, in good light.",
         "refusal": "We couldn't tell what that is. Try again closer up, in good light."
+      },
+      "hints": {
+        "no_barcode": "We didn't see a barcode. Turn the box over and look for the stripes with numbers under them, then take the picture again.",
+        "wrong_code": "That's a different code. Look for the straight stripes with 12 or 13 numbers under them, not the square one or the serial number.",
+        "too_far": "Almost! It's too small to read. Move closer so it fills most of the picture.",
+        "blurry": "Almost! The picture is blurry. Hold still, wait for the camera to focus, then snap.",
+        "too_dark": "It's too dark to see. Turn on a light or go somewhere brighter, then try again.",
+        "glare": "There's a shiny spot in the way. Tilt the box a little and try again.",
+        "cut_off": "Part of it is cut off. Move back a little so all of it is in the picture.",
+        "many_products": "We see more than one present. Take a picture with just the one you want.",
+        "no_product": "We didn't see a present. Put it in the middle of the picture and try again."
       }
     },
     "parent": {
@@ -1170,6 +1181,21 @@
       "waitingItem": "For {name}: {title}. Costs {magic} Christmas Magic.",
       "waitingEarly": "This one is for next Christmas: it can go on the wish list from January 1, when the new season opens.",
       "wrapIncluded": "Each amount includes {points} Christmas Magic for gift wrapping. You can turn gift wrapping off further down this page."
+    },
+    "scan": {
+      "open": "Scan the barcode",
+      "view": "Camera view for scanning a barcode",
+      "close": "Close the camera",
+      "noCamera": "We couldn't open the camera. Allow the camera for this site in your phone's settings, or take a picture of the barcode below.",
+      "private": "The camera picture stays on your phone. Only the barcode number is sent.",
+      "tips": {
+        "aim": "Put the stripes inside the box. It snaps by itself!",
+        "closer": "Move a little closer, so the stripes fill the box.",
+        "farther": "Looks blurry? Move back a little and let the camera focus.",
+        "glare": "Shiny spot? Tilt the box a little.",
+        "steady": "Hold still. Make sure you can see all the stripes, from end to end.",
+        "dark": "It's too dark. Turn on a light or go somewhere brighter."
+      }
     }
   },
   "DeedOffers": {

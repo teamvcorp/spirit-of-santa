@@ -82,7 +82,7 @@
       },
       "snap": {
         "title": "Foto de un regalo (fotos de regalos)",
-        "body": "Foto de un regalo está DESACTIVADA a menos que la actives para un niño en el área de padres (protegida con tu PIN de padre). Puedes desactivarla para ese niño cuando quieras, en el mismo lugar; eso también cancela las fotos que aún se estén revisando.\nCuando está activada, tu hijo puede tomar una foto de un regalo que encontró. Nuestro servidor limpia la foto (quita la ubicación y los datos de la cámara) y la envía UNA sola vez a nuestro proveedor de servicios de IA, Anthropic, que la revisa por seguridad e identifica el producto. Spirit of Santa NUNCA guarda la foto: ni en nuestra base de datos, ni en nuestros archivos, ni en nuestros registros, y nuestro equipo nunca la ve. Anthropic trabaja para nosotros como proveedor de servicios: puede conservar una solicitud por poco tiempo para controles de seguridad y abuso, y no la usa para entrenar IA. De una foto de un código de barras solo pedimos el número del código; todo lo demás en la foto se ignora y la foto se descarta de inmediato. Una foto del regalo en sí que muestra a una persona o datos personales escritos (como un nombre o una dirección) se rechaza y se descarta de inmediato. En una captura de pantalla de la página de una tienda, ignoramos a las personas de las fotos de la propia tienda y cualquier nombre de cuenta o lugar de entrega que aparezca en la página, y nunca los guardamos.\nLo que guardamos: solo las palabras revisadas del producto (marca, nombre del producto, número de modelo, número del código de barras, rango de edad y tipo de producto), el estado de la solicitud y lo que encontró nuestro equipo (tienda, enlace del producto, precio y la foto del producto del vendedor). Nada más de la foto. Si la foto muestra un código de barras, nuestro equipo puede enviar solo el número del código de barras (nada sobre tu hijo o tu familia) a una base de datos de códigos de barras, UPCitemdb, para buscar el nombre del producto, y guardamos con la solicitud el nombre que devuelve.\nPor cuánto tiempo: una solicitud que no podemos cumplir, que vence o que cancelas se borra {days} días después de cerrarse. Una solicitud que se convirtió en regalo se borra {days} días después de enviarte el regalo, junto con la tienda, el enlace del producto y la foto del vendedor que guardamos para comprarlo; el regalo en sí (su nombre y precio) queda en el historial de regalos de tu hijo, como cualquier otro regalo, hasta que elimines al niño o tu cuenta. Eliminar a un niño o tu cuenta borra sus solicitudes de inmediato. La descarga de tus datos (área de padres) muestra cada solicitud.\nFavoritos de los niños: un regalo que nuestro equipo aprueba también puede ofrecerse a todos los niños como \"Favorito de los niños\". Nunca muestra quién lo pidió. Solo mostramos un total (\"lo desean 12 niños\") y solo cuando al menos {min} niños lo desean.\nTu hijo nunca ve texto escrito por la IA: solo nuestros mensajes fijos y nombres de productos que revisó nuestro equipo."
+        "body": "Foto de un regalo está DESACTIVADA a menos que la actives para un niño en el área de padres (protegida con tu PIN de padre). Puedes desactivarla para ese niño cuando quieras, en el mismo lugar; eso también cancela las fotos que aún se estén revisando.\nCuando está activada, tu hijo puede tomar una foto de un regalo que encontró. Nuestro servidor limpia la foto (quita la ubicación y los datos de la cámara) y la envía UNA sola vez a nuestro proveedor de servicios de IA, Anthropic, que la revisa por seguridad e identifica el producto. Spirit of Santa NUNCA guarda la foto: ni en nuestra base de datos, ni en nuestros archivos, ni en nuestros registros, y nuestro equipo nunca la ve. Anthropic trabaja para nosotros como proveedor de servicios: puede conservar una solicitud por poco tiempo para controles de seguridad y abuso, y no la usa para entrenar IA. Si tu hijo usa el escáner de códigos de barras en vivo, la imagen de la cámara nunca sale del teléfono: el teléfono lee el código y solo nos envía su número. De una foto de un código de barras solo pedimos el número del código; todo lo demás en la foto se ignora y la foto se descarta de inmediato. Una foto del regalo en sí que muestra a una persona o datos personales escritos (como un nombre o una dirección) se rechaza y se descarta de inmediato. En una captura de pantalla de la página de una tienda, ignoramos a las personas de las fotos de la propia tienda y cualquier nombre de cuenta o lugar de entrega que aparezca en la página, y nunca los guardamos.\nLo que guardamos: solo las palabras revisadas del producto (marca, nombre del producto, número de modelo, número del código de barras, rango de edad y tipo de producto), el estado de la solicitud y lo que encontró nuestro equipo (tienda, enlace del producto, precio y la foto del producto del vendedor). Nada más de la foto. Si la foto muestra un código de barras, nuestro equipo puede enviar solo el número del código de barras (nada sobre tu hijo o tu familia) a una base de datos de códigos de barras, UPCitemdb, para buscar el nombre del producto, y guardamos con la solicitud el nombre que devuelve.\nPor cuánto tiempo: una solicitud que no podemos cumplir, que vence o que cancelas se borra {days} días después de cerrarse. Una solicitud que se convirtió en regalo se borra {days} días después de enviarte el regalo, junto con la tienda, el enlace del producto y la foto del vendedor que guardamos para comprarlo; el regalo en sí (su nombre y precio) queda en el historial de regalos de tu hijo, como cualquier otro regalo, hasta que elimines al niño o tu cuenta. Eliminar a un niño o tu cuenta borra sus solicitudes de inmediato. La descarga de tus datos (área de padres) muestra cada solicitud.\nFavoritos de los niños: un regalo que nuestro equipo aprueba también puede ofrecerse a todos los niños como \"Favorito de los niños\". Nunca muestra quién lo pidió. Solo mostramos un total (\"lo desean 12 niños\") y solo cuando al menos {min} niños lo desean.\nTu hijo nunca ve texto escrito por la IA: solo nuestros mensajes fijos y nombres de productos que revisó nuestro equipo."
       },
       "helpers": {
         "title": "Ayudantes de buenas acciones y solicitudes",
@@ -1076,7 +1076,7 @@
   },
   "Snap": {
     "title": "Foto de un regalo",
-    "intro": "¿Encontraste un regalo que te encanta? Toma una foto del código de barras de su caja y los duendes de Santa intentarán encontrarlo.",
+    "intro": "¿Encontraste un regalo que te encanta? Escanea el código de barras de su caja y los duendes de Santa intentarán encontrarlo.",
     "tip": "Solo el regalo en la foto: sin personas, y sin nada que tenga tu nombre o tu dirección. ¡Las palabras de la caja están bien!",
     "disclosure": "No todos los regalos se pueden hacer con Magia Navideña. Si Spirit of Santa no lo puede conseguir, no aparecerá en la lista de deseos.",
     "privacy": "Nunca guardamos tu foto. Un ayudante de computadora (IA) la mira una sola vez para saber qué regalo es, y listo.",
@@ -1087,7 +1087,7 @@
       "full": "Tu lista de deseos está llena, así que por ahora no hay lugar para otra foto.",
       "limit": "Ya enviaste todas tus fotos por ahora. ¡Más tarde podrás enviar más!"
     },
-    "chooseBarcode": "Toma una foto del código de barras",
+    "chooseBarcode": "¿No funciona el escáner? Toma una foto del código de barras",
     "barcodeHint": "El código de barras son las rayas con números debajo, en la parte de atrás o de abajo de la caja. Ayuda a los duendes a encontrar el regalo exacto.",
     "choosePresent": "¿No hay código de barras? Toma una foto del regalo",
     "chooseGallery": "Elige de mis fotos o capturas de pantalla",
@@ -1128,6 +1128,17 @@
         "not_product": "No pudimos ver qué es. Inténtalo otra vez más de cerca y con buena luz.",
         "unsure": "No pudimos ver qué es. Inténtalo otra vez más de cerca y con buena luz.",
         "refusal": "No pudimos ver qué es. Inténtalo otra vez más de cerca y con buena luz."
+      },
+      "hints": {
+        "no_barcode": "No vimos un código de barras. Voltea la caja, busca las rayas con números debajo y toma la foto otra vez.",
+        "wrong_code": "Ese es otro código. Busca las rayas derechas con 12 o 13 números debajo, no el código cuadrado ni el número de serie.",
+        "too_far": "¡Casi! Se ve muy pequeño. Acércate para que llene casi toda la foto.",
+        "blurry": "¡Casi! La foto salió borrosa. No te muevas, espera a que la cámara enfoque y toma la foto.",
+        "too_dark": "Está muy oscuro. Prende una luz o ve a un lugar con más luz e inténtalo otra vez.",
+        "glare": "Hay un reflejo que lo tapa. Inclina un poco la caja e inténtalo otra vez.",
+        "cut_off": "Una parte quedó fuera. Aléjate un poco para que salga completo en la foto.",
+        "many_products": "Vemos más de un regalo. Toma una foto solo del que quieres.",
+        "no_product": "No vimos un regalo. Ponlo en el centro de la foto e inténtalo otra vez."
       }
     },
     "parent": {
@@ -1170,6 +1181,21 @@
       "waitingItem": "Para {name}: {title}. Cuesta {magic} de Magia Navideña.",
       "waitingEarly": "Este es para la próxima Navidad: se puede agregar a la lista de deseos a partir del 1 de enero, cuando abra la nueva temporada.",
       "wrapIncluded": "Cada cantidad incluye {points} de Magia Navideña por la envoltura. Puedes desactivar la envoltura de regalos más abajo en esta página."
+    },
+    "scan": {
+      "open": "Escanea el código de barras",
+      "view": "Vista de la cámara para escanear un código de barras",
+      "close": "Cerrar la cámara",
+      "noCamera": "No pudimos abrir la cámara. Permite la cámara para este sitio en los ajustes de tu teléfono, o toma una foto del código de barras aquí abajo.",
+      "private": "La imagen de la cámara se queda en tu teléfono. Solo se envía el número del código de barras.",
+      "tips": {
+        "aim": "Pon las rayas dentro del recuadro. ¡Se captura solo!",
+        "closer": "Acércate un poco para que las rayas llenen el recuadro.",
+        "farther": "¿Se ve borroso? Aléjate un poco y deja que la cámara enfoque.",
+        "glare": "¿Hay un reflejo? Inclina un poco la caja.",
+        "steady": "No te muevas. Fíjate que se vean todas las rayas, de un extremo al otro.",
+        "dark": "Está muy oscuro. Prende una luz o ve a un lugar con más luz."
+      }
     }
   },
   "DeedOffers": {

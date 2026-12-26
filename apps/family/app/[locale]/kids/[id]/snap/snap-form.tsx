@@ -1,10 +1,12 @@
 "use client";
 /**
  * The camera button (Snap a Gift S4). No camera library (owner rule): a plain <input type=file capture> opens the
- * phone's own camera app (so the site's `camera=()` permissions policy stays as it is), and a <canvas> in the browser:
+ * phone's own camera app, and a <canvas> in the browser:
  *  - applies the photo's rotation, shrinks it to ≤ PHOTO_GIFT_MAX_EDGE_PX on the long edge,
  *  - re-encodes it as JPEG, which drops EXIF (GPS location, camera, time) BEFORE it leaves the device.
  * The server re-encodes it again and checks everything; this only makes uploads small and private by default.
+ * The barcode button opens the LIVE SCANNER (barcode-scanner.tsx) where the browser allows it; the file button stays as
+ * the backup.
  * Nothing is shown back (no preview): the picture is never kept, here or on the server.
  */
 import { startTransition, useActionState, useState } from "react";
@@ -16,6 +18,7 @@ import { buttonClass } from "@repo/ui/button";
 import { useHydrated } from "@repo/ui/use-hydrated";
 import { Link } from "@/i18n/navigation";
 import { snapAction, type SnapState } from "./actions";
+import { BarcodeScanner } from "./barcode-scanner";
 
 const INITIAL: SnapState = { status: "idle" };
 
@@ -58,6 +61,8 @@ export function SnapForm({ kidId, leftToday, paused }: { kidId: string; leftToda
   const [unreadable, setUnreadable] = useState(false);
   // Which button sent the LAST picture: picks the retake words when a barcode picture could not be read.
   const [lastMode, setLastMode] = useState<SnapMode>("product");
+  const [scanning, setScanning] = useState(false);
+  const [noCamera, setNoCamera] = useState(false);
   const hydrated = useHydrated();
   const busy = pending || !hydrated;
 
@@ -84,11 +89,23 @@ export function SnapForm({ kidId, leftToday, paused }: { kidId: string; leftToda
     });
   }
 
+  /** The live scanner read a number: send just the digits. */
+  function onScan(upc: string) {
+    setScanning(false);
+    const fd = new FormData();
+    fd.set("kidId", kidId);
+    fd.set("upc", upc);
+    startTransition(() => {
+      setLastMode("barcode");
+      action(fd);
+    });
+  }
+
   const locale = useLocale();
   const match = state.status === "done" ? state.match : undefined;
   // The Elf Shop item's own public name, in this page's language (Spanish only if the admin typed one).
   const matchName = (locale === "es" && match?.nameEs) || match?.name || "";
-  const error = unreadable ? t("errors.badPhoto") : state.status === "error" && state.error ? (state.error === "reject" ? t(`errors.reject.${state.reason === "unsure" && lastMode === "barcode" ? "barcode" : (state.reason ?? "unsure")}` as never) : t(`errors.${state.error}` as never)) : null;
+  const error = unreadable ? t("errors.badPhoto") : state.status === "error" && state.error ? (state.error === "reject" ? state.hint ? t(`errors.hints.${state.hint}`) : t(`errors.reject.${state.reason === "unsure" && lastMode === "barcode" ? "barcode" : (state.reason ?? "unsure")}` as never) : t(`errors.${state.error}` as never)) : null;
   return (
     // data-nonce changes with every answer (tests wait for a NEW answer instead of reading the previous one).
     <div className="flex flex-col gap-4" data-testid="snap-form" data-nonce={state.nonce ?? ""}>
@@ -117,7 +134,7 @@ export function SnapForm({ kidId, leftToday, paused }: { kidId: string; leftToda
       {/* A "tooMany" / "limit" answer is already said by the friendly `paused` line below: not twice, not in red. */}
       {error && !pending && !(paused && state.error === paused && !unreadable) && (
         <Alert tone="error">
-          <span data-testid="snap-error" data-error={unreadable ? "badPhoto" : state.error} data-reason={state.reason}>
+          <span data-testid="snap-error" data-error={unreadable ? "badPhoto" : state.error} data-reason={state.reason} data-hint={state.hint}>
             {error}
           </span>
         </Alert>
@@ -132,11 +149,38 @@ export function SnapForm({ kidId, leftToday, paused }: { kidId: string; leftToda
         )
       ) : (
         <>
-          {/* 1. The preferred picture: the barcode. */}
-          <label className={buttonClass("festive", busy ? "pointer-events-none self-start opacity-60" : "self-start cursor-pointer")}>
-            {t("chooseBarcode")}
-            <input type="file" name="photo" accept="image/*" capture="environment" className="sr-only" disabled={busy} onChange={(e) => onPick(e, "barcode")} data-testid="snap-input-barcode" />
-          </label>
+          {/* 1. The preferred way: the barcode. Live scanner first (it finds the stripes by itself). */}
+          {scanning ? (
+            <BarcodeScanner
+              onScan={onScan}
+              onClose={(why) => {
+                setScanning(false);
+                setNoCamera(why === "noCamera");
+              }}
+            />
+          ) : (
+            <button
+              type="button"
+              className={buttonClass("festive", "self-start")}
+              disabled={busy}
+              onClick={() => {
+                setUnreadable(false);
+                // Very old browsers have no camera access for pages: say so and leave the picture way.
+                if (typeof navigator.mediaDevices?.getUserMedia === "function") {
+                  setNoCamera(false);
+                  setScanning(true);
+                } else setNoCamera(true);
+              }}
+              data-testid="snap-scan-open"
+            >
+              {t("scan.open")}
+            </button>
+          )}
+          {noCamera && (
+            <p role="status" className="text-sm font-semibold" data-testid="snap-scan-no-camera">
+              {t("scan.noCamera")}
+            </p>
+          )}
           {/* 2. No box, no barcode: a picture of the present itself still works. */}
           <label className={buttonClass("secondary", busy ? "pointer-events-none self-start opacity-60" : "self-start cursor-pointer")}>
             {t("choosePresent")}
@@ -147,6 +191,11 @@ export function SnapForm({ kidId, leftToday, paused }: { kidId: string; leftToda
           <label className={buttonClass("secondary", busy ? "pointer-events-none self-start opacity-60" : "self-start cursor-pointer")}>
             {t("chooseGallery")}
             <input type="file" name="photo" accept="image/*" className="sr-only" disabled={busy} onChange={(e) => onPick(e, "product")} data-testid="snap-input-gallery" />
+          </label>
+          {/* 4. Backup for the scanner: one still picture of the barcode, read by the AI. */}
+          <label className={busy ? "pointer-events-none self-start py-2 underline underline-offset-4 opacity-60" : "cursor-pointer self-start py-2 underline underline-offset-4"}>
+            {t("chooseBarcode")}
+            <input type="file" name="photo" accept="image/*" capture="environment" className="sr-only" disabled={busy} onChange={(e) => onPick(e, "barcode")} data-testid="snap-input-barcode" />
           </label>
           {/* The words come after ALL the buttons: on a phone the third button was hidden behind the bottom menu. */}
           <p className="text-sm" data-testid="snap-barcode-hint">

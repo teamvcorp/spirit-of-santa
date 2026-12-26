@@ -29,6 +29,7 @@
     "./partners": "./src/partners.ts",
     "./illustrations": "./src/illustrations.ts",
     "./photo-gifts": "./src/photo-gifts.ts",
+    "./barcode-scan": "./src/barcode-scan.ts",
     "./soft-price": "./src/soft-price.ts",
     "./gift-cost": "./src/gift-cost.ts",
     "./deed-offers": "./src/deed-offers.ts",

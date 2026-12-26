@@ -195,7 +195,7 @@ try {
   // Barcode first (owner 2026-12-25): the barcode button comes BEFORE the "picture of the present" button.
   await page.locator('main:visible [data-testid="snap-barcode-hint"]').waitFor({ timeout: 60_000 });
   const order = await page.locator('main:visible [data-testid="snap-form"] input[type="file"]').evaluateAll((els) => els.map((e) => e.getAttribute("data-testid")).join());
-  check("barcode first: two camera buttons, the barcode one on top, with the hint", order === "snap-input-barcode,snap-input,snap-input-gallery" && (await page.locator('main:visible [data-testid="snap-barcode-hint"]').innerText()).includes("stripes with numbers"), order + " | " + (await page.locator('main:visible [data-testid="snap-barcode-hint"]').count()));
+  check("barcode first: the scan button, then present / gallery / barcode picture, with the hint", order === "snap-input,snap-input-gallery,snap-input-barcode" && (await page.locator('main:visible [data-testid="snap-barcode-hint"]').innerText()).includes("stripes with numbers"), order + " | " + (await page.locator('main:visible [data-testid="snap-barcode-hint"]').count()));
   const person = await upload(W.person);
   check("photo with a person: retake message, nothing stored", person.error === "reject" && person.reason === "person" && person.text.includes("no people") && (await requests()) === 0, JSON.stringify(person));
   check("a reject DOES count as one of the child's daily snaps", (await kidCount()) === 1);

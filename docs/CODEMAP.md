@@ -2573,3 +2573,7 @@ dollars per gift, but let that amount be set and changed in admin".
   `STRIPE_PUBLISHABLE_KEY` → `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`; `FCB_` → `FCM_`.
 - Product decisions assumed (confirm): fractional points (centipoints); `MAX_TIP_CENTS` $1,000;
   default kid `itemCap` 5; family session 30 days.
+
+- **Live barcode scanner (2026-12-26)**: `packages/lib/src/barcode-scan.ts` (pure reader, tests `barcode-scan.test.ts`),
+  `kids/[id]/snap/barcode-scanner.tsx` (camera UI), `submitSnap(..., { scanned })`, `SNAP_HINTS` (what to fix), E2E
+  `scripts/e2e/browser-snap-scan.ts <familyUrl> [shots]`. Details: docs/plans/photo-gifts.md end.

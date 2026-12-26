@@ -29,6 +29,12 @@ export type SecurityHeaderOptions = {
    * `worker-src 'self'` (workers only from our own origin) + /sw.js served `Cache-Control: no-cache`.
    */
   serviceWorker?: boolean;
+  /**
+   * Our own pages may ask for the camera (family app: the live barcode scanner, 2026-12-26). `(self)` = never a frame
+   * or another site; the browser still asks the person first. It covers the whole app because a page reached by an
+   * in-app link keeps the policy of the page that was loaded first.
+   */
+  camera?: boolean;
 };
 
 // Official lists (copied in docs/vendor/security-headers.md):
@@ -86,8 +92,8 @@ export function securityHeaders(options: SecurityHeaderOptions = {}): { key: str
     { key: "X-Frame-Options", value: "DENY" }, // older browsers' version of frame-ancestors 'none'
     // Other sites see only "https://www.spiritofsanta.com", never paths with tokens (/k/<token>, reset links).
     { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-    // We use none of these. `payment` is left alone: Apple/Google Pay inside Stripe's frame need it.
-    { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), browsing-topics=()" },
+    // We use none of these (except the family app's camera, see `camera` above). `payment` is left alone: Apple/Google Pay inside Stripe's frame need it.
+    { key: "Permissions-Policy", value: `camera=${options.camera ? "(self)" : "()"}, microphone=(), geolocation=(), browsing-topics=()` },
     // Keeps other windows from scripting ours; "allow-popups" so Stripe/Link pop-ups still work.
     { key: "Cross-Origin-Opener-Policy", value: "same-origin-allow-popups" },
   ];
@@ -105,11 +111,12 @@ export function securityHeaders(options: SecurityHeaderOptions = {}): { key: str
  * Environment detection lives here: NODE_ENV=development → dev; VERCEL=1 (set on every Vercel build/run) →
  * https; VERCEL_ENV=preview → preview toolbar allowed.
  */
-export async function nextSecurityHeaders(options: Pick<SecurityHeaderOptions, "stripe" | "serviceWorker"> = {}) {
+export async function nextSecurityHeaders(options: Pick<SecurityHeaderOptions, "stripe" | "serviceWorker" | "camera"> = {}) {
   const env = process.env;
   const headers = securityHeaders({
     stripe: options.stripe,
     serviceWorker: options.serviceWorker,
+    camera: options.camera,
     dev: env.NODE_ENV === "development",
     https: env.VERCEL === "1",
     preview: env.VERCEL_ENV === "preview",

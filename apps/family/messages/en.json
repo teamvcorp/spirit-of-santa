@@ -300,6 +300,7 @@
   },
   "Gifts": {
     "onlyStore": "Gifts from {store}",
+    "onlyElfShop": "Gifts from the Spirit of Santa Elf Shop",
     "allStores": "Show all stores",
     "browseTitle": "Find gifts",
     "browseIntro": "Gifts from local stores. Each gift costs as much Christmas Magic as its price in dollars.",

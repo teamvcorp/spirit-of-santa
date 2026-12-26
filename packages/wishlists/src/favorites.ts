@@ -27,7 +27,7 @@ import { publicWishedBy, wishedByCounts } from "./wished-by.ts";
 /** Most favorites one section shows (no paging: the section is a showcase; filters narrow it). */
 export const FAVORITES_SHOWN = 24;
 /** Most public items read for one section (sorting "most wished" needs their totals before cutting to FAVORITES_SHOWN). */
-const FAVORITES_READ = 300;
+export const FAVORITES_READ = 300;
 
 export type FavoriteCard = GiftCard & { favorite: FavoriteSource; retailer: RetailerId | null };
 
@@ -50,7 +50,7 @@ type RawFavorite = {
  * its sort (price, name, most wished; "store" = by name). The CALLER decides whether the section shows at all (kill
  * switch on; no category / one-store filter, since favorites have neither).
  */
-export async function kidsFavorites(query: Pick<GiftQuery, "q" | "age" | "retailer" | "sort">, now = new Date()): Promise<FavoriteCard[]> {
+export async function kidsFavorites(query: Pick<GiftQuery, "q" | "age" | "retailer" | "sort">, now = new Date(), maxShown = FAVORITES_SHOWN): Promise<FavoriteCard[]> {
   await connectDb();
   const [{ year }, houseId] = await Promise.all([getSeasonState(now), getHouseStoreId()]);
   if (!houseId) return [];
@@ -91,7 +91,8 @@ export async function kidsFavorites(query: Pick<GiftQuery, "q" | "age" | "retail
   };
   return rows
     .sort(order[query.sort])
-    .slice(0, FAVORITES_SHOWN)
+    // `maxShown`: the showcase on the gift browser shows 24; the Elf Shop's own page (Our stores tile) shows them all.
+    .slice(0, Math.min(Math.max(1, maxShown), FAVORITES_READ))
     .map((r) => {
       const wishedBy = publicWishedBy(total(r));
       return { ...toCard(r), favorite: r.favorite.source, retailer: isRetailerId(r.retailer) ? r.retailer : null, ...(wishedBy ? { wishedBy } : {}) };

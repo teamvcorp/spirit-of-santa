@@ -300,6 +300,7 @@
   },
   "Gifts": {
     "onlyStore": "Regalos de {store}",
+    "onlyElfShop": "Regalos de la Tienda de los duendes de Spirit of Santa",
     "allStores": "Ver todas las tiendas",
     "browseTitle": "Buscar regalos",
     "browseIntro": "Regalos de tiendas locales. Cada regalo cuesta tanta Magia Navideña como su precio en dólares.",
@@ -597,7 +598,7 @@
     "empty": "Aún no hay tiendas para mostrar. ¡Vuelve pronto!",
     "house": {
       "name": "Tienda de los duendes de Spirit of Santa",
-      "badge": "La tienda de Spirit of Santa"
+      "badge": "La tienda propia de Spirit of Santa"
     },
     "donor": "Donante de Magia Navideña",
     "status": {

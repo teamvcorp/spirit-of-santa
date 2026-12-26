@@ -248,7 +248,7 @@ try {
   const elfText = await p1.locator("main:visible").innerText();
   const elfHtml = await p1.content();
   check("one registered kid → that kid's gifts 'from' the Elf Shop: its PUBLIC gift is there, with the 'Gifts from …' line",
-    (await p1.locator('main:visible [data-testid="favorites-grid"]').innerText()).includes(`Elf Drum ${tag}`) && (await p1.locator('main:visible [data-testid="store-filter"]').innerText()).includes(`Gifts from ${HOUSE_EN}`));
+    (await p1.locator('main:visible [data-testid="favorites-grid"]').innerText()).includes(`Elf Drum ${tag}`) && (await p1.locator('main:visible [data-testid="store-filter"]').innerText()).includes(`Gifts from the ${HOUSE_EN}`));
   check("…NEVER a private one-child gift (not this child's own, not another child's), anywhere in the page",
     !elfText.includes(`Secret Own ${tag}`) && !elfText.includes(`Secret Other ${tag}`) && !elfHtml.includes(`Secret Own ${tag}`) && !elfHtml.includes(`Secret Other ${tag}`));
   check("…and no partner store's gifts (they are not from this shop)", !elfText.includes(`Kite ${tag}`) && !elfText.includes(`Bell ${tag}`) && (await p1.locator('main:visible [data-testid="gift-count"]').count()) === 0);
@@ -270,7 +270,7 @@ try {
   // Spanish: our own words, translated (glossary: Elf Shop = "Tienda de los duendes").
   await open(es, "/es/partners");
   const esFirst = es.locator('main:visible [data-testid="partner"]').first();
-  check("Spanish: the first tile is the 'Tienda de los duendes de Spirit of Santa'", (await esFirst.getAttribute("data-house")) === "yes" && (await esFirst.innerText()).includes("Tienda de los duendes de Spirit of Santa") && (await esFirst.innerText()).includes("La tienda de Spirit of Santa"));
+  check("Spanish: the first tile is the 'Tienda de los duendes de Spirit of Santa'", (await esFirst.getAttribute("data-house")) === "yes" && (await esFirst.innerText()).includes("Tienda de los duendes de Spirit of Santa") && (await esFirst.innerText()).includes("La tienda propia de Spirit of Santa"));
   // Everything else still keeps the house store out: the admin store queue (every page of "approved") and its count.
   const queued: string[] = [];
   for (let page = 0; page < 200; page++) {

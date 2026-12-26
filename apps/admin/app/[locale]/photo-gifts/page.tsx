@@ -22,7 +22,7 @@ import { adminPhotoGiftQueue, type AdminQueueRow } from "@repo/families/photo-gi
 import { formatCents, formatPoints } from "@repo/lib/format";
 import { intlLocale } from "@repo/lib/locales";
 import { PHOTO_GIFT_LISTING_DAYS } from "@repo/lib/limits";
-import { barcodeOnlyUpc, retailerName } from "@repo/lib/photo-gifts";
+import { barcodeOnlyUpc, checkedBarcode, retailerName } from "@repo/lib/photo-gifts";
 import { itemPriceCentsToCentipoints } from "@repo/lib/points";
 import { Alert } from "@repo/ui/alert";
 import { Card } from "@repo/ui/card";
@@ -63,10 +63,10 @@ async function Content() {
           {t("barcode", { upc: r.ai.upc })}
         </p>
       )}
-      {r.status === "pending_admin" && r.ai.upc && held.get(r.ai.upc) && (
+      {r.status === "pending_admin" && r.ai.upc && held.get(checkedBarcode(r.ai.upc) ?? "") && (
         // The shop item's name is admin-typed text (React escapes it). Admin page only.
-        <p className="font-semibold" data-testid="barcode-held" data-item={held.get(r.ai.upc)!.id}>
-          {t("barcodeHeld", { name: held.get(r.ai.upc)!.name })}
+        <p className="font-semibold" data-testid="barcode-held" data-item={held.get(checkedBarcode(r.ai.upc) ?? "")!.id}>
+          {t("barcodeHeld", { name: held.get(checkedBarcode(r.ai.upc) ?? "")!.name })}
         </p>
       )}
       {/* The admin ticked "save this barcode" when approving and NOTHING was saved: said here, on the row the request

@@ -24,7 +24,7 @@ import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { getKid } from "@repo/families/kids";
 import { browseGifts, GIFT_SORTS, parseGiftQuery, type GiftQuery } from "@repo/wishlists/catalog";
-import { kidsFavorites } from "@repo/wishlists/favorites";
+import { FAVORITES_READ, kidsFavorites } from "@repo/wishlists/favorites";
 import { GIFT_AGE_FILTERS, PHOTO_GIFT_RETAILERS } from "@repo/lib/photo-gifts";
 import { HOUSE_STORE_SLUG } from "@repo/lib/store";
 import { photoGiftsSwitchOn } from "@repo/payments/settings";
@@ -68,13 +68,16 @@ async function Content({ params, searchParams }: Pick<Props, "params" | "searchP
   const parsed = parseGiftQuery(sp);
   // S6 review: the retailer filter only exists while the Elf Shop is open (its select is hidden otherwise), so an old
   // ?retailer= link with the switch off is ignored instead of hiding every gift.
-  const query: GiftQuery = shopOpen ? parsed : { ...parsed, retailer: "" };
+  const query: GiftQuery = shopOpen ? { ...parsed } : { ...parsed, retailer: "" };
   // "Our stores" → our own Elf Shop tile: only the Elf Shop's public gifts (see the header). A fixed slug compared
   // with a Zod-checked URL value; never while the kill switch is off.
-  const elfOnly = shopOpen && query.store === HOUSE_STORE_SLUG;
+  const elfOnly = shopOpen && parsed.store === HOUSE_STORE_SLUG;
+  // Review 2026-12-26: Elf Shop gifts have no category, so in the Elf Shop view the category filter is hidden and an
+  // old link that still carries one is ignored (it would otherwise always say "nothing found").
+  if (elfOnly) query.category = "";
   // Kids' favorites have no category and no partner store: those filters (and later pages) show store gifts only.
   const showFavorites = shopOpen && !query.category && (!query.store || elfOnly) && query.page === 1;
-  const [result, favorites] = await Promise.all([browseGifts(query), showFavorites ? kidsFavorites(query) : Promise.resolve([])]);
+  const [result, favorites] = await Promise.all([browseGifts(query), showFavorites ? kidsFavorites(query, undefined, elfOnly ? FAVORITES_READ : undefined) : Promise.resolve([])]);
   // A retailer filter means "Kids' favorites from that shop": store gifts never have a retailer, so hide their grid.
   // Elf Shop only: partner stores' gifts are not "from this store", so their grid is hidden too.
   const showStoreGifts = !query.retailer && !elfOnly;
@@ -96,7 +99,7 @@ async function Content({ params, searchParams }: Pick<Props, "params" | "searchP
       {/* One store's gifts (a tile on the public partners page): say so, with a way back to every store. */}
       {storeFilter && (
         <p className="mb-4 flex flex-wrap items-baseline gap-x-3 font-semibold" data-testid="store-filter">
-          {t("onlyStore", { store: storeFilter.name })}
+          {elfOnly ? t("onlyElfShop") : t("onlyStore", { store: storeFilter.name })}
           <Link href={pageHref(kid.id, { ...query, store: "" }, 1)} className="text-sm font-normal underline underline-offset-4">
             {t("allStores")}
           </Link>
@@ -110,7 +113,7 @@ async function Content({ params, searchParams }: Pick<Props, "params" | "searchP
           {t("searchLabel")}
           <input name="q" type="search" defaultValue={query.q} maxLength={60} placeholder={t("searchPlaceholder")} className="rounded-lg border border-foreground/20 bg-background px-3 py-2" />
         </label>
-        <label className="flex flex-col gap-1 text-sm font-medium">
+        <label className={elfOnly ? "hidden" : "flex flex-col gap-1 text-sm font-medium"}>
           {t("category")}
           <select name="category" defaultValue={query.category} className="rounded-lg border border-foreground/20 bg-background px-3 py-2">
             <option value="">{t("allCategories")}</option>

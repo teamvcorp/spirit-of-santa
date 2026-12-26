@@ -3,7 +3,8 @@
  * waits ("resetting") on Jan 1 until last season's reset has run. See docs/plans/year-round-season.md slice 2.
  *
  *  - <SeasonGate> goes INSIDE a page's <main> (after its back link) around the part that only makes sense while the
- *    season runs (kid pages, QR/donation links, /donate, pay-up, bonus, registration). While closed it shows a
+ *    season runs (kid pages, QR/donation links, pay-up, bonus, registration). NOT around the gift shop (gift browser,
+ *    gift page, /partners): owner 2026-12-26, "visible year round, just not allowed to add", and not around /donate. While closed it shows a
  *    friendly "back January 1" card INSTEAD. Keeping <main> + back link outside lets PPR prerender that frame every
  *    day; only this part waits for the season read (review 2026-11-07).
  *  - <SeasonNotice> is a banner for pages that stay open (home, parent area, kid page): parents can still review,
@@ -92,6 +93,10 @@ async function Gate({ children, earlySnap }: { children: ReactNode; earlySnap?: 
         <div className="flex flex-wrap gap-3">
           <Link href="/" className={buttonClass("primary")}>
             {t("home")}
+          </Link>
+          {/* The shop is open to look at all year. /partners is public, so this works on every page with this card. */}
+          <Link href="/partners" className={buttonClass("secondary")} data-testid="closed-shop-link">
+            {t("shop")}
           </Link>
           <Link href="/parent" className={buttonClass("secondary")}>
             {t("parentArea")}

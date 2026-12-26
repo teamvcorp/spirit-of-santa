@@ -38,7 +38,6 @@ import { sendEmail } from "@repo/email";
 import { localizePath } from "@repo/i18n/paths";
 import { normalizeObjectId } from "@repo/lib/ids";
 import {
-  PHOTO_GIFT_AUTO_FIND_AT_ONCE,
   PHOTO_GIFT_FIND_PER_ADMIN_HOUR,
   PHOTO_GIFT_FIND_PER_DAY,
   PHOTO_GIFT_FIND_STUCK_MINUTES,
@@ -51,6 +50,7 @@ import {
 } from "@repo/lib/limits";
 import { DEFAULT_LOCALE, isLocale, type Locale } from "@repo/lib/locales";
 import {
+  productUrlRetailer,
   ADMIN_REJECT_REASONS,
   approvePhotoGiftSchema,
   buyFromStoreSchema,
@@ -110,7 +110,7 @@ type ListingLite = {
   capturedAt?: Date;
 };
 type SearchLite = { startedAt?: Date | null; at?: Date | null; outcome?: "ok" | "limit" | "busy" | "refused"; candidates?: FindCandidate[] | null };
-/** The saved store search of one waiting request, for the admin page. "none" = never ran (the page starts it). */
+/** The saved store search of one waiting request, for the admin page. "none" = never ran (an admin starts it: it costs money). */
 export type SearchView = { state: "none" | "searching" | "done"; outcome: SearchLite["outcome"] | null; candidates: FindCandidate[] };
 const stuckBefore = (now: Date) => new Date(now.getTime() - PHOTO_GIFT_FIND_STUCK_MINUTES * 60_000);
 function searchView(s: SearchLite | null | undefined, now: Date): SearchView {
@@ -124,6 +124,7 @@ function searchView(s: SearchLite | null | undefined, now: Date): SearchView {
 }
 type RequestLite = {
   search?: SearchLite | null;
+  page?: { url: string; host: string; priceCents?: number | null } | null;
   _id: unknown;
   familyId: unknown;
   kidId: unknown;
@@ -161,6 +162,8 @@ export type AdminQueueRow = {
   itemId: string | null;
   /** The AI's checked fields (admin + parent only; never shown to the child). */
   ai: AiFields;
+  /** The page the child sent (approved by the parent): any shop, so a hint only. `ours` = one of the stores we buy from. */
+  page: { url: string; host: string; priceCents: number | null; ours: boolean } | null;
   /** The saved store search (waiting-for-the-elves rows). */
   search: SearchView;
   /**
@@ -237,7 +240,7 @@ export async function adminPhotoGiftQueue(now = new Date()): Promise<{
   const reqs = await PhotoGiftRequest.find({ status: OPEN() })
     .sort({ createdAt: 1, _id: 1 })
     .limit(QUEUE_LIMIT * 3)
-    .select("familyId kidId seasonYear status ai listing search itemId createdAt")
+    .select("familyId kidId seasonYear status ai page listing search itemId createdAt")
     .lean<RequestLite[]>();
   const order: Record<string, number> = { pending_admin: 0, pending_parent: 1, ready_needs_magic: 2 };
   reqs.sort((a, b) => order[a.status]! - order[b.status]! || new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
@@ -292,6 +295,7 @@ export async function adminPhotoGiftQueue(now = new Date()): Promise<{
         kidAge: typeof birthYear === "number" ? Math.max(0, r.seasonYear - birthYear) : null,
         itemId: r.itemId ? String(r.itemId) : null,
         ai: { ...r.ai, brand: r.ai.brand ?? "", visibleIdentifiers: r.ai.visibleIdentifiers ?? [] },
+        page: r.page ? { url: r.page.url, host: r.page.host, priceCents: r.page.priceCents ?? null, ours: productUrlRetailer(r.page.url) !== null } : null,
         search: searchView(r.search, now),
         backedCentipoints: early ? null : (backed.get(String(r.kidId)) ?? 0),
         wrapCents: wrapBy.get(String(r.familyId)) ?? 0,
@@ -343,41 +347,8 @@ export async function findForRequest(adminId: string, rawRequestId: string, deps
   return searchAndSave(id, admin, req, deps);
 }
 
-/**
- * The same search WITHOUT an admin's tap (owner 2026-12-26: "I would rather just confirm the store"): started right
- * after a snap is saved (family app, `after()`) and by the admin page for rows that never had one. Never throws.
- * One claim (compare-and-set on `search.startedAt`), so the two callers, or two open admin pages, never pay twice.
- * It runs ONCE per request: after any answer, also a failed one, only an admin's "Search again" runs it again.
- */
-export async function autoSearchRequest(rawRequestId: string, deps: FindDeps = {}): Promise<void> {
-  try {
-    const id = normalizeObjectId(rawRequestId);
-    if (!id) return;
-    await connectDb();
-    if (!(await photoGiftsSwitchOn())) return;
-    const now = new Date();
-    const req = await PhotoGiftRequest.findOneAndUpdate(
-      // $not $gte = never started, or started so long ago that the server running it must be gone.
-      { _id: id, status: "pending_admin", "search.at": null, "search.startedAt": trusted({ $not: { $gte: stuckBefore(now) } }) },
-      { $set: { "search.startedAt": now } },
-    )
-      .select("kidId ai")
-      .lean<Pick<RequestLite, "kidId" | "ai">>();
-    if (req) await searchAndSave(id, null, req, deps);
-  } catch (e) {
-    console.error(`[photo-gifts] auto search failed: ${e instanceof Error ? e.constructor.name : typeof e}`);
-  }
-}
-
-/** The admin page's part: which waiting rows still need their first search, a few at a time. */
-export const rowsToSearch = (rows: Pick<AdminQueueRow, "id" | "status" | "search">[]): string[] => {
-  const waiting = rows.filter((r) => r.status === "pending_admin");
-  const running = waiting.filter((r) => r.search.state === "searching").length;
-  return waiting.filter((r) => r.search.state === "none").slice(0, Math.max(0, PHOTO_GIFT_AUTO_FIND_AT_ONCE - running)).map((r) => r.id);
-};
-
 /** Run the search and KEEP its answer on the request, so nobody has to search twice. A failed one keeps older results. */
-async function searchAndSave(id: string, admin: string | null, req: Pick<RequestLite, "kidId" | "ai">, deps: FindDeps): Promise<FindResultView> {
+async function searchAndSave(id: string, admin: string, req: Pick<RequestLite, "kidId" | "ai">, deps: FindDeps): Promise<FindResultView> {
   let view: FindResultView = { ok: false, error: "busy" };
   try {
     view = await runSearch(id, admin, req, deps);
@@ -392,7 +363,7 @@ async function searchAndSave(id: string, admin: string | null, req: Pick<Request
   }
 }
 
-async function runSearch(id: string, admin: string | null, req: Pick<RequestLite, "kidId" | "ai">, { client, lookup }: FindDeps): Promise<FindResultView> {
+async function runSearch(id: string, admin: string, req: Pick<RequestLite, "kidId" | "ai">, { client, lookup }: FindDeps): Promise<FindResultView> {
   if (!(await hitRateLimit("snapfind:all", PHOTO_GIFT_FIND_PER_DAY, DAY_SECONDS))) return { ok: false, error: "limit" };
   // Barcode database first (owner 2026-12-25): ONE lookup per request, its answer kept on the request. Only the number
   // goes out. Its words are a third-party HINT: shown to the admin, and given to the AI search as data. For a
@@ -439,7 +410,7 @@ async function runSearch(id: string, admin: string | null, req: Pick<RequestLite
     view = { ok: false, error: "busy", ...(barcode ? { barcode } : {}) };
     details = { kidId: String(req.kidId), outcome: "invalid_query" };
   }
-  await AuditLog.create({ ...(admin ? { actorUserId: admin } : {}), action: "photo_gift.find", targetType: "photo_gift_request", targetId: id, details: { ...details, auto: !admin } });
+  await AuditLog.create({ actorUserId: admin, action: "photo_gift.find", targetType: "photo_gift_request", targetId: id, details });
   return view;
 }
 

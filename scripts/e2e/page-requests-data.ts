@@ -1,21 +1,20 @@
 /**
- * Database test for "Request from Santa" step E1 (docs/plans/browser-extension.md): switch, daily clean-up, data copy
+ * Database test for links to presents (docs/plans/snap-simple.md, browser-extension.md): daily clean-up, data copy
  * and deletion. No browser, no dev server, no AI call.
  *
  *   node --conditions=react-server --env-file=apps/family/.env.local scripts/e2e/page-requests-data.ts
  *
- * *_dev database only; runs in any season phase. Makes and removes its own families; puts the settings back.
+ * *_dev database only; runs in any season phase. Makes and removes its own families.
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import { hashSecret } from "@repo/auth/password";
-import { AuditLog, connectDb, ExtensionDevice, ExtensionLinkCode, Family, Kid, Lock, PageRequest, PlatformSettings, User } from "@repo/db";
+import { AuditLog, connectDb, ExtensionDevice, ExtensionLinkCode, Family, Kid, Lock, PageRequest, User } from "@repo/db";
 import { familyDataExport } from "@repo/families/data-export";
 import { eraseFamily, eraseKid } from "@repo/families/erase";
 import { cleanUpPageRequests } from "@repo/families/page-request-cleanup";
-import { cleanPageProduct, PAGE_REQUESTS_CONSENT_VERSION, pageRequestsLock } from "@repo/lib/page-requests";
+import { cleanPageProduct, pageRequestsLock } from "@repo/lib/page-requests";
 import { resolveSeason, startOfDayInZone } from "@repo/lib/season";
 import { DAY_MS } from "@repo/lib/time";
-import { pageRequestsSwitchOn, photoGiftsSwitchOn, setPageRequestsEnabled } from "@repo/payments/settings";
 import { makeChecks } from "./lib.ts";
 
 const { check, report } = makeChecks();
@@ -24,7 +23,6 @@ if (!mongoose.connection.name.endsWith("_dev")) throw new Error("refusing: not a
 const tag = randomBytes(4).toString("hex");
 const madeUsers: string[] = [];
 const madeFamilies: string[] = [];
-const savedSettings = await PlatformSettings.collection.findOne({ key: "platform" });
 
 const mkFamily = async (n: string) => {
   const user = await User.create({ email: `e2e-page-${n}-${tag}@spiritofsanta.test`, passwordHash: await hashSecret(`page ${tag}`), role: "parent", status: "active" });
@@ -36,7 +34,7 @@ const mkFamily = async (n: string) => {
 };
 type P = Awaited<ReturnType<typeof mkFamily>>;
 const mkKid = async (p: P, name: string) =>
-  String((await Kid.create({ familyId: p.familyId, firstName: `${name}${tag}`, birthYear: 2016, displayName: `${name[0]}.`, registration: { status: "registered", registeredAt: new Date(), method: "card" }, pageRequests: { enabledAt: new Date(), consentVersion: PAGE_REQUESTS_CONSENT_VERSION, byUserId: p.id } }))._id);
+  String((await Kid.create({ familyId: p.familyId, firstName: `${name}${tag}`, birthYear: 2016, displayName: `${name[0]}.`, registration: { status: "registered", registeredAt: new Date(), method: "card" } }))._id);
 const mkRequest = async (p: P, kidId: string, seasonYear: number, createdAt: Date, extra: Record<string, unknown> = {}) => {
   const page = cleanPageProduct({ url: "https://tinytoys.shop/train?id=7&q=secret+words", title: "Toy Train", price: "$19.99" });
   const doc = new PageRequest({ familyId: p.familyId, kidId, seasonYear, source: "extension", clientRequestId: randomUUID(), page, ...extra });
@@ -53,15 +51,6 @@ try {
   const A = await mkFamily("A");
   const B = await mkFamily("B"); // a second family: must never change
   const [ann, bob, zoe] = [await mkKid(A, "Ann"), await mkKid(A, "Bob"), await mkKid(B, "Zoe")];
-
-  // ── Switch: off by default, separate from Snap a Gift, a stale click refused ──
-  await PlatformSettings.collection.updateOne({ key: "platform" }, { $unset: { pageRequestsEnabled: 1 } }, { upsert: true });
-  const snapBefore = await photoGiftsSwitchOn();
-  check("switch: off by default", !(await pageRequestsSwitchOn()));
-  check("switch: turns on", (await setPageRequestsEnabled(A.id, false, true)).ok && (await pageRequestsSwitchOn()));
-  check("switch: a second admin's stale click is refused", !(await setPageRequestsEnabled(A.id, false, true)).ok);
-  check("switch: Snap a Gift untouched", (await photoGiftsSwitchOn()) === snapBefore);
-  check("switch: turns off again", (await setPageRequestsEnabled(A.id, true, false)).ok && !(await pageRequestsSwitchOn()));
 
   // ── Database rules ──
   const uuid = randomUUID();
@@ -102,7 +91,7 @@ try {
   const text = JSON.stringify(copy);
   const annCopy = copy?.children.find((c) => c.firstName.startsWith("Ann"));
   check("copy: every request with link, title and page price", annCopy?.webRequests.requests.length === (await PageRequest.countDocuments({ kidId: ann })) && annCopy.webRequests.requests.every((r) => r.link === "https://tinytoys.shop/train?id=7" && r.title === "Toy Train" && r.pagePriceCents === 1999));
-  check("copy: the opt-in record and both linked browsers", annCopy?.webRequests.noticeVersion === PAGE_REQUESTS_CONSENT_VERSION && copy?.linkedBrowsers.length === 2);
+  check("copy: both linked browsers", copy?.linkedBrowsers.length === 2);
   check("copy: no keys, no token codes, nothing of another family", !text.includes("a".repeat(43)) && !text.includes(String(shared.tokenHash)) && !text.includes(`Zoe${tag}`));
 
   // ── Deleting a child, then the family ──
@@ -125,8 +114,6 @@ try {
     await Lock.collection.deleteOne({ _id: pageRequestsLock(f) as never });
   }
   for (const u of madeUsers) await User.collection.deleteOne({ _id: new mongoose.Types.ObjectId(u) });
-  await PlatformSettings.collection.deleteOne({ key: "platform" });
-  if (savedSettings) await PlatformSettings.collection.insertOne(savedSettings);
   await mongoose.disconnect();
 }
 process.exitCode = report();

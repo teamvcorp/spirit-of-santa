@@ -1,6 +1,7 @@
 /**
- * PhotoGiftRequest = one "Snap a Gift" request (S4, docs/plans/photo-gifts.md): a child photographed a product, the
- * AI named it, and Spirit of Santa's elves (admins) now look for it. Written ONLY by @repo/families/photo-gifts (S4)
+ * PhotoGiftRequest = one "Snap a Gift" request: a present a child asked for by BARCODE or by a LINK the parent approved
+ * (docs/plans/snap-simple.md), and Spirit of Santa's elves (admins) now look for it. Rows from before 2026-12-26 came
+ * from a photo an AI named, which is why the product words still live in `ai`. Written ONLY by @repo/families/photo-gifts (S4)
  * and the admin queue (S5).
  *
  * PRIVACY (COPPA, owner 2026-12-05):
@@ -36,6 +37,7 @@ import {
   RETAILER_IDS,
   isRetailerProductUrl,
 } from "@repo/lib/photo-gifts";
+import { cleanPageUrl } from "@repo/lib/page-requests";
 import { centsField, objectId, seasonYearField } from "./_shared.ts";
 
 export { PHOTO_GIFT_STATUSES };
@@ -140,6 +142,21 @@ const photoGiftRequestSchema = new Schema(
     seasonYear: seasonYearField,
     status: { type: String, enum: PHOTO_GIFT_STATUSES, default: "pending_admin", required: true },
     ai: { type: aiSchema, required: true },
+    /**
+     * The page the child found the present on, when it came as a link and the parent approved (snap-simple.md). A HINT for
+     * the admin: any shop, so never opened by our server and never a price we use. What we buy is in `listing`.
+     */
+    page: {
+      type: new Schema(
+        {
+          url: { type: String, required: true, maxlength: 500, validate: { validator: (v: unknown) => cleanPageUrl(v)?.url === v, message: "link is not in its cleaned form" } },
+          host: { type: String, required: true, maxlength: 253 },
+          priceCents: { ...centsField(false), min: 1 },
+        },
+        { _id: false },
+      ),
+      default: undefined,
+    },
     listing: { type: listingSchema, default: undefined },
     /** Admin-only (select: false): never read by the family app's pages. */
     search: { type: searchSchema, default: undefined, select: false },

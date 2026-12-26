@@ -229,12 +229,9 @@ async function Content() {
             </div>
           )}
           {/* "Request from Santa": shown only once it was ever used for this child. The link is plain text on purpose. */}
-          {(k.webRequests.switchedOnAt || k.webRequests.requests.length > 0) && (
+          {k.webRequests.requests.length > 0 && (
             <div data-testid="web-requests-data">
               <h3 className="mb-1 mt-4 font-semibold">{t("webTitle", { count: k.webRequests.requests.length })}</h3>
-              <dl>
-                <Row label={t("snapSwitch")} value={k.webRequests.switchedOnAt ? t("snapOn", { version: k.webRequests.noticeVersion ?? "—", date: day(k.webRequests.switchedOnAt) }) : t("snapOff")} />
-              </dl>
               <ul className="list-disc pl-5 text-sm">
                 {k.webRequests.requests.map((r, i) => (
                   <li key={i} className="break-words">

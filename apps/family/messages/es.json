@@ -81,8 +81,8 @@
         "body": "Las tiendas solo ven totales (por ejemplo \"en 12 listas de deseos\"), nunca qué niños eligieron un artículo. Los pagos con tarjeta los procesa Stripe; nunca vemos ni guardamos números de tarjeta. Los correos los envía nuestro proveedor de correo. No vendemos información ni mostramos anuncios. Los mensajes de texto para pagar más tarde los entrega nuestro proveedor de mensajería (Twilio), solo para enviar el mensaje que pediste. Los recordatorios de buenas acciones en un teléfono los entrega el propio servicio de notificaciones de ese teléfono (Apple, Google, Mozilla o Microsoft), cifrados para que solo el teléfono pueda leerlos."
       },
       "snap": {
-        "title": "Foto de un regalo (fotos de regalos)",
-        "body": "Foto de un regalo está DESACTIVADA a menos que la actives para un niño en el área de padres (protegida con tu PIN de padre). Puedes desactivarla para ese niño cuando quieras, en el mismo lugar; eso también cancela las fotos que aún se estén revisando.\nCuando está activada, tu hijo puede tomar una foto de un regalo que encontró. Nuestro servidor limpia la foto (quita la ubicación y los datos de la cámara) y la envía UNA sola vez a nuestro proveedor de servicios de IA, Anthropic, que la revisa por seguridad e identifica el producto. Spirit of Santa NUNCA guarda la foto: ni en nuestra base de datos, ni en nuestros archivos, ni en nuestros registros, y nuestro equipo nunca la ve. Anthropic trabaja para nosotros como proveedor de servicios: puede conservar una solicitud por poco tiempo para controles de seguridad y abuso, y no la usa para entrenar IA. Si tu hijo usa el escáner de códigos de barras en vivo, la imagen de la cámara nunca sale del teléfono: el teléfono lee el código y solo nos envía su número. De una foto de un código de barras solo pedimos el número del código; todo lo demás en la foto se ignora y la foto se descarta de inmediato. Una foto del regalo en sí que muestra a una persona o datos personales escritos (como un nombre o una dirección) se rechaza y se descarta de inmediato. En una captura de pantalla de la página de una tienda, ignoramos a las personas de las fotos de la propia tienda y cualquier nombre de cuenta o lugar de entrega que aparezca en la página, y nunca los guardamos.\nLo que guardamos: solo las palabras revisadas del producto (marca, nombre del producto, número de modelo, número del código de barras, rango de edad y tipo de producto), el estado de la solicitud y lo que encontró nuestro equipo (tienda, enlace del producto, precio y la foto del producto del vendedor). Nada más de la foto. Si la foto muestra un código de barras, podemos enviar solo el número del código de barras (nada sobre tu hijo o tu familia) a una base de datos de códigos de barras, UPCitemdb, para buscar el nombre del producto, y guardamos con la solicitud el nombre que devuelve.\nPor cuánto tiempo: una solicitud que no podemos cumplir, que vence o que cancelas se borra {days} días después de cerrarse. Una solicitud que se convirtió en regalo se borra {days} días después de enviarte el regalo, junto con la tienda, el enlace del producto y la foto del vendedor que guardamos para comprarlo; el regalo en sí (su nombre y precio) queda en el historial de regalos de tu hijo, como cualquier otro regalo, hasta que elimines al niño o tu cuenta. Eliminar a un niño o tu cuenta borra sus solicitudes de inmediato. La descarga de tus datos (área de padres) muestra cada solicitud.\nFavoritos de los niños: un regalo que nuestro equipo aprueba también puede ofrecerse a todos los niños como \"Favorito de los niños\". Nunca muestra quién lo pidió. Solo mostramos un total (\"lo desean 12 niños\") y solo cuando al menos {min} niños lo desean.\nTu hijo nunca ve texto escrito por la IA: solo nuestros mensajes fijos y nombres de productos que revisó nuestro equipo."
+        "title": "Foto de un regalo (códigos de barras y enlaces a regalos)",
+        "body": "Foto de un regalo está DESACTIVADA a menos que la actives para un niño en el área de padres (protegida con tu PIN de padre). Puedes desactivarla para ese niño cuando quieras, en el mismo lugar; eso también cancela las solicitudes que aún se estén revisando y los enlaces que todavía esperan tu respuesta.\nCuando está activada, tu hijo puede pedir un regalo de dos maneras. Código de barras: la cámara del teléfono lee el código en el navegador y solo se nos envía su número. La imagen de la cámara nunca sale del teléfono, y nunca la recibimos ni la guardamos. Enlace: tu hijo puede pegar el enlace a la página de un regalo en una tienda en internet. Quitamos del enlace las palabras de búsqueda, las etiquetas de seguimiento y otros añadidos, y nuestros servidores no lo abren. El enlace espera en el área de padres, y nuestro equipo lo ve solo después de que digas que sí.\nLo que guardamos: el número del código de barras, o el enlace de la página con el nombre del regalo, su precio, su número de código de barras y la dirección de su imagen cuando se indican; el estado de la solicitud; y lo que encontró nuestro equipo (tienda, enlace del producto, precio y la foto del producto del vendedor).\nQuién más ve algo: podemos enviar solo el número del código de barras a una base de datos de códigos de barras, UPCitemdb, para buscar el nombre del producto, y guardamos con la solicitud el nombre que devuelve. Para encontrar una tienda que venda el regalo, nuestro equipo puede enviar su nombre, marca, número de modelo o número de código de barras a nuestro proveedor de servicios de IA, Anthropic, que lo busca en internet. Para comprobar un precio, también podemos enviar a Anthropic el enlace del producto en la tienda. A ninguno se le envía nada sobre tu hijo o tu familia. Anthropic trabaja para nosotros como proveedor de servicios: puede conservar una solicitud por poco tiempo para controles de seguridad y abuso, y no la usa para entrenar IA.\nPor cuánto tiempo: un enlace al que dijiste que no, o que no respondiste en {waitingDays} días, se cierra, y cada solicitud de enlace se borra {linkDays} días después de cerrarse. Una solicitud que llegó a nuestro equipo y que no podemos cumplir, que vence o que cancelas se borra {days} días después de cerrarse. Una solicitud que se convirtió en regalo se borra {days} días después de enviarte el regalo, junto con la tienda, el enlace del producto y la foto del vendedor que guardamos para comprarlo; el regalo en sí (su nombre y precio) queda en el historial de regalos de tu hijo, como cualquier otro regalo, hasta que elimines al niño o tu cuenta. Eliminar a un niño o tu cuenta borra sus solicitudes de inmediato. La descarga de tus datos (área de padres) muestra cada solicitud.\nAntes del 26 de diciembre de 2026, un niño podía enviar una foto de un regalo y la IA identificaba el producto. Esas fotos nunca se guardaron y esa función ya no existe; las palabras del producto de esas solicitudes anteriores siguen las mismas reglas de borrado.\nFavoritos de los niños: un regalo que nuestro equipo aprueba también puede ofrecerse a todos los niños como \"Favorito de los niños\". Nunca muestra quién lo pidió. Solo mostramos un total (\"lo desean 12 niños\") y solo cuando al menos {min} niños lo desean.\nTu hijo nunca ve texto escrito por la IA: solo nuestros mensajes fijos y nombres de productos que revisó nuestro equipo."
       },
       "helpers": {
         "title": "Ayudantes de buenas acciones y solicitudes",
@@ -340,7 +340,7 @@
       "notEnoughMagic": "Este regalo necesita más Magia Navideña lista para usar. La Magia Navideña nueva tarda unos días en estar lista.",
       "overParentMax": "Este regalo cuesta más que el límite que puso tu mamá o papá.",
       "soldOut": "Agotado: a esta tienda no le quedan.",
-      "seasonNotOpen": "La lista de deseos se puede cambiar mientras la temporada está abierta (del 1 de enero al 30 de noviembre).",
+      "seasonNotOpen": "¡Mira todo lo que quieras! Los regalos se pueden agregar a la lista de deseos del 1 de enero al 30 de noviembre.",
       "notRegistered": "Primero registra a este niño o niña (área de padres).",
       "itemUnavailable": "Este regalo ya no está disponible.",
       "notFound": "No se encontró a ese niño o niña."
@@ -348,6 +348,7 @@
     "listTitle": "Mi lista de deseos",
     "listEmpty": "Todavía no hay nada en la lista.",
     "browse": "Buscar regalos",
+    "look": "Ver los regalos",
     "listCount": "{count} de {cap} regalos",
     "progress": "{funded} de {cost} de Magia Navideña",
     "progressLabel": "Magia Navideña reunida para {name}",
@@ -772,7 +773,7 @@
       },
       "snap": {
         "title": "Foto de un regalo",
-        "body": "Con el permiso de su padre, madre o tutor, un niño puede enviar una foto de un regalo que le gustaría. No todos los regalos se pueden obtener con Magia Navideña. Si Spirit of Santa no lo puede conseguir, no aparecerá en la lista de deseos.\nNuestro equipo revisa cada producto que compra Spirit of Santa (un regalo de una foto o uno de la Tienda de los duendes) antes de que entre en la Tienda de los duendes o en una lista de deseos. La foto de un producto que ya está en la Tienda de los duendes puede agregar ese regalo a la lista de deseos sin una nueva revisión. Nunca aceptamos armas o réplicas de armas, vapeadores o tabaco, alcohol, cannabis, productos para adultos, medicinas, tarjetas de regalo o dinero en efectivo, criptomonedas o productos digitales, animales vivos, artículos usados, ni nada inseguro o no apropiado para la edad del niño. Revisamos los retiros de productos del mercado (recalls) antes de aprobar un regalo o de agregarlo a la Tienda de los duendes.\nSpirit of Santa compra el regalo aprobado por su cuenta, en una tienda de nuestra lista, lo recibe en nuestra propia dirección y te lo envía en diciembre junto con tus otros regalos. Nuestro equipo fija el precio con el precio de la tienda, los impuestos y el envío, más un pequeño monto por cambios de precio; la IA nunca fija un precio. Un regalo de foto entra en la lista de deseos solo cuando la Magia Navideña del niño ya cubre todo el precio, con pagos hechos hace al menos {holdDays} días y que no fueron reembolsados ni disputados, y nunca por encima del precio máximo que hayas fijado.\nEl precio de un regalo que compra Spirit of Santa (un regalo de foto o uno de la Tienda de los duendes) sigue el precio de la tienda donde lo compramos. La Magia Navideña que necesita puede subir o bajar un poco hasta que el regalo esté completo. Mientras la temporada está abierta, revisamos el precio otra vez antes de asegurar un regalo; mientras lo revisamos, aparece \"Revisando el precio\". Cuando un regalo está completo, su precio ya no cambia. Desde la congelación de diciembre, la Magia Navideña que necesita un regalo sin completar todavía puede bajar, pero nunca subir; así, la cantidad que se te muestra para completarlo en diciembre es la cantidad que lo completa.\nSi no podemos comprar un regalo asegurado (por ejemplo, se agotó, su precio subió mucho o fue retirado del mercado), ofrecemos un sustituto del mismo valor y lo enviamos solo con tu aprobación; si no, la Magia Navideña usada para él vuelve a tu hijo. La Magia Navideña nunca se reembolsa en dinero.\nTodas las demás reglas de la temporada se aplican como a cualquier regalo (límite de regalos, congelación de diciembre y el último día para enviar fotos, que se muestra en la página de fotos)."
+        "body": "Con el permiso de su padre, madre o tutor, un niño puede pedir un regalo que le gustaría, con su código de barras o con un enlace a su página en una tienda en internet. Un enlace llega a nuestro equipo solo después de que el padre, la madre o el tutor diga que sí. No todos los regalos se pueden obtener con Magia Navideña. Si Spirit of Santa no lo puede conseguir, no aparecerá en la lista de deseos.\nNuestro equipo revisa cada producto que compra Spirit of Santa (un regalo que pidió un niño o uno de la Tienda de los duendes) antes de que entre en la Tienda de los duendes o en una lista de deseos. El código de barras de un producto que ya está en la Tienda de los duendes puede agregar ese regalo a la lista de deseos sin una nueva revisión. Nunca aceptamos armas o réplicas de armas, vapeadores o tabaco, alcohol, cannabis, productos para adultos, medicinas, tarjetas de regalo o dinero en efectivo, criptomonedas o productos digitales, animales vivos, artículos usados, ni nada inseguro o no apropiado para la edad del niño. Revisamos los retiros de productos del mercado (recalls) antes de aprobar un regalo o de agregarlo a la Tienda de los duendes.\nSpirit of Santa compra el regalo aprobado por su cuenta, en una tienda de nuestra lista, lo recibe en nuestra propia dirección y te lo envía en diciembre junto con tus otros regalos. Nuestro equipo fija el precio con el precio de la tienda, los impuestos y el envío, más un pequeño monto por cambios de precio; la IA nunca fija un precio. Un regalo pedido así entra en la lista de deseos solo cuando la Magia Navideña del niño ya cubre todo el precio, con pagos hechos hace al menos {holdDays} días y que no fueron reembolsados ni disputados, y nunca por encima del precio máximo que hayas fijado.\nEl precio de un regalo que compra Spirit of Santa (un regalo que pidió un niño o uno de la Tienda de los duendes) sigue el precio de la tienda donde lo compramos. La Magia Navideña que necesita puede subir o bajar un poco hasta que el regalo esté completo. Mientras la temporada está abierta, revisamos el precio otra vez antes de asegurar un regalo; mientras lo revisamos, aparece \"Revisando el precio\". Cuando un regalo está completo, su precio ya no cambia. Desde la congelación de diciembre, la Magia Navideña que necesita un regalo sin completar todavía puede bajar, pero nunca subir; así, la cantidad que se te muestra para completarlo en diciembre es la cantidad que lo completa.\nSi no podemos comprar un regalo asegurado (por ejemplo, se agotó, su precio subió mucho o fue retirado del mercado), ofrecemos un sustituto del mismo valor y lo enviamos solo con tu aprobación; si no, la Magia Navideña usada para él vuelve a tu hijo. La Magia Navideña nunca se reembolsa en dinero.\nTodas las demás reglas de la temporada se aplican como a cualquier regalo (límite de regalos, congelación de diciembre y el último día para pedir regalos así, que se muestra en la página de Foto de un regalo)."
       },
       "helpers": {
         "title": "Ayudantes de buenas acciones y solicitudes",
@@ -968,7 +969,7 @@
     "snapTitle": "Foto de un regalo ({count})",
     "snapOn": "Activado (aviso {version}, desde el {date})",
     "snapOff": "Apagado",
-    "snapMax": "Precio máximo para un regalo de foto",
+    "snapMax": "Precio máximo para un regalo de Foto de un regalo",
     "snapNoMax": "Sin límite",
     "snapLine": "{date}: {product} ({status})",
     "snapStatus": {
@@ -980,7 +981,7 @@
       "expired": "vencida",
       "cancelled": "cancelada"
     },
-    "snapNote": "Nunca guardamos las fotos, solo estas palabras del producto. Las solicitudes cerradas se borran después de {days} días.",
+    "snapNote": "Nunca guardamos fotos, solo estas palabras del producto y los enlaces. Las solicitudes cerradas se borran después de {days} días.",
     "snapSwitch": "Tu interruptor para este niño",
     "helpersTitle": "Ayudantes de buenas acciones ({count})",
     "helperLine": "{name} ({status}) · {email} · puede sugerir buenas acciones para: {children}",
@@ -1013,7 +1014,7 @@
       "parents_computer": "Computadora de los padres",
       "other": "Otro navegador"
     },
-    "webTitle": "Pedidos desde páginas web ({count})",
+    "webTitle": "Enlaces a regalos ({count})",
     "webLine": "{date}: {product} ({link}), {status}",
     "webNoTitle": "sin nombre",
     "webStatus": {
@@ -1037,16 +1038,17 @@
   "SeasonClosed": {
     "closed": {
       "title": "Cerrado por Navidad",
-      "body": "Los ayudantes de Santa descansan después de Navidad. Spirit of Santa vuelve a abrir el 1 de enero con una nueva temporada de Magia Navideña. Las donaciones de Santa Secreto en nuestra página de donaciones siguen abiertas."
+      "body": "Los ayudantes de Santa descansan después de Navidad. Spirit of Santa vuelve a abrir el 1 de enero con una nueva temporada de Magia Navideña. Las donaciones de Santa Secreto en nuestra página de donaciones siguen abiertas. Pueden ver nuestra tienda de regalos cuando quieran y agregar regalos a las listas de deseos a partir del 1 de enero."
     },
     "resetting": {
       "title": "Preparando la nueva temporada",
       "body": "Estamos preparando una nueva temporada de Magia Navideña. Vuelve a intentarlo en un rato."
     },
     "rights": "Los padres pueden entrar al área de padres en cualquier momento para ver, descargar o borrar la información de su familia.",
-    "snapEarly": "Buenas noticias: ¡Foto de un regalo ya está abierta para la próxima Navidad! Tómale una foto a un regalo que te encantaría, y podrá estar en tu lista de deseos después del 1 de enero.",
+    "snapEarly": "Buenas noticias: ¡Foto de un regalo ya está abierta para la próxima Navidad! Escanea el código de barras de un regalo que te encantaría o envía su enlace, y podrá estar en tu lista de deseos después del 1 de enero.",
     "snapEarlyLink": "Foto de un regalo para {name}",
     "home": "Inicio",
+    "shop": "Ver la tienda de regalos",
     "parentArea": "Área de padres"
   },
   "SeasonFrozen": {
@@ -1095,22 +1097,17 @@
   },
   "Snap": {
     "title": "Foto de un regalo",
-    "intro": "¿Encontraste un regalo que te encanta? Escanea el código de barras de su caja y los duendes de Santa intentarán encontrarlo.",
-    "tip": "Solo el regalo en la foto: sin personas, y sin nada que tenga tu nombre o tu dirección. ¡Las palabras de la caja están bien!",
+    "intro": "¿Encontraste un regalo que te encanta? Los duendes de Santa intentarán conseguirlo. Hay tres maneras de decírselo.",
     "disclosure": "No todos los regalos se pueden hacer con Magia Navideña. Si Spirit of Santa no lo puede conseguir, no aparecerá en la lista de deseos.",
-    "privacy": "Nunca guardamos tu foto. Un ayudante de computadora (IA) la mira una sola vez para saber qué regalo es, y listo.",
-    "lastDay": "Puedes enviar fotos hasta el {date}.",
-    "left": "{count, plural, one {Hoy puedes enviar # foto más.} other {Hoy puedes enviar # fotos más.}}",
+    "privacy": "La imagen de la cámara nunca sale de tu teléfono. Solo recibimos el número del código de barras o el enlace que envías.",
+    "lastDay": "Aquí puedes pedir regalos hasta el {date}.",
+    "left": "{count, plural, one {Hoy puedes enviar # código de barras más.} other {Hoy puedes enviar # códigos de barras más.}}",
     "paused": {
-      "tooMany": "Los duendes están revisando tus fotos. Podrás enviar otra cuando terminen.",
-      "full": "Tu lista de deseos está llena, así que por ahora no hay lugar para otra foto.",
-      "limit": "Ya enviaste todas tus fotos por ahora. ¡Más tarde podrás enviar más!"
+      "tooMany": "Los duendes están revisando tus regalos. Podrás escanear otro cuando terminen.",
+      "full": "Tu lista de deseos está llena, así que por ahora no hay lugar para otro regalo.",
+      "limit": "Ya enviaste todos tus códigos de barras por ahora. ¡Más tarde podrás escanear más!"
     },
-    "chooseBarcode": "¿No funciona el escáner? Toma una foto del código de barras",
-    "barcodeHint": "El código de barras son las rayas con números debajo, en la parte de atrás o de abajo de la caja. Ayuda a los duendes a encontrar el regalo exacto.",
-    "choosePresent": "¿No hay código de barras? Toma una foto del regalo",
-    "chooseGallery": "Elige de mis fotos o capturas de pantalla",
-    "galleryHint": "¿Lo encontraste en internet? Toma una captura de pantalla de la página del regalo, donde se vean su nombre y su foto.",
+    "barcodeHint": "El código de barras son las rayas con números debajo, en la parte de atrás o de abajo de la caja.",
     "sending": "Enviando a los duendes de Santa…",
     "sent": "¡Los duendes de Santa están revisando tu regalo!",
     "matchAdded": "¡Los duendes de Santa conocen este regalo! {name} acaba de entrar en tu lista de deseos.",
@@ -1120,7 +1117,7 @@
     "matchSee": "Ver el regalo y por qué",
     "back": "Volver a mi lista de deseos",
     "link": "Foto de un regalo que encontré",
-    "tileTitle": "Un regalo que fotografiaste",
+    "tileTitle": "Un regalo que pediste",
     "tiles": {
       "checking": "Los duendes de Santa están revisando tu regalo",
       "grownUp": "Un adulto tiene que decir que sí",
@@ -1128,49 +1125,31 @@
       "nextChristmas": "¡Los duendes lo encontraron! Podrá estar en tu lista después del 1 de enero."
     },
     "early": {
-      "note": "Esta foto es para la próxima Navidad. Si los duendes pueden conseguir el regalo, se agrega a tu lista de deseos después del 1 de enero, cuando tengas suficiente Magia Navideña.",
+      "note": "Esto es para la próxima Navidad. Si los duendes pueden conseguir el regalo, se agrega a tu lista de deseos después del 1 de enero, cuando tengas suficiente Magia Navideña.",
       "back": "Volver a mi página"
     },
     "errors": {
       "off": "Foto de un regalo no está activada. Pregúntale a un adulto.",
-      "closed": "Se acabó el tiempo de fotos este año. ¡Todavía puedes ver tu lista de deseos!",
+      "closed": "Se acabó el tiempo para pedir regalos nuevos este año. ¡Todavía puedes ver tu lista de deseos!",
       "full": "Tu lista de deseos está llena.",
-      "tooMany": "Los duendes todavía están revisando tus otras fotos. Inténtalo cuando terminen.",
-      "limit": "Ya son suficientes fotos por hoy. ¡Inténtalo mañana!",
-      "badPhoto": "No pudimos leer esa foto. Intenta tomarla otra vez.",
-      "busy": "Los duendes están ocupados, inténtalo más tarde.",
+      "tooMany": "Los duendes todavía están revisando tus otros regalos. Inténtalo cuando terminen.",
+      "limit": "Ya es suficiente por hoy. ¡Inténtalo mañana!",
       "notFound": "Algo salió mal. Vuelve e inténtalo otra vez.",
-      "reject": {
-        "barcode": "No pudimos leer el código de barras. Inténtalo otra vez más de cerca y con buena luz, o toma una foto del regalo.",
-        "person": "¡Intentémoslo otra vez! Toma la foto solo con el regalo, sin personas.",
-        "personal_text": "¡Intentémoslo otra vez! Vimos algo como el nombre o la dirección de una persona. Las palabras de la caja están bien; solo deja fuera las cosas privadas.",
-        "not_product": "No pudimos ver qué es. Inténtalo otra vez más de cerca y con buena luz.",
-        "unsure": "No pudimos ver qué es. Inténtalo otra vez más de cerca y con buena luz.",
-        "refusal": "No pudimos ver qué es. Inténtalo otra vez más de cerca y con buena luz."
-      },
-      "hints": {
-        "no_barcode": "No vimos un código de barras. Voltea la caja, busca las rayas con números debajo y toma la foto otra vez.",
-        "wrong_code": "Ese es otro código. Busca las rayas derechas con 12 o 13 números debajo, no el código cuadrado ni el número de serie.",
-        "too_far": "¡Casi! Se ve muy pequeño. Acércate para que llene casi toda la foto.",
-        "blurry": "¡Casi! La foto salió borrosa. No te muevas, espera a que la cámara enfoque y toma la foto.",
-        "too_dark": "Está muy oscuro. Prende una luz o ve a un lugar con más luz e inténtalo otra vez.",
-        "glare": "Hay un reflejo que lo tapa. Inclina un poco la caja e inténtalo otra vez.",
-        "cut_off": "Una parte quedó fuera. Aléjate un poco para que salga completo en la foto.",
-        "many_products": "Vemos más de un regalo. Toma una foto solo del que quieres.",
-        "no_product": "No vimos un regalo. Ponlo en el centro de la foto e inténtalo otra vez."
-      }
+      "badBarcode": "Esos números no parecen correctos. Revísalos e inténtalo otra vez: un código de barras tiene 12 o 13 números.",
+      "badLink": "No pudimos usar ese enlace. Abre la página del regalo en la tienda, copia el enlace completo y pégalo aquí.",
+      "tooManyWaiting": "Un adulto todavía tiene que ver los enlaces que enviaste. ¡Pídeselo y después envía más!"
     },
     "parent": {
       "title": "Foto de un regalo",
-      "intro": "{name} puede tomarle una foto a un regalo que encuentre. Un ayudante de computadora (IA) identifica el producto en la foto y los duendes de Spirit of Santa lo buscan. Foto de un regalo está desactivada hasta que la actives.",
-      "consent": "Qué pasa con la foto: se envía una sola vez a nuestro proveedor de IA (Anthropic) para identificar el producto. Spirit of Santa nunca la guarda. El proveedor puede conservarla por poco tiempo para controles de seguridad y no la usa para entrenar IA. De una foto de un código de barras guardamos solo el número del código e ignoramos lo demás. Se rechazan las fotos del regalo en sí que muestran a una persona o algún texto personal; en una captura de pantalla de la página de una tienda, las fotos de la propia tienda y cualquier nombre de cuenta se ignoran y nunca se guardan. Guardamos solo las palabras que describen el producto (como la marca y el nombre), que se borran {days} días después de que se cierre la solicitud o se envíe el regalo. Un regalo que aprobamos puede mostrarse a otros niños como \"Favorito de los niños\", solo con totales, nunca quién lo pidió.",
+      "intro": "{name} puede escanear el código de barras de un regalo que encuentre, o enviar un enlace a su página en una tienda en internet. Los duendes de Spirit of Santa intentan conseguirlo. Foto de un regalo está desactivada hasta que la actives.",
+      "consent": "Qué recibimos: el número del código de barras, o el enlace a la página del regalo con su nombre, su precio y la dirección de su imagen. Nunca recibimos una imagen de la cámara: el teléfono lee el código por sí solo. Un enlace llega a nuestros duendes solo después de que digas que sí aquí. Podemos buscar un número de código de barras en una base de datos de códigos de barras (UPCitemdb), y nuestro equipo puede buscar en tiendas el nombre del regalo o su número de código de barras, y comprobar el precio en su enlace de la tienda, con un servicio de IA (Anthropic). A ninguno le decimos nada sobre tu hijo o tu familia. Las solicitudes se borran {days} días después de que se cierren o se envíe el regalo. Un regalo que aprobamos puede mostrarse a otros niños como \"Favorito de los niños\", solo con totales, nunca quién lo pidió.",
       "privacyLink": "Lee todos los detalles (Política de privacidad, \"Foto de un regalo\")",
       "on": "Activada desde el {date}",
       "off": "Desactivada",
       "turnOn": "Activar Foto de un regalo para {name}",
       "turnOff": "Desactivar",
-      "turnOffNote": "Al desactivarla se cancelan las fotos que los duendes todavía están revisando.",
-      "max": "Precio máximo para un regalo fotografiado (opcional)",
+      "turnOffNote": "Al desactivarla se cancelan los regalos que todavía se están revisando y los enlaces que esperan tu respuesta.",
+      "max": "Precio máximo para un regalo encontrado así (opcional)",
       "maxHint": "En dólares, por ejemplo 40. Déjalo vacío para no poner límite.",
       "saveMax": "Guardar precio máximo",
       "saved": "Guardado.",
@@ -1182,33 +1161,45 @@
       "notesTitle": "Foto de un regalo",
       "notesIntro": "Regalos que los duendes no pudieron conseguir. Tu hijo o hija no ve esto.",
       "note": "No pudimos conseguir este para {name}: {product}",
-      "barcodeProduct": "un regalo de una foto de un código de barras (número {upc})",
+      "barcodeProduct": "un regalo con el número de código de barras {upc}",
       "confirmTitle": "¿Es este el regalo correcto?",
-      "confirmIntro": "Los duendes de Santa encontraron un regalo parecido a la foto que tomó tu hijo o hija. No es exactamente el mismo, así que no se añade nada hasta que respondas. Tu hijo o hija no ve esto.",
-      "confirmItem": "Para {name}: {title} (la foto mostraba: {product}). Cuesta {magic} de Magia Navideña.",
+      "confirmIntro": "Los duendes de Santa encontraron un regalo parecido al que pidió tu hijo o hija. No es exactamente el mismo, así que no se añade nada hasta que respondas. Tu hijo o hija no ve esto.",
+      "confirmItem": "Para {name}: {title} (tu hijo o hija pidió: {product}). Cuesta {magic} de Magia Navideña.",
       "confirmYes": "Sí, añadirlo",
       "confirmNo": "No, gracias",
       "errors": {
-        "off": "Foto de un regalo está desactivada en este momento.",
+        "off": "Foto de un regalo está desactivada para este niño en este momento, o su nuevo aviso todavía necesita tu aprobación (abre la página del niño, más arriba).",
         "changed": "Algo cambió mientras tanto. Inténtalo otra vez.",
         "invalidMax": "Escribe un monto en dólares, como 40 o 39.99, o déjalo vacío.",
         "locked": "Vuelve a escribir tu PIN para hacer cambios.",
-        "notFound": "No se encontró a ese niño."
+        "notFound": "No se encontró a ese niño.",
+        "closed": "Esto no se puede enviar ahora: se acabó el tiempo para pedir regalos nuevos esta temporada.",
+        "full": "La lista de deseos de este niño está llena. Quita primero un regalo y después di que sí.",
+        "tooMany": "Los duendes todavía están revisando otros regalos de este niño. Di que sí a este cuando terminen.",
+        "title": "Escribe qué regalo es.",
+        "already": "Este regalo ya está en la lista de deseos o en camino. Puedes decir que no a este enlace."
       },
       "waitingTitle": "Esperando Magia Navideña",
       "waitingIntro": "Regalos a los que los duendes ya les pusieron precio. Cada uno se añade automáticamente a la lista de deseos en cuanto haya suficiente Magia Navideña (el dinero cuenta 7 días después de pagarse).",
       "waitingItem": "Para {name}: {title}. Cuesta {magic} de Magia Navideña.",
       "waitingEarly": "Este es para la próxima Navidad: se puede agregar a la lista de deseos a partir del 1 de enero, cuando abra la nueva temporada.",
-      "wrapIncluded": "Cada cantidad incluye {points} de Magia Navideña por la envoltura. Puedes desactivar la envoltura de regalos más abajo en esta página."
+      "wrapIncluded": "Cada cantidad incluye {points} de Magia Navideña por la envoltura. Puedes desactivar la envoltura de regalos más abajo en esta página.",
+      "linksTitle": "Tu hijo o hija encontró un regalo en internet",
+      "linksIntro": "Nada llega a los duendes hasta que digas que sí. Los enlaces pueden llevar a cualquier sitio web, así que revísalos antes de abrirlos. Puedes corregir el nombre del regalo; por favor, no pongas nombres de personas.",
+      "linkItem": "{name} encontró esto en {host}.",
+      "linkPrice": "La página decía {price}.",
+      "linkOpen": "Abrir la página",
+      "linkName": "¿Qué regalo es?",
+      "linkYes": "Sí, pedirlo a los duendes"
     },
     "scan": {
       "open": "Escanea el código de barras",
       "view": "Vista de la cámara para escanear un código de barras",
       "close": "Cerrar la cámara",
-      "noCamera": "No pudimos abrir la cámara. Permite la cámara para este sitio en los ajustes de tu teléfono, o toma una foto del código de barras aquí abajo.",
+      "noCamera": "No pudimos abrir la cámara. Permite la cámara para este sitio en los ajustes de tu teléfono, o escribe los números aquí abajo.",
       "private": "La imagen de la cámara se queda en tu teléfono. Solo se envía el número del código de barras.",
       "tips": {
-        "aim": "Pon las rayas dentro del recuadro. ¡Se captura solo!",
+        "aim": "Pon las rayas dentro del recuadro. ¡Se escanea solo!",
         "closer": "Acércate un poco para que las rayas llenen el recuadro.",
         "farther": "¿Se ve borroso? Aléjate un poco y deja que la cámara enfoque.",
         "glare": "¿Hay un reflejo? Inclina un poco la caja.",
@@ -1216,10 +1207,23 @@
         "dark": "Está muy oscuro. Prende una luz o ve a un lugar con más luz."
       }
     },
-    "needPicture": "Ya tenemos el código de barras, pero todavía no conocemos este regalo. Ahora toma una foto del frente de la caja, donde se vea su nombre, para que los duendes puedan encontrarlo.",
-    "needPictureButton": "Toma una foto del regalo",
     "needOther": "Escanea otro código de barras",
-    "checkingBarcode": "Buscando el código de barras…"
+    "searchTitle": "Busca primero en nuestros regalos",
+    "searchLabel": "¿Cómo se llama el regalo?",
+    "searchGo": "Buscar",
+    "barcodeTitle": "Escanea el código de barras de la caja",
+    "digits": "O escribe los números que están debajo de las rayas",
+    "digitsSend": "Enviar los números",
+    "linkTitle": "¿Lo encontraste en internet? Envía el enlace",
+    "linkIntro": "Abre la página del regalo en una tienda, copia el enlace y pégalo aquí. Primero un adulto dice que sí y después los duendes lo buscan.",
+    "linkUrl": "Enlace a la página del regalo",
+    "linkName": "Nombre del regalo",
+    "linkNameHint": "Si lo sabes. Solo el nombre del regalo, por favor, no el tuyo.",
+    "linkSend": "Enviar el enlace",
+    "needLink": "Ya tenemos el código de barras, pero todavía no conocemos este regalo. Búscalo en una tienda en internet y pega aquí el enlace, para que los duendes sepan qué es. Un adulto puede ayudarte.",
+    "sentLink": "¡Enviado! Primero un adulto tiene que decir que sí. Después los duendes de Santa lo buscarán.",
+    "linkInShop": "Buenas noticias: ¡los duendes de Santa ya tienen este regalo! Es {name}.",
+    "linkSee": "Verlo y agregarlo a mi lista de deseos"
   },
   "DeedOffers": {
     "parent": {

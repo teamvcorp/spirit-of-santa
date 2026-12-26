@@ -10,8 +10,7 @@
  * checking the retailer page. The form also carries the mode it was rendered for (+ the item a re-price replaces), and
  * the 3 required attestations (age-suitable, not a blocked category, CPSC recall check date). Never pre-ticked.
  */
-import { useRouter } from "next/navigation";
-import { useActionState, useEffect, useState } from "react";
+import { useActionState, useState } from "react";
 import { useTranslations } from "next-intl";
 import type { SearchView } from "@repo/families/photo-gift-admin"; // type only: that module is server-only
 import { formatCents } from "@repo/lib/format";
@@ -32,8 +31,8 @@ const ROW_IDLE: RowState = { status: "idle" };
 export type Prefill = Partial<ApproveValues> & { priceHint?: number | null };
 
 /**
- * One waiting request. Normal way (owner 2026-12-26): the store search already ran by itself, the admin picks the store
- * and confirms. "Enter it myself" keeps the long form for a close match, a product the search missed, or no results.
+ * One waiting request. Normal way (owner 2026-12-26): pick the store and confirm. The stores come from the link the parent
+ * approved, or from "Search the stores". "Enter it myself" keeps the long form for everything else.
  * `initial` = the current listing on a re-price (long form only).
  */
 export function RequestTools({ id, initial, mode, canFind, seenItemId, upc, search }: { id: string; initial?: Prefill; mode: "approve" | "reprice"; canFind: boolean; seenItemId?: string; /** the request's checked barcode number, for DISPLAY in the tick's label only */ upc?: string; search?: SearchView }) {
@@ -48,13 +47,8 @@ export function RequestTools({ id, initial, mode, canFind, seenItemId, upc, sear
   };
   return (
     <div className="flex flex-col gap-4">
-      {search.state !== "done" && search.candidates.length === 0 && (
-        <p role="status" className="text-sm font-semibold" data-testid="searching">
-          {t("searching")}
-        </p>
-      )}
       {search.candidates.length > 0 && <BuyForm key={search.candidates.map((c) => c.url).join()} id={id} candidates={search.candidates} hasBarcode={!!upc} onEdit={edit} />}
-      {search.state === "done" && <SearchAgain id={id} search={search} />}
+      <SearchStores id={id} search={search} />
       <details open={manual} onToggle={(e) => setManual(e.currentTarget.open)} data-testid="manual">
         <summary className="min-h-11 cursor-pointer py-2 text-sm font-semibold">{t("manual")}</summary>
         {form}
@@ -132,8 +126,8 @@ function BuyForm({ id, candidates, hasBarcode, onEdit }: { id: string; candidate
   );
 }
 
-/** What the last search said when it found nothing, and the button to run it again. New results arrive with the page. */
-function SearchAgain({ id, search }: { id: string; search: SearchView }) {
+/** The store search: it costs money, so only an admin's tap starts it. It can take a minute or two. */
+function SearchStores({ id, search }: { id: string; search: SearchView }) {
   const t = useTranslations("PhotoGifts");
   const [state, action, pending] = useActionState(findAction, FIND_IDLE);
   const hydrated = useHydrated();
@@ -141,22 +135,13 @@ function SearchAgain({ id, search }: { id: string; search: SearchView }) {
   return (
     <form action={action} className="flex flex-col items-start gap-2" data-testid="find-panel">
       <input type="hidden" name="id" value={id} />
-      {error ? <Alert tone="error">{t(`errors.${error}`, { detail: "" })}</Alert> : search.candidates.length === 0 && <p className="text-sm">{t("findNone")}</p>}
+      {error ? <Alert tone="error">{t(`errors.${error}`, { detail: "" })}</Alert> : search.state === "done" && search.candidates.length === 0 && <p className="text-sm">{t("findNone")}</p>}
+      {pending && <p role="status" className="text-sm">{t("searching")}</p>}
       <Button type="submit" size="sm" variant="secondary" pending={pending} disabled={!hydrated}>
-        {t("searchAgain")}
+        {t(search.state === "done" ? "searchAgain" : "searchStores")}
       </Button>
     </form>
   );
-}
-
-/** While a search is running somewhere, load the page's data again every 10 seconds (what was typed stays). */
-export function RefreshWhileSearching() {
-  const router = useRouter();
-  useEffect(() => {
-    const timer = setInterval(() => router.refresh(), 10_000);
-    return () => clearInterval(timer);
-  }, [router]);
-  return null;
 }
 
 /**

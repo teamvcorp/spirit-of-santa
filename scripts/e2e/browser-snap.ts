@@ -1,17 +1,13 @@
 /**
- * E2E for Snap a Gift S4 (child photo + AI identify), docs/plans/photo-gifts.md. NO real AI call: the family dev
- * server must run with the DEV-ONLY fake vision client (SOS_FAKE_VISION=1; refused in production / on Vercel), which
- * answers by the JPEG's WIDTH (packages/vision/src/fake.ts). In-process calls inject the same fake directly.
+ * E2E for Snap a Gift, the BARCODE step and the parent's switch (docs/plans/snap-simple.md). No AI and no real barcode
+ * lookup: the family dev server runs with SOS_FAKE_VISION=1 (its fake database knows 036000291452 only).
  *
- *   cd apps/family && SOS_FAKE_VISION=1 NEXTAUTH_URL=http://localhost:3010 AUTH_URL=http://localhost:3010 npx next dev --port 3010
  *   node --conditions=react-server --env-file=apps/family/.env.local scripts/e2e/browser-snap.ts http://localhost:3010
  *
- * *_dev database only. Saves and RESTORES (in finally): this year's Season document (opened here: December is
- * frozen), the platform settings document (the Snap a Gift kill switch) and every `snap:*` rate-limit counter.
- * Creates and removes all its own users, family, children, requests and audit rows.
+ * *_dev database only. Saves and RESTORES (in finally): this year's Season document (opened here), the platform settings
+ * document (the Snap a Gift switch) and every `snap:*` rate-limit counter. Removes everything it created.
  */
 import { randomBytes } from "node:crypto";
-import sharp from "sharp";
 import { chromium, type Page } from "playwright-core";
 import { AuditLog, connectDb, Family, Item, Kid, PhotoGiftRequest, PlatformSettings, RateLimit, Season, User } from "@repo/db";
 import { hashSecret } from "@repo/auth/password";
@@ -22,8 +18,8 @@ import { PHOTO_GIFTS_CONSENT_VERSION, snapWindow } from "@repo/lib/photo-gifts";
 import { calendarDateIn, getSeasonYear, isoDay } from "@repo/lib/season";
 import { setPhotoGiftsEnabled } from "@repo/payments/settings";
 import { getSeasonState } from "@repo/stores/season";
-import { fakeVisionClient, FAKE_VISION_WIDTHS as W, type VisionMessagesClient } from "@repo/vision";
-import { makeChecks, noGiftWrap } from "./lib.ts";
+import { FAKE_UPC } from "@repo/vision";
+import { makeChecks, mkUpc, noGiftWrap } from "./lib.ts";
 
 const [base] = process.argv.slice(2);
 if (!base) throw new Error("usage: browser-snap.ts <familyUrl>");
@@ -32,7 +28,6 @@ const tag = randomBytes(4).toString("hex");
 const PW = `snap pass ${tag}`;
 const PIN = "5173";
 const year = getSeasonYear(new Date());
-const fake = fakeVisionClient();
 const IP = `203.0.113.${1 + (randomBytes(1)[0]! % 250)}`; // TEST-NET-3: never a real visitor's counter
 
 const mongoose = await connectDb();
@@ -45,6 +40,7 @@ const oid = () => new mongoose.Types.ObjectId();
 const savedSeason = await Season.collection.findOne({ year });
 const savedSettings = await PlatformSettings.collection.findOne({ key: "platform" });
 const savedSnapLimits = await RateLimit.collection.find({ key: { $regex: "^snap:" } }).toArray();
+await RateLimit.collection.deleteMany({ key: { $regex: "^snap:" } }); // earlier runs today used up this address's tries
 const restore = async () => {
   await Season.collection.deleteOne({ year });
   if (savedSeason) await Season.collection.insertOne(savedSeason);
@@ -56,7 +52,7 @@ const restore = async () => {
 
 // Open the season with snapping still allowed: the last snap day is 16 days before the freeze, so freeze in 20 days.
 const inDays = (d: number) => isoDay(calendarDateIn(new Date(Date.now() + d * DAY_MS)));
-await Season.collection.updateOne({ year }, { $set: { year, freezeDate: inDays(20), forceFrozen: false }, $unset: { closeDate: "" } }, { upsert: true });
+await Season.collection.updateOne({ year }, { $set: { year, freezeDate: inDays(20), closeDate: inDays(30), forceFrozen: false } }, { upsert: true });
 await PlatformSettings.collection.updateOne({ key: "platform" }, { $set: { key: "platform", photoGiftsEnabled: false } }, { upsert: true });
 const state = await getSeasonState();
 if (state.phase !== "open" || !snapWindow(state).open) {
@@ -76,19 +72,15 @@ const parent = { id: String(user._id), familyId: F };
 const adminId = String(oid()); // the kill switch is flipped through the SERVICE (the admin UI needs MFA; unit-covered)
 const kidKey = `snap:kid:${K}`;
 const famKey = `snap:family:${F}`;
-const resetKidCounters = () => RateLimit.collection.deleteMany({ key: { $in: [kidKey, famKey] } });
+const resetKidCounters = () => RateLimit.collection.deleteMany({ key: { $in: [kidKey, famKey, "upclookup:minute"] } }); // also our 5-a-minute stop at UPCitemdb: this test is faster than a child
 const kidCount = async () => (await RateLimit.collection.find({ key: kidKey }).toArray()).reduce((n, d) => n + (d.count as number), 0);
 const famCount = async () => (await RateLimit.collection.find({ key: famKey }).toArray()).reduce((n, d) => n + (d.count as number), 0);
-/** The fake, but `during()` runs WHILE the "AI call" is in flight (a parent acting in another tab meanwhile). */
-const racing = (during: () => Promise<unknown>): VisionMessagesClient => ({
-  beta: { messages: { create: async (body) => (await during(), fake.beta.messages.create(body)) } },
-});
 const requests = () => PhotoGiftRequest.countDocuments({ kidId: K });
 
-// A plain JPEG of the given WIDTH (the fake reads the width to pick its answer).
-const jpegOf = (width: number) => sharp({ create: { width, height: 200, channels: 3, background: { r: 200, g: 30, b: 40 } } }).jpeg().toBuffer();
-const blobOf = async (width: number) => new Blob([new Uint8Array(await jpegOf(width))], { type: "image/jpeg" });
-const snapNow = async (width: number) => submitSnap(parent, K, await blobOf(width), { ip: IP, client: fake });
+/** A new made-up barcode each time; `during` runs WHILE it is looked up (a parent acting in another tab meanwhile). */
+const snapNow = async (during?: () => Promise<unknown>) =>
+  submitSnap(parent, K, await mkUpc(), { ip: IP, lookup: async () => (await during?.(), { kind: "found", title: "Robot Kit", brand: "Acme", category: "Toys" }) });
+const nobodyKnows = async () => submitSnap(parent, K, await mkUpc(), { ip: IP, lookup: async () => ({ kind: "not_found" }) });
 
 const browser = await chromium.launch({ channel: "msedge", headless: true });
 const errors: string[] = [];
@@ -97,7 +89,7 @@ const hydrated = (p: Page) =>
     const b = [...document.querySelectorAll("main button[type=submit]")].filter((x) => x.checkVisibility());
     return b.length > 0 && b.every((x) => !(x as HTMLButtonElement).disabled);
   }, undefined, { timeout: 60_000 });
-const snapReady = (p: Page) => p.waitForFunction(() => !(document.querySelector('main [data-testid="snap-input"]') as HTMLInputElement | null)?.disabled, undefined, { timeout: 60_000 });
+const snapReady = (p: Page) => p.locator('main:visible [data-testid="snap-scan-open"]:enabled').waitFor({ timeout: 60_000 });
 
 try {
   const page = await (await browser.newContext()).newPage();
@@ -115,9 +107,9 @@ try {
   check("switch off: no 'Snap a gift' link on the child's page", (await page.locator('main:visible [data-testid="snap-link"]').count()) === 0);
   await page.goto(`${base}/kids/${K}/snap`);
   await page.locator('main:visible [data-testid="snap-disclosure"]').waitFor({ timeout: 60_000 });
-  check("switch off: snap page says it's off, no camera button", (await page.locator('main:visible [data-testid="snap-blocked"]').getAttribute("data-block")) === "off" && (await page.locator('main:visible [data-testid="snap-input"]').count()) === 0);
+  check("switch off: snap page says it's off, no scan button", (await page.locator('main:visible [data-testid="snap-blocked"]').getAttribute("data-block")) === "off" && (await page.locator('main:visible [data-testid="snap-scan-open"]').count()) === 0);
   check("the disclosure is always shown (owner wording)", (await page.locator('main:visible [data-testid="snap-disclosure"]').innerText()).includes("Not every present can be made with Christmas Magic"));
-  const offTry = await snapNow(W.ok);
+  const offTry = await snapNow();
   check("switch off: the server refuses a snap (nothing stored, nothing counted)", !offTry.ok && offTry.error === "off" && (await requests()) === 0 && (await kidCount()) === 0, JSON.stringify(offTry));
   await page.goto(`${base}/parent/pin?next=${encodeURIComponent(`/parent/kids/${K}`)}`);
   await hydrated(page);
@@ -131,7 +123,7 @@ try {
   const on = await setPhotoGiftsEnabled(adminId, false, true);
   const stale = await setPhotoGiftsEnabled(adminId, false, true);
   check("kill switch on; a stale second flip says 'changed'", on.ok && !stale.ok && stale.error === "changed", JSON.stringify([on, stale]));
-  const notOpted = await snapNow(W.ok);
+  const notOpted = await snapNow();
   check("switch on but the parent hasn't opted in: refused", !notOpted.ok && notOpted.error === "off");
 
   // UX fix 2026-12-25: the parent dashboard says it is off and links straight to the switch.
@@ -179,113 +171,75 @@ try {
   check("opted in: the 'Snap a gift' link shows under the wish list", true);
   await link.click();
   await page.waitForURL((u) => u.pathname.endsWith(`/kids/${K}/snap`), { timeout: 60_000 });
-  const upload = async (width: number, input = "snap-input") => {
+  const type = async (digits: string) => {
     await snapReady(page);
     const form = page.locator('main:visible [data-testid="snap-form"]');
     const before = (await form.getAttribute("data-nonce")) ?? "";
-    await page.locator(`main:visible [data-testid="${input}"]`).setInputFiles({ name: `w${width}.jpg`, mimeType: "image/jpeg", buffer: await jpegOf(width) });
+    await page.fill('main:visible [name="upc"]', digits);
+    await page.click('main:visible [data-testid="snap-digits"] button[type=submit]');
     // Wait for a NEW answer (the previous one stays on screen until then).
     await page.waitForFunction((b) => {
       const f = document.querySelector('main [data-testid="snap-form"]');
-      return !!f && (f.getAttribute("data-nonce") ?? "") !== b && !!f.querySelector('[data-testid="snap-error"], [data-testid="snap-sent"]');
+      return !!f && (f.getAttribute("data-nonce") ?? "") !== b && !!f.querySelector('[data-testid="snap-error"], [data-testid="snap-sent"], [data-testid="snap-need-link"]');
     }, before, { timeout: 60_000 });
     const err = page.locator('main:visible [data-testid="snap-error"]');
-    return (await err.count()) ? { error: await err.getAttribute("data-error"), reason: await err.getAttribute("data-reason"), text: await err.innerText() } : { error: null, reason: null, text: "" };
+    return (await err.count()) ? { error: await err.getAttribute("data-error"), text: await err.innerText() } : { error: null, text: "" };
   };
-  // Barcode first (owner 2026-12-25): the barcode button comes BEFORE the "picture of the present" button.
-  await page.locator('main:visible [data-testid="snap-barcode-hint"]').waitFor({ timeout: 60_000 });
-  const order = await page.locator('main:visible [data-testid="snap-form"] input[type="file"]').evaluateAll((els) => els.map((e) => e.getAttribute("data-testid")).join());
-  check("barcode first: the scan button, then present / gallery / barcode picture, with the hint", order === "snap-input,snap-input-gallery,snap-input-barcode" && (await page.locator('main:visible [data-testid="snap-barcode-hint"]').innerText()).includes("stripes with numbers"), order + " | " + (await page.locator('main:visible [data-testid="snap-barcode-hint"]').count()));
-  const person = await upload(W.person);
-  check("photo with a person: retake message, nothing stored", person.error === "reject" && person.reason === "person" && person.text.includes("no people") && (await requests()) === 0, JSON.stringify(person));
-  check("a reject DOES count as one of the child's daily snaps", (await kidCount()) === 1);
-  await page.locator('main:visible [data-testid="snap-left"][data-left="2"]').waitFor({ timeout: 60_000 });
-  check("the page now says 2 more pictures today", (await page.locator('main:visible [data-testid="snap-left"]').innerText()).includes("2 more pictures today"));
-  const busy = await upload(W.busy);
-  check("AI busy: 'The elves are busy, try again later', nothing stored", busy.error === "busy" && busy.text.includes("The elves are busy, try again later") && (await requests()) === 0, JSON.stringify(busy));
-  check("AI busy does NOT count against the child", (await kidCount()) === 1);
-  const good = await upload(W.ok);
+  await snapReady(page);
+  check("three steps in order: search our gifts, scan, link; no picture button anywhere", (await page.locator("main:visible h2").evaluateAll((els) => els.map((e) => e.id).join())) === "snap-search,snap-barcode,snap-link" && (await page.locator('main:visible input[type="file"]').count()) === 0);
+  const wrong = await type(FAKE_UPC.bad);
+  check("a wrong check digit: 'those numbers don't look right', nothing stored or counted", wrong.error === "badBarcode" && wrong.text.includes("don't look right") && (await requests()) === 0 && (await kidCount()) === 0, JSON.stringify(wrong));
+  const good = await type(FAKE_UPC.good);
   const req = await PhotoGiftRequest.findOne({ kidId: K }).lean();
-  check("good photo: 'Santa's elves are checking your gift!'", good.error === null && (await page.locator('main:visible [data-testid="snap-sent"]').count()) === 1, JSON.stringify(good));
-  check("one pending_admin request with the checked AI fields (no photo kept)", (await requests()) === 1 && req?.status === "pending_admin" && req.ai?.productName === "City Fire Station" && req.ai?.brand === "LEGO" && String(req.familyId) === F && !JSON.stringify(req).includes("base64"));
-  check("submit audited (no AI text in the audit row)", (await AuditLog.countDocuments({ action: "photo_gift.submit", targetId: String(req?._id) })) === 1 && !JSON.stringify(await AuditLog.findOne({ action: "photo_gift.submit", targetId: String(req?._id) }).lean()).includes("Fire Station"));
+  check("a known barcode: 'Santa's elves are checking your gift!'", good.error === null && (await page.locator('main:visible [data-testid="snap-sent"]').innerText()).includes("checking your gift"), JSON.stringify(good));
+  check("one pending_admin request with the number and what the database says", (await requests()) === 1 && req?.status === "pending_admin" && req.ai?.upc === FAKE_UPC.good && req.ai.upcTitle === "Robot Builder Kit 500" && String(req.familyId) === F, JSON.stringify(req?.ai));
+  const sub = await AuditLog.findOne({ action: "photo_gift.submit", targetId: String(req?._id) }).lean();
+  check("audited without the number or the product's name", !!sub && !JSON.stringify(sub).includes(FAKE_UPC.good) && !JSON.stringify(sub).includes("Robot"));
+  await page.locator('main:visible [data-testid="snap-left"][data-left="2"]').waitFor({ timeout: 60_000 });
+  check("the page now says 2 more barcodes today", (await page.locator('main:visible [data-testid="snap-left"]').innerText()).includes("2 more barcodes today"));
   await page.goto(`${base}/kids/${K}`);
   await page.locator('main:visible [data-testid="wish-count"]').waitFor({ timeout: 60_000 });
   const tiles = page.locator('main:visible [data-testid="snap-tile"]');
   check("child's list shows a 'checking' tile", (await tiles.count()) === 1 && (await tiles.first().getAttribute("data-kind")) === "checking" && (await tiles.first().innerText()).includes("Santa's elves are checking your gift"));
-  check("child's page HTML never contains the AI's product text", !(await page.content()).includes("City Fire Station"));
+  check("child's page HTML never contains the database's words", !(await page.content()).includes("Robot Builder"));
 
-  // 5. Every other reject path (in-process, same fake): nothing stored. Counters reset between tries (test only).
-  const expectReason: [number, string][] = [
-    [W.personalText, "personal_text"],
-    [W.notProduct, "not_product"],
-    [W.unclear, "unsure"],
-    [W.refusal, "refusal"],
-    [W.maxTokens, "unsure"],
-    [W.brokenJson, "unsure"],
-  ];
-  for (const [width, reason] of expectReason) {
-    await resetKidCounters();
-    const r = await snapNow(width);
-    check(`reject (${reason}, width ${width}): fixed retake reason, nothing stored`, !r.ok && r.error === "reject" && r.reason === reason && (await requests()) === 1, JSON.stringify(r));
-  }
-  // 5a. A product the AI thinks is not allowed is NOT refused (owner 2026-12-26): stored with a flag, the admin decides.
-  await resetKidCounters();
-  const fl = await submitSnap(parent, K, await blobOf(W.blocked), { ip: IP, client: fake });
-  const flReq = await PhotoGiftRequest.findOne({ kidId: K, "ai.flag": "weapon_or_replica" }).lean();
-  check("AI 'not allowed' opinion: request saved for the admin with the flag", fl.ok && flReq?.status === "pending_admin");
-  if (flReq) await PhotoGiftRequest.deleteOne({ _id: flReq._id }); // keep the counts the later steps expect
-  // 5b. Barcode first. A good number alone is enough: stored with the CHECKED number under a neutral name.
-  await resetKidCounters();
-  const bcOk = await submitSnap(parent, K, await blobOf(W.barcodeOnly), { ip: IP, client: fake, mode: "barcode" });
-  const bcReq = await PhotoGiftRequest.findOne({ kidId: K, "ai.productName": "UPC 036000291452" }).lean();
-  check("barcode only (good number, no name): accepted, the checked number is stored", bcOk.ok && bcReq?.ai?.upc === "036000291452" && bcReq.ai.productName === "UPC 036000291452" && bcReq.status === "pending_admin", JSON.stringify(bcOk));
-  const bcAudit = bcReq ? await AuditLog.findOne({ action: "photo_gift.submit", targetId: String(bcReq._id) }).lean() : null;
-  check("barcode snap audited with the button used, never the number", (bcAudit?.details as { mode?: string; barcode?: boolean } | undefined)?.mode === "barcode" && (bcAudit?.details as { barcode?: boolean }).barcode === true && !JSON.stringify(bcAudit).includes("036000291452"));
-  if (bcReq) await PhotoGiftRequest.deleteOne({ _id: bcReq._id }); // keep the counts the later steps expect
-  await resetKidCounters();
-  const bcBad = await submitSnap(parent, K, await blobOf(W.badBarcode), { ip: IP, client: fake, mode: "barcode" });
-  check("barcode with a wrong check digit and no name: refused (unsure), nothing stored", !bcBad.ok && bcBad.error === "reject" && bcBad.reason === "unsure" && (await requests()) === 1, JSON.stringify(bcBad));
-  // In the browser: the BARCODE button answers an unreadable barcode with its own friendly retake words.
-  await resetKidCounters();
+  // 5. Step 1 really searches our own gifts.
   await page.goto(`${base}/kids/${K}/snap`);
-  const bcUi = await upload(W.badBarcode, "snap-input-barcode");
-  check("barcode button + unreadable barcode: 'We couldn't read the barcode… or take a picture of the present'", bcUi.error === "reject" && bcUi.reason === "unsure" && bcUi.text.includes("couldn't read the barcode") && bcUi.text.includes("picture of the present"), JSON.stringify(bcUi));
-  check("rejects audited anonymously (child id + reason only)", (await AuditLog.find({ action: "photo_gift.ai_reject", targetId: K }).lean()).every((a) => Object.keys((a.details as object) ?? {}).join() === "reason"));
+  await page.fill('main:visible [role="search"] [name="q"]', "zzz robot");
+  await page.click('main:visible [role="search"] button[type=submit]');
+  await page.waitForURL((u) => u.pathname.endsWith(`/kids/${K}/gifts`) && u.searchParams.get("q") === "zzz robot", { timeout: 60_000 });
+  check("the search box opens the gift page with the words filled in", (await page.locator('main:visible [name="q"]').inputValue()) === "zzz robot");
 
-  // 6. Daily limit: 3 per child; busy never uses one up.
+  // 6. Unknown barcodes give the child's try back; 3 accepted tries a day.
   await resetKidCounters();
-  const busies = [await snapNow(W.busy), await snapNow(W.busy), await snapNow(W.busy), await snapNow(W.busy)];
-  check("4 busy answers in a row: all 'busy', none counted", busies.every((r) => !r.ok && r.error === "busy") && (await kidCount()) === 0);
-  const three = [await snapNow(W.person), await snapNow(W.person), await snapNow(W.person)];
-  const fourth = await snapNow(W.ok);
-  check("3 snaps a day per child, the 4th is refused ('limit', nothing stored)", three.every((r) => !r.ok && r.error === "reject") && !fourth.ok && fourth.error === "limit" && (await requests()) === 1, JSON.stringify(fourth));
+  const unknown = [await nobodyKnows(), await nobodyKnows(), await nobodyKnows(), await nobodyKnows()];
+  check("4 unknown barcodes in a row: all 'needLink' with the number, none counted, nothing stored", unknown.every((r) => !r.ok && r.error === "needLink" && !!r.upc) && (await kidCount()) === 0 && (await requests()) === 1);
+  const today = new Date(Math.floor(Date.now() / DAY_MS) * DAY_MS);
+  await resetKidCounters();
+  await RateLimit.collection.insertOne({ key: kidKey, windowStart: today, count: 3, expiresAt: new Date(today.getTime() + DAY_MS) });
+  const fourth = await snapNow();
+  check("the 4th barcode of a day is refused ('limit', nothing stored)", !fourth.ok && fourth.error === "limit" && (await requests()) === 1, JSON.stringify(fourth));
   await page.goto(`${base}/kids/${K}/snap`);
-  // UX fix 2026-12-25: with today's pictures used up the page says so in friendly words and shows NO camera button
-  // (before, the child found out only after taking a 4th picture). The server refusal is checked just above.
   const pausedLine = page.locator('main:visible [data-testid="snap-paused"]');
   await pausedLine.waitFor({ timeout: 60_000 });
-  check("today's pictures used up: friendly line, no camera button, no error box", (await pausedLine.getAttribute("data-paused")) === "limit" && (await pausedLine.innerText()).includes("all your pictures for now") && (await page.locator('main:visible [data-testid="snap-input"]').count()) === 0 && (await page.locator('main:visible [data-testid="snap-blocked"]').count()) === 0);
-
-  // Review 2026-12-25: the FAMILY's daily limit counts in "pictures left" too (child has all 3 left, family has 0).
-  const dayStart = new Date(Math.floor(Date.now() / DAY_MS) * DAY_MS);
+  check("today's barcodes used up: friendly line, no scan button, but a link still works", (await pausedLine.getAttribute("data-paused")) === "limit" && (await page.locator('main:visible [data-testid="snap-scan-open"]').count()) === 0 && (await page.locator('main:visible [data-testid="snap-link-form"]').count()) === 1);
+  // Review 2026-12-25: the FAMILY's daily limit counts in "N more today" too (child has all 3 left, family has 0).
   await resetKidCounters();
-  await RateLimit.collection.insertOne({ key: famKey, windowStart: dayStart, count: 10, expiresAt: new Date(dayStart.getTime() + DAY_MS) });
+  await RateLimit.collection.insertOne({ key: famKey, windowStart: today, count: 10, expiresAt: new Date(today.getTime() + DAY_MS) });
   await page.goto(`${base}/kids/${K}/snap`);
   await pausedLine.waitFor({ timeout: 60_000 });
-  check("family's 10 a day used up: the child sees the friendly line, not '3 more' beside a button that refuses", (await pausedLine.getAttribute("data-paused")) === "limit" && (await page.locator('main:visible [data-testid="snap-input"]').count()) === 0);
-  const famLimited = await snapNow(W.ok);
+  check("family's 10 a day used up: the child sees the friendly line", (await pausedLine.getAttribute("data-paused")) === "limit");
+  const famLimited = await snapNow();
   check("…and the server still refuses with 'limit' (the child's own try is given back)", !famLimited.ok && famLimited.error === "limit" && (await kidCount()) === 0, JSON.stringify(famLimited));
-  await resetKidCounters();
 
   // 7. At most 2 waiting per child: a second good one is saved, then the page says the elves are still checking.
   await resetKidCounters();
-  const second = await snapNow(W.ok);
-  check("a second good snap is saved (2 waiting)", second.ok && (await PhotoGiftRequest.countDocuments({ kidId: K, status: "pending_admin" })) === 2);
+  const second = await snapNow();
+  check("a second good snap is saved (2 waiting)", second.ok && (await PhotoGiftRequest.countDocuments({ kidId: K, status: "pending_admin" })) === 2, JSON.stringify(second));
   await page.goto(`${base}/kids/${K}/snap`);
   await page.locator('main:visible [data-testid="snap-disclosure"]').waitFor({ timeout: 60_000 });
-  check("2 waiting: the snap page says the elves are checking (friendly line, not an error box), no camera button", (await page.locator('main:visible [data-testid="snap-paused"]').getAttribute("data-paused")) === "tooMany" && (await page.locator('main:visible [data-testid="snap-blocked"]').count()) === 0 && (await page.locator('main:visible [data-testid="snap-input"]').count()) === 0);
-  const third = await snapNow(W.ok);
+  check("2 waiting: the snap page says the elves are checking (friendly line, not an error box), no scan button", (await page.locator('main:visible [data-testid="snap-paused"]').getAttribute("data-paused")) === "tooMany" && (await page.locator('main:visible [data-testid="snap-blocked"]').count()) === 0 && (await page.locator('main:visible [data-testid="snap-scan-open"]').count()) === 0);
+  const third = await snapNow();
   check("…and the server refuses a third", !third.ok && third.error === "tooMany");
 
   // 7b. S4 review: the add pages count WAITING requests like the engine does. 0 gifts + 2 waiting with a cap of 2 =
@@ -354,23 +308,18 @@ try {
   await page.locator('main:visible [data-testid="wish-count"]').waitFor({ timeout: 60_000 });
   check("after opt-out: no link and no tiles for the child", (await page.locator('main:visible [data-testid="snap-link"]').count()) === 0 && (await page.locator('main:visible [data-testid="snap-tile"]').count()) === 0);
 
-  // 10. S4 review: a REAL AI call always keeps the FAMILY's daily hit. (a) The parent opts out DURING the call →
-  // "off", nothing saved, kid + family counters both keep it (no refund loop past the family cap).
+  // 10. Everything is re-checked when saving. (a) The parent opts out DURING the lookup → "off", nothing saved.
   check("re-opt-in (service)", (await setSnapOptIn(parent, K, true)).ok);
   await resetKidCounters();
   const before10 = await requests();
-  const optOutRace = await submitSnap(parent, K, await blobOf(W.ok), { ip: IP, client: racing(() => setSnapOptIn(parent, K, false)) });
-  check("opt-out during the AI call: 'off', nothing saved", !optOutRace.ok && optOutRace.error === "off" && (await requests()) === before10, JSON.stringify(optOutRace));
-  check("…and the kid + family counters KEEP the hit (a paid AI call happened)", (await kidCount()) === 1 && (await famCount()) === 1, `kid ${await kidCount()} family ${await famCount()}`);
-  // (b) The list fills DURING the call → "full": only the child's own try comes back; the family hit stays.
+  const optOutRace = await snapNow(() => setSnapOptIn(parent, K, false));
+  check("opt-out during the lookup: 'off', nothing saved", !optOutRace.ok && optOutRace.error === "off" && (await requests()) === before10, JSON.stringify(optOutRace));
+  // (b) The list fills DURING the lookup → "full": the child's own try comes back; the family hit stays.
   check("re-opt-in again (service)", (await setSnapOptIn(parent, K, true)).ok);
   await resetKidCounters();
   await Kid.updateOne({ _id: K }, { $set: { itemCap: 1 } });
-  const fillRace = await submitSnap(parent, K, await blobOf(W.ok), {
-    ip: IP,
-    client: racing(() => PhotoGiftRequest.create({ familyId: F, kidId: K, seasonYear: state.year, status: "pending_admin", ai: { category: "toy", screenPhoto: false, brand: "B", productName: "Filler", visibleIdentifiers: [], ageGrade: "6_8", confidence: "high", model: "claude-opus-5-5" } })),
-  });
-  check("list filled during the AI call: 'full', nothing extra saved", !fillRace.ok && fillRace.error === "full" && (await PhotoGiftRequest.countDocuments({ kidId: K, status: "pending_admin" })) === 1, JSON.stringify(fillRace));
+  const fillRace = await snapNow(() => PhotoGiftRequest.create({ familyId: F, kidId: K, seasonYear: state.year, status: "pending_admin", ai: { category: "toy", screenPhoto: false, brand: "B", productName: "Filler", visibleIdentifiers: [], ageGrade: "6_8", confidence: "high" } }));
+  check("list filled during the lookup: 'full', nothing extra saved", !fillRace.ok && fillRace.error === "full" && (await PhotoGiftRequest.countDocuments({ kidId: K, status: "pending_admin" })) === 1, JSON.stringify(fillRace));
   check("…the child's try comes back, the family hit stays", (await kidCount()) === 0 && (await famCount()) === 1, `kid ${await kidCount()} family ${await famCount()}`);
   await Kid.updateOne({ _id: K }, { $set: { itemCap: 5 } });
 
@@ -379,7 +328,7 @@ try {
   const OLD = "snap-e2e-older";
   await Kid.updateOne({ _id: K }, { $set: { "photoGifts.consentVersion": OLD } });
   await resetKidCounters();
-  const staleTry = await snapNow(W.ok);
+  const staleTry = await snapNow();
   check("stale consent: the server refuses a snap ('off'), nothing counted", !staleTry.ok && staleTry.error === "off" && (await kidCount()) === 0, JSON.stringify(staleTry));
   await page.goto(`${base}/kids/${K}`);
   await page.locator('main:visible [data-testid="wish-count"]').waitFor({ timeout: 60_000 });
@@ -399,7 +348,7 @@ try {
   const reAudit = await AuditLog.findOne({ action: "photo_gift.optin", targetId: K, "details.replaces": OLD }).lean();
   check("confirming replaces the record with the current wording, audited with the replaced version", reconsented?.photoGifts?.consentVersion === PHOTO_GIFTS_CONSENT_VERSION && reAudit?.details?.consentVersion === PHOTO_GIFTS_CONSENT_VERSION);
   check("re-consent does NOT cancel the waiting request", (await PhotoGiftRequest.countDocuments({ kidId: K, status: "pending_admin" })) === 1);
-  const afterConfirm = await snapNow(W.ok);
+  const afterConfirm = await snapNow();
   check("after confirming: snapping works again", afterConfirm.ok, JSON.stringify(afterConfirm));
 
   check("no browser errors", errors.length === 0);

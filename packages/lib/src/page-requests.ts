@@ -14,19 +14,6 @@ import { z } from "zod";
 import { OBJECT_ID_RE } from "./ids.ts";
 import { checkedBarcode, IMAGE_URL_MAX, isRetailerImageUrl, MAX_ONLINE_COST_CENTS, PHOTO_GIFT_TITLE_MAX, PRODUCT_URL_MAX, productKey, productUrlRetailer } from "./photo-gifts.ts";
 
-/**
- * Wording version of the parent's per-child opt-in. NEVER reuse a value (same rule as PHOTO_GIFTS_CONSENT_VERSION).
- * PENDING LAWYER REVIEW (docs/legal/coppa-notes.md): the feature switch stays off until then.
- */
-export const PAGE_REQUESTS_CONSENT_VERSION = "page-2026-12-26-draft";
-
-export type PageConsentRecord = { enabledAt?: Date | null; consentVersion?: string | null } | null | undefined;
-
-/** May this child ask from web pages? Only consent to the CURRENT wording counts. The ONE check for it. */
-export function hasCurrentPageConsent(rec: PageConsentRecord): boolean {
-  return Boolean(rec?.enabledAt) && rec?.consentVersion === PAGE_REQUESTS_CONSENT_VERSION;
-}
-
 /** waiting (for the parent) → approved | declined | expired | cancelled. Only "waiting" can still change. */
 export const PAGE_REQUEST_STATUSES = ["waiting", "approved", "declined", "expired", "cancelled"] as const;
 export type PageRequestStatus = (typeof PAGE_REQUEST_STATUSES)[number];
@@ -68,20 +55,30 @@ export const showLinkCode = (code: string) => `${code.slice(0, 4)}-${code.slice(
 
 /**
  * Plain one-line text: control characters, invisible characters and text-direction tricks out (\p{C} = every Unicode
- * "other" character), spaces joined, cut to `max` whole characters. HTML is NOT removed: it stays harmless text,
+ * "other" character), spaces joined, cut to at most `max` in .length without splitting a character. (An emoji counts 2
+ * in .length, which is also how the database counts maxlength: counting it as 1 here made a save fail.) HTML is NOT removed: it stays harmless text,
  * because every page shows it through React, which escapes it.
  */
 export function cleanPageText(raw: unknown, max: number): string {
   if (typeof raw !== "string") return "";
   const text = raw.slice(0, 5000).replace(/[\p{C}\s]+/gu, " ").trim();
-  return [...text].slice(0, max).join("").trim();
+  let out = "";
+  for (const ch of text) {
+    if (out.length + ch.length > max) break;
+    out += ch;
+  }
+  return out.trim();
 }
 
 /**
  * Query parameters that say WHICH product a page shows. Everything else (search words, campaign tags, session ids) is
  * dropped, because it can describe the child or the family. The value must look like a plain id.
  */
-const PRODUCT_PARAMS = new Set(["id", "pid", "productid", "product_id", "itemid", "item_id", "sku", "variant", "ean"]);
+const PRODUCT_PARAMS = new Set(["id", "pid", "productid", "product_id", "itemid", "item_id", "sku", "skuid", "variant", "ean"]);
+/** Names that also mean other things ("p" = page 2 or a search word): kept only when the value has a digit in it. */
+const MAYBE_PRODUCT_PARAMS = new Set(["p", "product", "prod", "prod_id", "prodid", "item", "style", "isbn", "upc"]);
+const isProductParam = (name: string, value: string) =>
+  PRODUCT_PARAM_VALUE_RE.test(value) && (PRODUCT_PARAMS.has(name.toLowerCase()) || (MAYBE_PRODUCT_PARAMS.has(name.toLowerCase()) && /\d/.test(value)));
 const PRODUCT_PARAM_VALUE_RE = /^[A-Za-z0-9_-]{1,40}$/;
 
 /**
@@ -107,7 +104,7 @@ export function cleanPageUrl(raw: unknown): { url: string; host: string } | null
   if (/\.(?:local|localhost|internal|intranet|lan|home|corp|test|invalid|example|onion|arpa)$/.test(host)) return null;
   const kept = new URLSearchParams();
   for (const [name, value] of u.searchParams) {
-    if (kept.size < 3 && PRODUCT_PARAMS.has(name.toLowerCase()) && !kept.has(name) && PRODUCT_PARAM_VALUE_RE.test(value)) kept.append(name, value);
+    if (kept.size < 3 && !kept.has(name) && isProductParam(name, value)) kept.append(name, value);
   }
   const query = kept.toString();
   const url = `https://${host}${u.pathname}${query ? `?${query}` : ""}`;
@@ -148,6 +145,39 @@ export const pageRequestInputSchema = z.strictObject({
 });
 export type PageRequestInput = z.infer<typeof pageRequestInputSchema>;
 
+/**
+ * The link inside what a child pasted: a shop app's "Share" button often adds words around it. "shop.com/toy" and http
+ * links are read as https. Everything else that was pasted is thrown away. "" = no link.
+ */
+export function linkFromPaste(raw: unknown): string {
+  const text = typeof raw === "string" ? raw.slice(0, 4000).trim() : "";
+  const found = /https?:\/\/[^\s<>"]+/i.exec(text)?.[0];
+  if (found) return found.replace(/^http:/i, "https:");
+  return /^[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/\S*)?$/i.test(text) ? `https://${text}` : "";
+}
+
+/**
+ * A first guess at the present's name from its link ("…/lego-city-fire-station-60320/-/A-1" → "Lego City Fire Station
+ * 60320"), or "". The child or the parent can correct it. A pasted link has nothing else, and we never open the page.
+ */
+export function titleFromUrl(url: string): string {
+  // The part of the path with the most letters in real words wins; "en-us" (language) and ids never do.
+  const letters = (w: string[]) => {
+    const real = w.filter((x) => /^\p{L}{2,}/u.test(x));
+    return real.length >= 2 ? real.join("").length : 0;
+  };
+  let best: string[] = [];
+  try {
+    for (const part of new URL(url).pathname.split("/")) {
+      const words = decodeURIComponent(part).replace(/\.(?:html?|php|aspx?)$/i, "").split(/[-_+\s]+/).filter(Boolean);
+      if (!/^[a-z]{2}[-_][a-z]{2}$/i.test(part) && letters(words) > letters(best)) best = words;
+    }
+  } catch {
+    return ""; // a broken %-code: the child types the name
+  }
+  return cleanPageText(best.map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" "), PHOTO_GIFT_TITLE_MAX);
+}
+
 /** What we keep about the page. Only the link is certain; blanks are fine (owner). */
 export type PageProduct = {
   url: string;
@@ -161,10 +191,36 @@ export type PageProduct = {
   imageUrl: string | null;
 };
 
+/** Last part of the path on pages that never show ONE product: search results, a cart, an account. */
+const NOT_A_PRODUCT_PAGE = new Set(["", "s", "search", "searchpage", "searchresults", "results", "cart", "basket", "checkout", "account", "login", "signin", "wishlist"]);
+
+/** A cleaned link to a shop's front page, search or cart: useless once its search words are gone, so it is refused. */
+function isProductPage(cleaned: string): boolean {
+  const u = new URL(cleaned);
+  if (u.search) return true; // cleanPageUrl keeps product ids only
+  const last = u.pathname.replace(/\/+$/, "").split("/").pop()!.toLowerCase().replace(/\.[a-z]{2,5}$/, "");
+  return !NOT_A_PRODUCT_PAGE.has(last);
+}
+
+/**
+ * Does the CLEANED link still say which product it is? Not when we dropped something from "shop.com/view.php?thing=12":
+ * two different toys then look the same, so such a link must not be used to answer "you already asked for this".
+ */
+export function linkNamesProduct(raw: string, cleaned: string): boolean {
+  const u = new URL(cleaned);
+  let dropped = true;
+  try {
+    dropped = new URL(raw.trim()).search !== "";
+  } catch {
+    // not readable: treat as "something was dropped"
+  }
+  return !dropped || u.search !== "" || /\d{4,}/.test(u.pathname) || titleFromUrl(cleaned) !== "";
+}
+
 /** Raw message → what is stored. null = the link itself isn't acceptable (nothing is saved). */
 export function cleanPageProduct(input: Pick<PageRequestInput, "url" | "title" | "price" | "currency" | "image" | "barcode">): PageProduct | null {
   const link = cleanPageUrl(input.url);
-  if (!link) return null;
+  if (!link || !isProductPage(link.url)) return null;
   const retailer = productUrlRetailer(link.url);
   const image = typeof input.image === "string" && input.image.length <= IMAGE_URL_MAX ? input.image : null;
   return {

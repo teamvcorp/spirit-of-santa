@@ -54,7 +54,7 @@ export function BarcodeScanner({ onScan, onClose }: { onScan: (upc: string) => v
       try {
         stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
       } catch {
-        // Not allowed, no camera, or in use: the form then offers the "take a picture" way.
+        // Not allowed, no camera, or in use: the form then offers to type the digits.
         if (!stopped) calls.current.onClose("noCamera");
         return;
       }

@@ -70,6 +70,8 @@ export type KidExport = {
       category: string;
       ageRange: string;
       modelNumbers: string[];
+      /** The page it was found on, when it was sent as a link. */
+      link: string | null;
       barcodeNumber: string | null;
       barcodeDatabaseSays: string | null;
       barcodeCheckedAt: Date | null;
@@ -86,10 +88,8 @@ export type KidExport = {
       deleteOn: Date | null;
     }[];
   };
-  /** "Request from Santa": the parent's switch for this child and every stored web page request, with all we kept. */
+  /** Links to web pages the child sent (pasted or by the add-on): every stored web page request, with all we kept. */
   webRequests: {
-    switchedOnAt: Date | null;
-    noticeVersion: string | null;
     requests: { sentAt: Date; sentFrom: string; status: string; link: string; title: string; pagePriceCents: number | null; barcodeNumber: string | null; pictureLink: string | null; closedAt: Date | null; deleteOn: Date | null }[];
   };
   /**
@@ -283,7 +283,7 @@ export async function familyDataExport(parent: Parent, locale = "en"): Promise<F
     // Snap a Gift (S7): every stored request of these children, closed ones too (until the clean-up deletes them).
     // Scoped by THIS family as well as the kid ids (belt and braces: a request can only ever belong to its own family).
     PhotoGiftRequest.find({ familyId: fid, kidId: trusted({ $in: kidIds }) })
-      .select("kidId status ai listing.retailer listing.priceCents listing.exactMatch listing.displayName listing.displayNameEs rejectReason closedAt purgeAt createdAt")
+      .select("kidId status ai page listing.retailer listing.priceCents listing.exactMatch listing.displayName listing.displayNameEs rejectReason closedAt purgeAt createdAt")
       .sort({ createdAt: 1 })
       .lean(),
     PageRequest.find({ familyId: fid, kidId: trusted({ $in: kidIds }) }).select("kidId source status page closedAt purgeAt createdAt").sort({ createdAt: 1 }).lean(),
@@ -401,6 +401,7 @@ export async function familyDataExport(parent: Parent, locale = "en"): Promise<F
           category: r.ai?.category ?? "",
           ageRange: r.ai?.ageGrade ?? "",
           modelNumbers: [...(r.ai?.visibleIdentifiers ?? [])],
+          link: r.page?.url ?? null,
           barcodeNumber: r.ai?.upc ?? null,
           barcodeDatabaseSays: r.ai?.upcTitle ? [r.ai.upcBrand, r.ai.upcTitle].filter(Boolean).join(" ") : null,
           barcodeCheckedAt: r.ai?.upcCheckedAt ?? null,
@@ -419,8 +420,6 @@ export async function familyDataExport(parent: Parent, locale = "en"): Promise<F
         })),
       },
       webRequests: {
-        switchedOnAt: k.pageRequests?.enabledAt ?? null,
-        noticeVersion: k.pageRequests?.consentVersion ?? null,
         requests: of(pageRows, k._id).map((r) => ({
           sentAt: r.createdAt,
           sentFrom: r.source,

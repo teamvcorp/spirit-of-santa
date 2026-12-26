@@ -39,8 +39,6 @@ export type PlatformSettingsView = {
   donorBadgeCents: number | null;
   /** Snap a Gift kill switch (S4). false = the feature is off everywhere (the default). */
   photoGiftsEnabled: boolean;
-  /** "Request from Santa" (browser extension + pasted links) kill switch. */
-  pageRequestsEnabled: boolean;
   /** Elf Shop price buffer (soft prices): what the ONE pricing function adds on top of the highest validated offer. */
   priceBuffer: PriceBuffer;
   /** Gift wrapping fee per wrapped gift, cents (owner 2026-12-25). 0 = not offered. Never set = the default ($3.00). */
@@ -151,7 +149,6 @@ export async function getPlatformSettings(): Promise<PlatformSettingsView> {
     shippingAddress: s?.shippingAddress ?? "",
     donorBadgeCents: typeof s?.donorBadgeCents === "number" ? s.donorBadgeCents : null,
     photoGiftsEnabled: s?.photoGiftsEnabled === true,
-    pageRequestsEnabled: s?.pageRequestsEnabled === true,
     priceBuffer: bufferFrom(s?.priceBuffer),
     giftWrapCents: giftWrapSetting(s?.giftWrapCents),
   };
@@ -167,13 +164,6 @@ export async function photoGiftsSwitchOn(session?: DbSession): Promise<boolean> 
   return Boolean(session ? await q.session(session) : await q);
 }
 
-/** Is "Request from Santa" switched on? The ONE reader of that switch; pass `session` inside a transaction. */
-export async function pageRequestsSwitchOn(session?: DbSession): Promise<boolean> {
-  await connectDb();
-  const q = PlatformSettings.exists({ key: "platform", pageRequestsEnabled: true });
-  return Boolean(session ? await q.session(session) : await q);
-}
-
 export type PhotoGiftsSwitchResult = { ok: true } | { ok: false; error: "changed" };
 
 /**
@@ -186,12 +176,7 @@ export async function setPhotoGiftsEnabled(adminUserId: string, from: boolean, t
   return flipSwitch("photoGiftsEnabled", adminUserId, from, to);
 }
 
-/** Admin: turn "Request from Santa" on or off. Same rules as setPhotoGiftsEnabled. */
-export async function setPageRequestsEnabled(adminUserId: string, from: boolean, to: boolean): Promise<PhotoGiftsSwitchResult> {
-  return flipSwitch("pageRequestsEnabled", adminUserId, from, to);
-}
-
-async function flipSwitch(field: "photoGiftsEnabled" | "pageRequestsEnabled", adminUserId: string, from: boolean, to: boolean): Promise<PhotoGiftsSwitchResult> {
+async function flipSwitch(field: "photoGiftsEnabled", adminUserId: string, from: boolean, to: boolean): Promise<PhotoGiftsSwitchResult> {
   if (from === to) return { ok: true };
   await connectDb();
   // Make sure the ONE settings document exists first (outside the transaction: a duplicate-key race there would abort

@@ -22,7 +22,6 @@ import { Card } from "@repo/ui/card";
 import { authOptions } from "@/auth";
 import { Link } from "@/i18n/navigation";
 import { goTo } from "@/lib/parent";
-import { SeasonGate } from "@/components/season-gate";
 
 type Props = PageProps<"/[locale]/partners/[slug]">;
 
@@ -107,11 +106,10 @@ async function Content({ params }: Pick<Props, "params">) {
 export default function PartnerPage(props: Props) {
   return (
     <main className="mx-auto w-full max-w-xl flex-1 p-6">
-      <SeasonGate>
-        <Suspense fallback={null}>
-          <Content params={props.params} />
-        </Suspense>
-      </SeasonGate>
+      {/* Open all year, like the gift shop it leads to (owner 2026-12-26). */}
+      <Suspense fallback={<div role="status" aria-busy="true" className="min-h-40" />}>
+        <Content params={props.params} />
+      </Suspense>
     </main>
   );
 }

@@ -118,16 +118,10 @@ export const PHOTO_GIFT_BUFFER_BPS = 1000;
 export const PHOTO_GIFT_ABSORB_CENTS = 1000;
 /** A child may have at most this many photo requests waiting at once (each also takes a wish-list slot). */
 export const PHOTO_GIFT_MAX_OPEN_PER_KID = 2;
-/** Daily snap limits (abuse + AI cost), all checked BEFORE the AI call. */
+/** Barcodes a child / family / internet address may send per day (abuse, and the free barcode lookups are limited). */
 export const PHOTO_GIFT_PER_KID_DAY = 3;
 export const PHOTO_GIFT_PER_FAMILY_DAY = 10;
 export const PHOTO_GIFT_PER_IP_DAY = 20;
-/** Whole-site daily circuit breaker on AI calls (runaway cost guard; the admin kill switch is the other). */
-export const PHOTO_GIFT_AI_CALLS_PER_DAY = 200;
-/** Largest photo upload (bytes) after the browser shrinks it: 2 MB. */
-export const PHOTO_GIFT_MAX_BYTES = 2 * 1024 * 1024;
-/** Longest photo edge sent to the AI (pixels): the vision model's recommended maximum. */
-export const PHOTO_GIFT_MAX_EDGE_PX = 1568;
 /**
  * A retailer listing (price) older than this MAY be re-priced by the admin by hand. Since soft prices (2026-12-25) it
  * no longer blocks an add: the funding check (SOFT_PRICE_FUNDING_FRESH_HOURS) validates the price when the gift funds.
@@ -172,8 +166,6 @@ export const PHOTO_GIFT_READY_DAYS = 30;
 /** S5 "Find it" (Claude web search, real cost): per admin per hour, and for the whole site per day. */
 export const PHOTO_GIFT_FIND_PER_ADMIN_HOUR = 20;
 export const PHOTO_GIFT_FIND_PER_DAY = 100;
-/** The store search also runs by itself (2026-12-26): at most this many at once from the admin page. */
-export const PHOTO_GIFT_AUTO_FIND_AT_ONCE = 3;
 /** A search that never reported back (the server stopped) may be started again after this many minutes (one takes up to 4). */
 export const PHOTO_GIFT_FIND_STUCK_MINUTES = 10;
 /**
@@ -353,6 +345,11 @@ export const FAMILY_CHRISTMAS_CENTS = 10_000;
 export const PAGE_REQUEST_WAITING_DAYS = 14;
 /** ...and any closed request (approved, declined, expired, cancelled) is deleted this many days later (privacy). */
 export const PAGE_REQUEST_RETENTION_DAYS = 30;
+/** Links a child may have waiting for the parent at once, and links sent per day (child, family, internet address). */
+export const PAGE_REQUEST_MAX_WAITING = 5;
+export const PAGE_REQUEST_PER_KID_DAY = 10;
+export const PAGE_REQUEST_PER_FAMILY_DAY = 20;
+export const PAGE_REQUEST_PER_IP_DAY = 60;
 /** Most requests the daily job closes per run; the rest wait for tomorrow. */
 export const PAGE_REQUEST_JOB_LIMIT = 500;
 /** A linked browser that isn't used for this long is deleted (the parent can link it again). */

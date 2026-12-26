@@ -81,8 +81,8 @@
         "body": "Stores only ever see totals (for example \"on 12 wish lists\"), never which children chose an item. Card payments are handled by Stripe; we never see or store card numbers. Emails are sent by our email provider. We don't sell information and don't show ads. Pay-later text messages are delivered by our messaging provider (Twilio), only to send the message you asked for. Good-deed reminders on a phone are delivered by that phone's own notification service (Apple, Google, Mozilla or Microsoft), encrypted so that only the phone can read them."
       },
       "snap": {
-        "title": "Snap a Gift (pictures of presents)",
-        "body": "Snap a Gift is OFF unless you turn it on for a child in the parent area (behind your parent PIN). You can turn it off for that child at any time, in the same place; that also cancels any pictures still being checked.\nWhen it is on, your child can take a picture of a present they found. Our server cleans the picture (location and camera details removed) and sends it ONCE to our AI service provider, Anthropic, which checks it for safety and names the product. Spirit of Santa NEVER stores the picture: not in our database, our files or our logs, and our team never sees it. Anthropic works for us as a service provider: it may keep a request for a short time for safety and abuse checks, and it does not use it to train AI. If your child uses the live barcode scanner, the camera picture never leaves the phone: the phone reads the barcode, and only its number is sent to us. For a barcode picture we only ask for the barcode number; everything else in the picture is ignored, and the picture is dropped at once. A picture of the present itself that shows a person or personal writing (like a name or an address) is refused and dropped at once. In a screenshot of a shop's page we ignore the people in the shop's own pictures and any account name or delivery place at the top of the page, and we never keep them.\nWhat we keep: only the checked product words (brand, product name, model number, barcode number, age range and type of product), the request's status, and what our team found (retailer, product link, price and the seller's product picture). Nothing else from the picture. If the picture shows a barcode, we may send only the barcode number (nothing about your child or family) to a barcode database, UPCitemdb, to look up the product's name, and we keep the name it returns with the request.\nHow long: a request that we can't make, that expires or that you cancel is deleted {days} days after it closes. A request that became a gift is deleted {days} days after the gift is sent to you, together with the retailer, product link and seller's picture we kept to buy it; the gift itself (its name and price) stays in your child's gift history, like every other gift, until you delete the child or your account. Deleting a child or your account deletes their requests at once. Your data download (parent area) lists every request.\nKids' favorites: a present our team approves may also be offered to all children as a \"Kids' favorite\". It never shows who asked for it. We only ever show a total (\"wished by 12 kids\"), and only once at least {min} children wished for it.\nYour child never sees text written by the AI: only our fixed messages and product names our team checked."
+        "title": "Snap a Gift (barcodes and links to presents)",
+        "body": "Snap a Gift is OFF unless you turn it on for a child in the parent area (behind your parent PIN). You can turn it off for that child at any time, in the same place; that also cancels requests still being checked and links still waiting for you.\nWhen it is on, your child can ask for a present in two ways. Barcode: the phone's camera reads the barcode in the browser, and only its number is sent to us. The camera picture never leaves the phone, and we never receive or store it. Link: your child can paste the link to a present's page in an online shop. We remove search words, tracking tags and other extras from the link, and our servers do not open it. The link waits in the parent area, and our team sees it only after you say yes.\nWhat we keep: the barcode number, or the page's link with the present's name, price, barcode number and picture address when they are given; the request's status; and what our team found (retailer, product link, price and the seller's product picture).\nWho else sees something: we may send only the barcode number to a barcode database, UPCitemdb, to look up the product's name, and we keep the name it returns with the request. To find a store that sells the present, our team may send its name, brand, model number or barcode number to our AI service provider, Anthropic, which searches the web for it. To check a price, we may also send Anthropic the store's product link. Nothing about your child or family is sent to either. Anthropic works for us as a service provider: it may keep a request for a short time for safety and abuse checks, and it does not use it to train AI.\nHow long: a link you said no to, or did not answer for {waitingDays} days, is closed, and every link request is deleted {linkDays} days after it closes. A present our team was asked for and that we can't make, that expires or that you cancel is deleted {days} days after it closes. A request that became a gift is deleted {days} days after the gift is sent to you, together with the retailer, product link and seller's picture we kept to buy it; the gift itself (its name and price) stays in your child's gift history, like every other gift, until you delete the child or your account. Deleting a child or your account deletes their requests at once. Your data download (parent area) lists every request.\nBefore December 26, 2026, a child could send a picture of a present, and AI named the product. Those pictures were never stored, and that feature is gone; the product words of those older requests follow the same deletion rules.\nKids' favorites: a present our team approves may also be offered to all children as a \"Kids' favorite\". It never shows who asked for it. We only ever show a total (\"wished by 12 kids\"), and only once at least {min} children wished for it.\nYour child never sees text written by AI: only our fixed messages and product names our team checked."
       },
       "helpers": {
         "title": "Good-deed helpers and requests",
@@ -340,7 +340,7 @@
       "notEnoughMagic": "This gift needs more Christmas Magic that is ready to use. New Christmas Magic takes a few days to get ready.",
       "overParentMax": "This gift costs more than the limit a parent set.",
       "soldOut": "Sold out: this store has none left.",
-      "seasonNotOpen": "Wish lists can be changed while the season is open (January 1 to November 30).",
+      "seasonNotOpen": "Look around all you like! Gifts can be added to a wish list from January 1 to November 30.",
       "notRegistered": "Register this child first (parent area).",
       "itemUnavailable": "This gift isn't available any more.",
       "notFound": "That child wasn't found."
@@ -348,6 +348,7 @@
     "listTitle": "My wish list",
     "listEmpty": "Nothing on the list yet.",
     "browse": "Find gifts",
+    "look": "Look at the gifts",
     "listCount": "{count} of {cap} gifts",
     "progress": "{funded} of {cost} Christmas Magic",
     "progressLabel": "Christmas Magic collected for {name}",
@@ -772,7 +773,7 @@
       },
       "snap": {
         "title": "Snap a Gift",
-        "body": "With a parent's permission, a child can send a picture of a present they would like. Not every present can be made with Christmas Magic. If Spirit of Santa can't get it, it won't show up on the wish list.\nOur team checks every product that Spirit of Santa buys (a snapped present or one from the Elf Shop) before it goes in the Elf Shop or on a wish list. A picture of a product that is already in the Elf Shop can put that present on the wish list without a new check. We never accept weapons or replicas, vapes or tobacco, alcohol, cannabis, adult products, medicine, gift cards or cash, crypto or digital goods, live animals, used items, or anything unsafe or not right for the child's age. We check product recalls before we approve a present or add it to the Elf Shop.\nSpirit of Santa buys an approved present itself, from a listed retailer, has it sent to our own address and ships it to you in December with your other gifts. Our team sets the price from the retailer's price, tax and shipping, plus a small amount for price changes; the AI never sets a price. A snapped present goes on the wish list only when the child's Christmas Magic already covers the whole price, from payments at least {holdDays} days old that were not refunded or disputed, and never above a highest price you set.\nThe price of a present that Spirit of Santa buys (a snapped present or one from the Elf Shop) follows the retailer's price. The Christmas Magic it needs can go up or down a little until the present is fully funded. While the season is open, we check the price again before a present is secured; while we check, it shows \"Checking the price\". Once a present is fully funded, its price never changes. From the December freeze on, the Christmas Magic an unfinished present needs can still go down but never up, so the amount you are shown to complete it in December is the amount that completes it.\nIf we can't buy a secured present (for example it sold out, its price rose a lot, or it was recalled), we offer an equal-value substitute and send it only with your OK; otherwise the Christmas Magic used for it goes back to your child. Christmas Magic is never refunded as cash.\nAll other season rules apply as for every gift (gift limit, December freeze, and the last day to send pictures, shown on the picture page)."
+        "body": "With a parent's permission, a child can ask for a present they would like, with its barcode or with a link to its page in an online shop. A link goes to our team only after the parent says yes. Not every present can be made with Christmas Magic. If Spirit of Santa can't get it, it won't show up on the wish list.\nOur team checks every product that Spirit of Santa buys (a present a child asked for or one from the Elf Shop) before it goes in the Elf Shop or on a wish list. The barcode of a product that is already in the Elf Shop can put that present on the wish list without a new check. We never accept weapons or replicas, vapes or tobacco, alcohol, cannabis, adult products, medicine, gift cards or cash, crypto or digital goods, live animals, used items, or anything unsafe or not right for the child's age. We check product recalls before we approve a present or add it to the Elf Shop.\nSpirit of Santa buys an approved present itself, from a listed retailer, has it sent to our own address and ships it to you in December with your other gifts. Our team sets the price from the retailer's price, tax and shipping, plus a small amount for price changes; AI never sets a price. A present asked for this way goes on the wish list only when the child's Christmas Magic already covers the whole price, from payments at least {holdDays} days old that were not refunded or disputed, and never above a highest price you set.\nThe price of a present that Spirit of Santa buys (a present a child asked for or one from the Elf Shop) follows the retailer's price. The Christmas Magic it needs can go up or down a little until the present is fully funded. While the season is open, we check the price again before a present is secured; while we check, it shows \"Checking the price\". Once a present is fully funded, its price never changes. From the December freeze on, the Christmas Magic an unfinished present needs can still go down but never up, so the amount you are shown to complete it in December is the amount that completes it.\nIf we can't buy a secured present (for example it sold out, its price rose a lot, or it was recalled), we offer an equal-value substitute and send it only with your OK; otherwise the Christmas Magic used for it goes back to your child. Christmas Magic is never refunded as cash.\nAll other season rules apply as for every gift (gift limit, December freeze, and the last day to ask for presents this way, shown on the Snap a Gift page)."
       },
       "helpers": {
         "title": "Good-deed helpers and requests",
@@ -968,7 +969,7 @@
     "snapTitle": "Snap a Gift ({count})",
     "snapOn": "On (notice {version}, since {date})",
     "snapOff": "Off",
-    "snapMax": "Highest price for a snapped present",
+    "snapMax": "Highest price for a Snap a Gift present",
     "snapNoMax": "No limit",
     "snapLine": "{date}: {product} ({status})",
     "snapStatus": {
@@ -980,7 +981,7 @@
       "expired": "expired",
       "cancelled": "cancelled"
     },
-    "snapNote": "We never store the pictures, only these product words. Closed requests are deleted after {days} days.",
+    "snapNote": "We never store pictures, only these product words and links. Closed requests are deleted after {days} days.",
     "snapSwitch": "Your switch for this child",
     "helpersTitle": "Good-deed helpers ({count})",
     "helperLine": "{name} ({status}) · {email} · may suggest good deeds for: {children}",
@@ -1013,7 +1014,7 @@
       "parents_computer": "Parent's computer",
       "other": "Other browser"
     },
-    "webTitle": "Requests from web pages ({count})",
+    "webTitle": "Links to presents ({count})",
     "webLine": "{date}: {product} ({link}), {status}",
     "webNoTitle": "no name",
     "webStatus": {
@@ -1037,16 +1038,17 @@
   "SeasonClosed": {
     "closed": {
       "title": "Closed for Christmas",
-      "body": "Santa's helpers are resting after Christmas. Spirit of Santa opens again on January 1 with a brand-new season of Christmas Magic. Secret Santa gifts on our donation page stay open."
+      "body": "Santa's helpers are resting after Christmas. Spirit of Santa opens again on January 1 with a brand-new season of Christmas Magic. Secret Santa gifts on our donation page stay open. You can look around our gift shop any time and add gifts to wish lists from January 1."
     },
     "resetting": {
       "title": "Getting the new season ready",
       "body": "We're preparing a brand-new season of Christmas Magic. Please check back in a little while."
     },
     "rights": "Parents can still sign in to the parent area at any time to see, download or delete their family's information.",
-    "snapEarly": "Good news: Snap a Gift is already open for next Christmas! Take a picture of a present you'd love, and it can go on your wish list after January 1.",
+    "snapEarly": "Good news: Snap a Gift is already open for next Christmas! Scan the barcode of a present you'd love or send its link, and it can go on your wish list after January 1.",
     "snapEarlyLink": "Snap a gift for {name}",
     "home": "Home",
+    "shop": "Look around the gift shop",
     "parentArea": "Parent area"
   },
   "SeasonFrozen": {
@@ -1095,22 +1097,17 @@
   },
   "Snap": {
     "title": "Snap a gift",
-    "intro": "Found a present you love? Scan the barcode on its box, and Santa's elves will try to find it.",
-    "tip": "Only the present in the picture: no people, and nothing with your name or address on it. Words on the box are fine!",
+    "intro": "Found a present you love? Santa's elves will try to get it. Here are three ways to tell them.",
     "disclosure": "Not every present can be made with Christmas Magic. If Spirit of Santa can't get it, it won't show up on the wish list.",
-    "privacy": "We never keep your picture. A computer helper (AI) looks at it once to name the present, then we let it go.",
-    "lastDay": "You can send pictures until {date}.",
-    "left": "{count, plural, one {You can send # more picture today.} other {You can send # more pictures today.}}",
+    "privacy": "The camera picture never leaves your phone. We only get the barcode number, or the link you send.",
+    "lastDay": "You can ask for presents here until {date}.",
+    "left": "{count, plural, one {You can send # more barcode today.} other {You can send # more barcodes today.}}",
     "paused": {
-      "tooMany": "The elves are checking your pictures. You can send another one when they're done.",
-      "full": "Your wish list is full, so there's no room for another picture right now.",
-      "limit": "That's all your pictures for now. You can send more later!"
+      "tooMany": "The elves are checking your presents. You can scan another one when they're done.",
+      "full": "Your wish list is full, so there's no room for another present right now.",
+      "limit": "That's all your barcodes for now. You can scan more later!"
     },
-    "chooseBarcode": "Scanner not working? Take a picture of the barcode",
-    "barcodeHint": "The barcode is the stripes with numbers under them, on the back or bottom of the box. It helps the elves find the exact present.",
-    "choosePresent": "No barcode? Take a picture of the present",
-    "chooseGallery": "Pick from my photos or screenshots",
-    "galleryHint": "Found it online? Take a screenshot of the present's page, with its name and picture showing.",
+    "barcodeHint": "The barcode is the stripes with numbers under them, on the back or bottom of the box.",
     "sending": "Sending to Santa's elves…",
     "sent": "Santa's elves are checking your gift!",
     "matchAdded": "Santa's elves know this present! {name} is on your wish list now.",
@@ -1120,7 +1117,7 @@
     "matchSee": "See the present and why",
     "back": "Back to my wish list",
     "link": "Snap a gift I found",
-    "tileTitle": "A present you snapped",
+    "tileTitle": "A present you asked for",
     "tiles": {
       "checking": "Santa's elves are checking your gift",
       "grownUp": "A grown-up needs to say yes",
@@ -1128,49 +1125,31 @@
       "nextChristmas": "The elves found it! It can go on your list after January 1."
     },
     "early": {
-      "note": "This picture is for next Christmas. If the elves can get it, it goes on your wish list after January 1, once you have enough Christmas Magic.",
+      "note": "This is for next Christmas. If the elves can get the present, it goes on your wish list after January 1, once you have enough Christmas Magic.",
       "back": "Back to my page"
     },
     "errors": {
       "off": "Snap a Gift isn't turned on. Ask a grown-up.",
-      "closed": "Picture time is over for this year. You can still look at your wish list!",
+      "closed": "Asking for new presents is over for this year. You can still look at your wish list!",
       "full": "Your wish list is full.",
-      "tooMany": "The elves are still checking your other pictures. Try again when they're done.",
-      "limit": "That's enough pictures for today. Try again tomorrow!",
-      "badPhoto": "We couldn't read that picture. Try taking it again.",
-      "busy": "The elves are busy, try again later.",
+      "tooMany": "The elves are still checking your other presents. Try again when they're done.",
+      "limit": "That's enough for today. Try again tomorrow!",
       "notFound": "Something went wrong. Go back and try again.",
-      "reject": {
-        "barcode": "We couldn't read the barcode. Try again closer up, in good light, or take a picture of the present instead.",
-        "person": "Let's try again! Take the picture with just the present in it, no people.",
-        "personal_text": "Let's try again! We saw something like a person's name or address. Words on the box are fine, just keep private things out.",
-        "not_product": "We couldn't tell what that is. Try again closer up, in good light.",
-        "unsure": "We couldn't tell what that is. Try again closer up, in good light.",
-        "refusal": "We couldn't tell what that is. Try again closer up, in good light."
-      },
-      "hints": {
-        "no_barcode": "We didn't see a barcode. Turn the box over and look for the stripes with numbers under them, then take the picture again.",
-        "wrong_code": "That's a different code. Look for the straight stripes with 12 or 13 numbers under them, not the square one or the serial number.",
-        "too_far": "Almost! It's too small to read. Move closer so it fills most of the picture.",
-        "blurry": "Almost! The picture is blurry. Hold still, wait for the camera to focus, then snap.",
-        "too_dark": "It's too dark to see. Turn on a light or go somewhere brighter, then try again.",
-        "glare": "There's a shiny spot in the way. Tilt the box a little and try again.",
-        "cut_off": "Part of it is cut off. Move back a little so all of it is in the picture.",
-        "many_products": "We see more than one present. Take a picture with just the one you want.",
-        "no_product": "We didn't see a present. Put it in the middle of the picture and try again."
-      }
+      "badBarcode": "Those numbers don't look right. Check them and try again: a barcode has 12 or 13 numbers.",
+      "badLink": "We couldn't use that link. Open the present's page in the shop, copy the whole link and paste it here.",
+      "tooManyWaiting": "A grown-up still needs to look at the links you sent. Ask them, then send more!"
     },
     "parent": {
       "title": "Snap a Gift",
-      "intro": "{name} can take a picture of a present they find. A computer helper (AI) names the product from the picture, and Spirit of Santa's elves look for it. Off until you turn it on.",
-      "consent": "What happens to the picture: it is sent once to our AI provider (Anthropic) to name the product. Spirit of Santa never stores it. The provider may keep it for a short time for safety checks and does not use it to train AI. From a barcode picture we keep only the barcode number and ignore the rest. Pictures of the present itself that show a person or personal writing are refused; in a screenshot of a shop's page, the shop's own pictures and any account name on it are ignored and never kept. We keep only the product words (like brand and name), deleted {days} days after the request closes or the gift is sent. A present we approve may be shown to other children as a \"Kids' favorite\", with totals only, never who asked.",
+      "intro": "{name} can scan the barcode of a present they find, or send a link to its page in an online shop. Spirit of Santa's elves then try to get it. Off until you turn it on.",
+      "consent": "What we get: the barcode number, or the link to the present's page with its name, price and picture address. We never get a camera picture: the phone reads the barcode by itself. A link goes to our elves only after you say yes to it here. We may look up a barcode number in a barcode database (UPCitemdb), and our team may search stores for the present's name or barcode number, and check the price at its store link, with an AI service (Anthropic). Neither is told anything about your child or family. Requests are deleted {days} days after they close or the gift is sent. A present we approve may be shown to other children as a \"Kids' favorite\", with totals only, never who asked for it.",
       "privacyLink": "Read the full details (Privacy Policy, \"Snap a Gift\")",
       "on": "On since {date}",
       "off": "Off",
       "turnOn": "Turn on Snap a Gift for {name}",
       "turnOff": "Turn off",
-      "turnOffNote": "Turning it off cancels pictures the elves are still checking.",
-      "max": "Highest price for a snapped present (optional)",
+      "turnOffNote": "Turning it off cancels the presents still being checked and the links waiting for you.",
+      "max": "Highest price for a present found this way (optional)",
       "maxHint": "In dollars, for example 40. Leave empty for no limit.",
       "saveMax": "Save highest price",
       "saved": "Saved.",
@@ -1182,33 +1161,45 @@
       "notesTitle": "Snap a Gift",
       "notesIntro": "Presents the elves couldn't get. Your child doesn't see these.",
       "note": "We couldn't get this one for {name}: {product}",
-      "barcodeProduct": "a present from a barcode picture (barcode number {upc})",
+      "barcodeProduct": "a present with barcode number {upc}",
       "confirmTitle": "Is this the right gift?",
-      "confirmIntro": "Santa's elves found a close match for a picture your child took. It isn't exactly the same, so nothing is added until you answer. Your child doesn't see this.",
-      "confirmItem": "For {name}: {title} (the picture showed: {product}). Costs {magic} Christmas Magic.",
+      "confirmIntro": "Santa's elves found a close match for a present your child asked for. It isn't exactly the same, so nothing is added until you answer. Your child doesn't see this.",
+      "confirmItem": "For {name}: {title} (your child asked for: {product}). Costs {magic} Christmas Magic.",
       "confirmYes": "Yes, add it",
       "confirmNo": "No, thanks",
       "errors": {
-        "off": "Snap a Gift is switched off right now.",
+        "off": "Snap a Gift is off for this child right now, or its new notice still needs your OK (open the child's page above).",
         "changed": "Something changed meanwhile. Please try again.",
         "invalidMax": "Enter an amount in dollars, like 40 or 39.99, or leave it empty.",
         "locked": "Enter your PIN again to make changes.",
-        "notFound": "That child wasn't found."
+        "notFound": "That child wasn't found.",
+        "closed": "This can't be sent now: the time for new presents this season is over.",
+        "full": "This child's wish list is full. Remove a gift first, then say yes.",
+        "tooMany": "The elves are still checking this child's other presents. Say yes to this one when they're done.",
+        "title": "Please type what the present is.",
+        "already": "This present is already on the wish list or on its way. You can say no to this link."
       },
       "waitingTitle": "Waiting for Christmas Magic",
       "waitingIntro": "Gifts the elves have priced. Each one goes on the wish list by itself as soon as enough Christmas Magic is ready (money counts 7 days after it is paid).",
       "waitingItem": "For {name}: {title}. Costs {magic} Christmas Magic.",
       "waitingEarly": "This one is for next Christmas: it can go on the wish list from January 1, when the new season opens.",
-      "wrapIncluded": "Each amount includes {points} Christmas Magic for gift wrapping. You can turn gift wrapping off further down this page."
+      "wrapIncluded": "Each amount includes {points} Christmas Magic for gift wrapping. You can turn gift wrapping off further down this page.",
+      "linksTitle": "Your child found a present online",
+      "linksIntro": "Nothing goes to the elves until you say yes. The links can lead to any website, so check them before you open one. You can correct the present's name; please leave out names of people.",
+      "linkItem": "{name} found this on {host}.",
+      "linkPrice": "The page said {price}.",
+      "linkOpen": "Open the page",
+      "linkName": "What is the present?",
+      "linkYes": "Yes, ask the elves"
     },
     "scan": {
       "open": "Scan the barcode",
       "view": "Camera view for scanning a barcode",
       "close": "Close the camera",
-      "noCamera": "We couldn't open the camera. Allow the camera for this site in your phone's settings, or take a picture of the barcode below.",
+      "noCamera": "We couldn't open the camera. Allow the camera for this site in your phone's settings, or type the numbers below.",
       "private": "The camera picture stays on your phone. Only the barcode number is sent.",
       "tips": {
-        "aim": "Put the stripes inside the box. It snaps by itself!",
+        "aim": "Put the stripes inside the box. It scans by itself!",
         "closer": "Move a little closer, so the stripes fill the box.",
         "farther": "Looks blurry? Move back a little and let the camera focus.",
         "glare": "Shiny spot? Tilt the box a little.",
@@ -1216,10 +1207,23 @@
         "dark": "It's too dark. Turn on a light or go somewhere brighter."
       }
     },
-    "needPicture": "We got the barcode, but we don't know this present yet. Now take a picture of the front of the box, with its name showing, so the elves can find it.",
-    "needPictureButton": "Take a picture of the present",
     "needOther": "Scan a different barcode",
-    "checkingBarcode": "Looking up the barcode…"
+    "searchTitle": "Look in our gifts first",
+    "searchLabel": "What is the present called?",
+    "searchGo": "Search",
+    "barcodeTitle": "Scan the barcode on the box",
+    "digits": "Or type the numbers under the stripes",
+    "digitsSend": "Send the numbers",
+    "linkTitle": "Found it online? Send the link",
+    "linkIntro": "Open the present's page in a shop, copy its link and paste it here. A grown-up says yes first, then the elves look for it.",
+    "linkUrl": "Link to the present's page",
+    "linkName": "Name of the present",
+    "linkNameHint": "If you know it. Just the present's name, please, not yours.",
+    "linkSend": "Send the link",
+    "needLink": "We got the barcode, but we don't know this present yet. Find it in an online shop and paste the link here, so the elves know what it is. A grown-up can help.",
+    "sentLink": "Sent! A grown-up needs to say yes first. Then Santa's elves will look for it.",
+    "linkInShop": "Good news: Santa's elves already have this present! It's {name}.",
+    "linkSee": "See it and add it to my wish list"
   },
   "DeedOffers": {
     "parent": {

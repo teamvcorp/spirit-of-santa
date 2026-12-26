@@ -145,6 +145,9 @@ export const AUDIT_ACTIONS = [
   "push_device.add",
   "push_device.remove",
   // "Request from Santa" (docs/plans/browser-extension.md). Ids and statuses only: never the link, title or code.
+  "page_request.submit",
+  "page_request.approve",
+  "page_request.decline",
   "page_request.expire",
   "settings.update",
   "donations.split",

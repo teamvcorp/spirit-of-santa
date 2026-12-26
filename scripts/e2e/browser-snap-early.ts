@@ -25,7 +25,6 @@
  */
 import { randomBytes } from "node:crypto";
 import mongooseLib from "mongoose";
-import sharp from "sharp";
 import { chromium, type Page } from "playwright-core";
 import { hashSecret } from "@repo/auth/password";
 import { AuditLog, connectDb, Counter, Family, Item, Kid, Payment, PhotoGiftRequest, PlatformSettings, RateLimit, Season, SeasonReset, Store, Transaction, trusted, User, WishListItem } from "@repo/db";
@@ -44,10 +43,10 @@ import { runSeasonReset } from "@repo/payments/season-end";
 import { copyElfShopCatalog } from "@repo/stores/catalog-rollover";
 import { ensureHouseStore, getHouseStoreId } from "@repo/stores/house-store";
 import { getSeasonState } from "@repo/stores/season";
-import { FAKE_FIND, fakeVisionClient, FAKE_VISION_WIDTHS as W } from "@repo/vision";
+import { FAKE_FIND, fakeVisionClient, FAKE_UPC } from "@repo/vision";
 import { addToList } from "@repo/wishlists/engine";
 import { slotUse } from "@repo/wishlists/slots";
-import { createMfaAdmin, makeChecks, noGiftWrap } from "./lib.ts";
+import { createMfaAdmin, makeChecks, mkUpc, noGiftWrap } from "./lib.ts";
 
 const [base, adminBase] = process.argv.slice(2);
 if (!base) throw new Error("usage: browser-snap-early.ts <familyUrl> [adminUrl]");
@@ -55,7 +54,6 @@ const { check, report } = makeChecks();
 const tag = randomBytes(4).toString("hex");
 const PW = `early pass ${tag}`;
 const PIN = "6274";
-const fake = fakeVisionClient();
 const IP = `203.0.113.${1 + (randomBytes(1)[0]! % 250)}`; // TEST-NET-3: never a real visitor's counter
 const oid = (s?: string) => new mongooseLib.Types.ObjectId(s);
 
@@ -176,12 +174,10 @@ const input = (day: string, over: Record<string, unknown> = {}) => ({
   ...over,
 });
 const dayOf = (d: Date) => isoDay(calendarDateIn(d));
-const jpegOf = (width: number) => sharp({ create: { width, height: 200, channels: 3, background: { r: 30, g: 120, b: 40 } } }).jpeg().toBuffer();
-const blobOf = async (width: number) => new Blob([new Uint8Array(await jpegOf(width))], { type: "image/jpeg" });
 const resetCounters = () => RateLimit.collection.deleteMany({ key: { $regex: "^snap:" } });
 const snapAt = async (f: typeof A, kidId: string, now: Date) => {
   await resetCounters();
-  return submitSnap(f.parent, kidId, await blobOf(W.ok), { ip: IP, client: fake, now });
+  return submitSnap(f.parent, kidId, await mkUpc(), { ip: IP, now, lookup: async () => ({ kind: "found", title: "City Fire Station", brand: "LEGO", category: "Toys" }) });
 };
 const req = (id: string) => PhotoGiftRequest.findById(id).lean();
 const reqsOf = (kidId: string) => PhotoGiftRequest.find({ kidId }).sort({ createdAt: 1, _id: 1 }).lean();
@@ -248,7 +244,7 @@ try {
   check("closed week: the opted-in child's page is NOT the closed card", (await gate(page, `/kids/${kMain}`)) === "open");
   const early = page.locator('main:visible [data-testid="snap-block"]');
   await early.waitFor({ timeout: 60_000 });
-  check("closed week: one snap button + the 'for next Christmas' line", (await early.locator('[data-testid="snap-link"]').count()) === 1 && (await early.getAttribute("data-early")) === "1" && (await early.innerText()).includes("This picture is for next Christmas"));
+  check("closed week: one snap button + the 'for next Christmas' line", (await early.locator('[data-testid="snap-link"]').count()) === 1 && (await early.getAttribute("data-early")) === "1" && (await early.innerText()).includes("This is for next Christmas"));
   check("closed week: the wish list and the Christmas Magic are visible", (await page.locator('main:visible [data-testid="wish-count"]').count()) === 1 && (await page.locator("main:visible").innerText()).includes("234.57"));
   check(
     "the snap button comes right AFTER the wish list card (not inside it)",
@@ -266,16 +262,17 @@ try {
   }
   check("the kid page banner does not repeat the snap note", (await page.locator('main:visible [data-testid="early-snap-note"]').count()) === 0);
 
-  // 2c. The snap page: early words, no "last day", a real upload stored for NEXT Christmas.
+  // 2c. The snap page: early words, no "last day", a real request stored for NEXT Christmas.
   await early.locator('[data-testid="snap-link"]').click();
   await page.waitForURL((u) => u.pathname.endsWith(`/kids/${kMain}/snap`), { timeout: 60_000 });
   await page.locator('main:visible [data-testid="snap-early-note"]').waitFor({ timeout: 60_000 });
   const snapText = await page.locator("main:visible").innerText();
-  check("snap page: 'for next Christmas ... after January 1', no 'You can send pictures until'", snapText.includes("This picture is for next Christmas") && snapText.includes("after January 1") && !snapText.includes("You can send pictures until"));
+  check("snap page: 'for next Christmas ... after January 1', no 'You can ask for presents here until'", snapText.includes("This is for next Christmas") && snapText.includes("after January 1") && !snapText.includes("You can ask for presents here until"));
   check("snap page keeps the owner's disclosure", snapText.includes("Not every present can be made with Christmas Magic"));
   await resetCounters();
-  await page.waitForFunction(() => !(document.querySelector('main [data-testid="snap-input"]') as HTMLInputElement | null)?.disabled, undefined, { timeout: 60_000 });
-  await page.locator('main:visible [data-testid="snap-input"]').setInputFiles({ name: "w.jpg", mimeType: "image/jpeg", buffer: await jpegOf(W.ok) });
+  await page.locator('main:visible [data-testid="snap-digits"] button:enabled').waitFor({ timeout: 60_000 });
+  await page.fill('main:visible [name="upc"]', FAKE_UPC.good);
+  await page.click('main:visible [data-testid="snap-digits"] button[type=submit]');
   await page.locator('main:visible [data-testid="snap-sent"]').waitFor({ timeout: 90_000 });
   const first = (await reqsOf(kMain))[0];
   check(`the browser snap is stored for next Christmas (seasonYear ${N}, pending_admin)`, !!first && first.seasonYear === N && first.status === "pending_admin", JSON.stringify(first && { y: first.seasonYear, s: first.status }));
@@ -288,7 +285,7 @@ try {
   check("the child's page shows the picture as a 'checking' tile (fixed words, no AI text)", (await tile.count()) === 1 && (await tile.first().getAttribute("data-kind")) === "checking" && !(await page.content()).includes("City Fire Station"));
 
   // 2d. Everything else keeps the closed card, for this very family.
-  for (const path of [`/kids/${kMain}/gifts`, `/kids/${kMain}/deed`, `/kids/${kMain}/surprise`, "/parent/bonus", "/parent/payup", "/parent/register", "/k/not-a-real-token", "/d/not-a-real-token", "/partners"])
+  for (const path of [`/kids/${kMain}/deed`, `/kids/${kMain}/surprise`, "/parent/bonus", "/parent/payup", "/parent/register", "/k/not-a-real-token", "/d/not-a-real-token"])
     check(`closed week: ${path} still shows the closed card`, (await gate(page, path)) === "closed");
   check("the closed card carries the early-snap note for this family", (await closedCard(page).locator('[data-testid="early-snap-note"]').count()) === 1);
   // The sibling without opt-in: closed card on both pages.

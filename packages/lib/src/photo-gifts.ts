@@ -130,7 +130,9 @@ export function withinAbsorbLimit(priceCents: number, actualCostCents: number): 
 // snap-2026-12-05b (S7): + what is kept (product words only) and for how long, Kids' favorites (totals only), and a link
 // to the Privacy Policy "Snap a Gift" section. Existing opt-ins become "stale": the parent confirms the new notice.
 // WORDING PENDING LAWYER REVIEW (docs/legal/lawyer-packet.md §5c): any change it asks for = a new version here.
-export const PHOTO_GIFTS_CONSENT_VERSION = "snap-2026-12-05b";
+// snap-2026-12-26: NO pictures and no AI any more. Barcode number, or a link to the present's page (pasted or from our
+// browser add-on) that a parent approves first (docs/plans/snap-simple.md). Older opt-ins must be confirmed again.
+export const PHOTO_GIFTS_CONSENT_VERSION = "snap-2026-12-26";
 
 /** The stored consent record (Kid.photoGifts), as far as the checks below need it. */
 export type SnapConsentRecord = { enabledAt?: Date | null; consentVersion?: string | null } | null | undefined;
@@ -169,7 +171,6 @@ export const PHOTO_GIFT_APPROVED_STATUSES = ["pending_parent", "ready_needs_magi
  * Teaching note: enums instead of free text mean the model can only pick from our words; whatever text is printed on
  * the photographed box can at most choose a wrong enum, never write a sentence into our database or a child's page.
  */
-export const PHOTO_AI_VERDICTS = ["product", "not_product", "multiple_products", "unclear"] as const;
 export const PHOTO_AI_CATEGORIES = ["toy", "game", "puzzle", "book", "art_craft", "sports", "outdoor", "electronics", "video_game", "clothing", "music", "baby", "other"] as const;
 /**
  * Never a Christmas Magic present (lawyer list in the plan). The AI only FLAGS these for the admin (owner 2026-12-26:
@@ -189,38 +190,6 @@ export const PHOTO_AI_IDENTIFIERS_MAX = 5;
 export const PHOTO_AI_IDENTIFIER_MAX = 40;
 /** Model numbers, set numbers, ISBN/UPC digits: letters, digits, spaces, dots and dashes only. */
 export const PHOTO_AI_IDENTIFIER_RE = /^[A-Za-z0-9 .-]{1,40}$/;
-
-/**
- * Why a snap was refused (fixed EN/ES retake copy per reason; NOTHING is stored but an anonymous audit row).
- * refusal = the AI (and its fallback) declined; unsure = blurry / several items / cut off / unreadable answer.
- */
-export const SNAP_REJECT_REASONS = ["person", "personal_text", "not_product", "unsure", "refusal"] as const;
-export type SnapRejectReason = (typeof SNAP_REJECT_REASONS)[number];
-
-/**
- * WHAT TO FIX in the next picture (owner 2026-12-26: "give corrective feedback to user so the next image is
- * corrected"). The AI picks one of these fixed words; the child sees our own EN/ES sentence for it, never AI text.
- */
-export const SNAP_HINTS = ["no_barcode", "wrong_code", "too_far", "blurry", "too_dark", "glare", "cut_off", "many_products", "no_product"] as const;
-export type SnapHint = (typeof SNAP_HINTS)[number];
-
-/**
- * Barcode first (owner 2026-12-25): which camera button the child used. "barcode" = the stripes with numbers on the
- * box (preferred: one number = one exact product, easy for the admin to verify), "product" = the present itself.
- *
- * NOT audit-only any more (docs/plans/upc-match.md Part B): the mode is recorded on the audit row AND it decides
- * whether the barcode shortcut may run (`mayMatchBarcode` below). Only the "barcode" button can take the shortcut
- * (a snapped barcode that is already on an Elf Shop toy puts that toy straight on the wish list). The "product" button
- * ALWAYS skips it and goes to the admin queue as before.
- * Teaching note: `mode` comes from the browser, and the house rule is "never trust client values". It is safe here
- * because of which way a lie can push: saying "product" only ever picks the careful path (a person checks), and
- * saying "barcode" gains nothing by itself: the number must pass the check digit and equal a number an admin saved on
- * exactly one Elf Shop item. Since 2026-12-26 the live scanner sends the NUMBER itself (read on the phone). A made-up
- * number gains nothing either: it can only add a toy the child could add with the shop's own "Add" button, by the same
- * money and slot rules, or put a request in the queue that an admin looks up. Every other rule (limits, consent, slots, money) is the same for both buttons.
- */
-export const SNAP_MODES = ["barcode", "product"] as const;
-export type SnapMode = (typeof SNAP_MODES)[number];
 
 /**
  * A checked barcode number as we store it: UPC-A (12 digits) or EAN-13 / ISBN-13 (13 digits). The SHAPE only: the one
@@ -342,7 +311,6 @@ export function snapSeason(state: Pick<SeasonState, "phase" | "dates" | "year">,
  * Shop toy, so put that toy on the list like an ordinary Add tap"? → the checked barcode number to look up, or null.
  *
  * Pure, and deliberately narrow. ALL of these must hold:
- *  - the child used the BARCODE button (`mode`, see SNAP_MODES for why trusting it is the careful side);
  *  - the season phase is "open" (not the December freeze, the closed week or the Jan 1 reset);
  *  - the snap window is open (`open`), and it is NOT an early snap (`early`: that picture is for NEXT Christmas and
  *    nothing may go on a list or move Christmas Magic before that season opens);
@@ -351,8 +319,8 @@ export function snapSeason(state: Pick<SeasonState, "phase" | "dates" | "year">,
  * try": whether a toy holds the number, and every Christmas Magic / slot / parent-maximum rule, is decided later by
  * the server (@repo/families/snap-match + the wish-list engine).
  */
-export function mayMatchBarcode(s: { mode: SnapMode; phase: SeasonState["phase"]; open: boolean; early: boolean; upc: unknown }): string | null {
-  if (s.mode !== "barcode" || s.phase !== "open" || !s.open || s.early) return null;
+export function mayMatchBarcode(s: { phase: SeasonState["phase"]; open: boolean; early: boolean; upc: unknown }): string | null {
+  if (s.phase !== "open" || !s.open || s.early) return null;
   return checkedBarcode(s.upc);
 }
 

@@ -1,11 +1,10 @@
 /**
- * /kids/<id>/snap: "Snap a gift" (S4, docs/plans/photo-gifts.md). The CHILD's own page (no PIN, owner 2026-12-05):
- * same access as the child's other pages. Shows the camera button only when a snap can be sent right now; otherwise
- * one fixed message (switched off / time is over / list full / elves still checking). The disclosure (EN+ES) is always
- * shown: not every present can be made with Christmas Magic. No AI text ever appears on this page.
+ * /kids/<id>/snap: "Snap a gift" (docs/plans/snap-simple.md). The CHILD's own page (no PIN, owner 2026-12-05): same access
+ * as the child's other pages. Three steps, cheapest first: 1. search the gifts we already have (our own database),
+ * 2. scan the barcode, 3. send a link to the present's page. No picture is taken or sent, and no AI is involved.
  * Owner 2026-12-25: this page is also reachable in the closed week (Dec 26 - 31) for a child who may snap early
- * (<SeasonGate earlySnap>, an allow-list). The snap is then for NEXT Christmas: the page says so and shows no
- * "last day" (that date belongs to the season that just ended).
+ * (<SeasonGate earlySnap>, an allow-list). The request is then for NEXT Christmas: the page says so and shows no
+ * "last day". Step 1 stays: the gift shop can be looked at all year (owner 2026-12-26).
  */
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
@@ -17,14 +16,13 @@ import { formatLongDate } from "@repo/lib/format";
 import { normalizeObjectId } from "@repo/lib/ids";
 import { startOfDayInZone } from "@repo/lib/season";
 import { Alert } from "@repo/ui/alert";
+import { buttonClass } from "@repo/ui/button";
 import { Card } from "@repo/ui/card";
-import { Link } from "@/i18n/navigation";
+import { TextField } from "@repo/ui/text-field";
+import { getPathname, Link } from "@/i18n/navigation";
 import { requireParent } from "@/lib/parent";
 import { SeasonGate } from "@/components/season-gate";
 import { SnapForm } from "./snap-form";
-
-/** The store search that runs after a snap (actions.ts, `after()`) can take a few minutes. */
-export const maxDuration = 300;
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("Snap");
@@ -43,10 +41,8 @@ async function Content({ params }: { params: PageProps<"/[locale]/kids/[id]/snap
     <Card>
       <h1 className="mb-2 text-2xl font-bold">{t("title")}</h1>
       <p className="mb-2">{t("intro")}</p>
-      {/* "tooMany" (2 pictures being checked) and "full" (the list has no free place) are NOT errors and keep the form
-          on screen (UX test + review 2026-12-25): both are what a child sees right after a SUCCESSFUL picture, so the
-          "elves are checking" answer must stay; the pause is said in friendly words inside the form. Only off /
-          closed replace the form. */}
+      {/* "tooMany" and "full" are NOT errors and keep the form on screen: both are what a child sees right after a
+          SUCCESSFUL scan, so the answer must stay. Only off / closed replace the form. */}
       {status.block === "off" || status.block === "closed" ? (
         <Alert tone="error">
           <span data-testid="snap-blocked" data-block={status.block}>
@@ -55,7 +51,14 @@ async function Content({ params }: { params: PageProps<"/[locale]/kids/[id]/snap
         </Alert>
       ) : (
         <>
-          <p className="mb-2 text-sm">{t("tip")}</p>
+          <section className="mb-6 flex flex-col gap-3" aria-labelledby="snap-search">
+            <h2 id="snap-search" className="text-lg font-semibold">{t("searchTitle")}</h2>
+            {/* A plain GET form to the gift page's own search (works without JavaScript). */}
+            <form method="get" action={getPathname({ href: `/kids/${kidId}/gifts`, locale })} role="search" className="flex flex-wrap items-end gap-3">
+              <TextField label={t("searchLabel")} name="q" type="search" required maxLength={60} className="max-w-md grow" />
+              <button type="submit" className={buttonClass("secondary")}>{t("searchGo")}</button>
+            </form>
+          </section>
           <SnapForm kidId={kidId} leftToday={status.leftToday} paused={status.block === "tooMany" || status.block === "full" ? status.block : status.leftToday === 0 ? "limit" : null} />
           {status.early ? (
             <p className="mt-4 text-sm font-semibold" data-testid="snap-early-note">

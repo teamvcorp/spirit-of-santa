@@ -45,7 +45,7 @@ import {
 type CreateParams = Anthropic.Beta.Messages.MessageCreateParamsNonStreaming;
 type Message = Anthropic.Beta.Messages.BetaMessage;
 
-/** Same injectable shape as identifyProduct's client, plus per-request options (a web search turn is slower). */
+/** The injectable client (tests pass a fake), with per-request options (a web search turn is slower). */
 export interface FindMessagesClient {
   beta: { messages: { create(body: CreateParams, options?: { timeout?: number }): Promise<Message> } };
 }

@@ -1,24 +1,24 @@
 /**
  * /photo-gifts (Snap a Gift S5): the elves' queue. Admin only (requireRole here AND in every action).
- *  1. Waiting for the elves (pending_admin), oldest first: the AI's product words, the child's AGE (never a name: plan
- *     §7, S5 review), how long it has waited, the child's BACKED Christmas Magic. "Find it" suggests retailer pages; the admin
- *     checks and approves (the server prices it) or closes it with a reason.
+ *  1. Waiting for the elves (pending_admin), oldest first: what the child asked for (a barcode, or a link their parent
+ *     approved), the child's AGE (never a name: plan §7, S5 review), how long it has waited, the child's BACKED Christmas
+ *     Magic. A link to one of our stores is ready to buy; otherwise "Search the stores" suggests pages (AI, costs money, so
+ *     only when an admin asks). The admin checks and approves (the server prices it) or closes it with a reason.
  *  2. Waiting for a parent's Yes (close matches).
  *  3. Priced, waiting for Christmas Magic (retried daily; "Try adding now"; an old price must be re-priced).
  *  4. Closed in the last 7 days (where each one ended up).
- * The photo itself never exists here: it was never stored (S4).
  * Barcode tick: when an approval's "save this barcode" tick saved nothing, lists 2 – 4 say so on that request's row
  * (read back from the approval's audit row: adminPhotoGiftQueue `barcodeNote`).
  * Owner 2026-12-25: from Dec 26 children snap for NEXT Christmas. Those rows are marked "For next Christmas"; they can be
  * found and priced in the closed week, but the server only parks them (nothing is added before the new season opens).
  */
 import type { Metadata } from "next";
-import { after, connection } from "next/server";
+import { connection } from "next/server";
 import { getLocale, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { requireRole } from "@repo/auth";
 import { barcodeHolders } from "@repo/families/elf-shop";
-import { adminPhotoGiftQueue, autoSearchRequest, rowsToSearch, type AdminQueueRow } from "@repo/families/photo-gift-admin";
+import { adminPhotoGiftQueue, type AdminQueueRow } from "@repo/families/photo-gift-admin";
 import { formatCents, formatPoints } from "@repo/lib/format";
 import { intlLocale } from "@repo/lib/locales";
 import { PHOTO_GIFT_LISTING_DAYS } from "@repo/lib/limits";
@@ -27,7 +27,7 @@ import { itemPriceCentsToCentipoints } from "@repo/lib/points";
 import { Alert } from "@repo/ui/alert";
 import { Card } from "@repo/ui/card";
 import { authOptions } from "@/auth";
-import { RefreshWhileSearching, RejectForm, RequestTools, RetryButton } from "./forms";
+import { RejectForm, RequestTools, RetryButton } from "./forms";
 
 /** "Find it" can take a few minutes (web search, resumed up to 3 times): the Server Actions on this page need it. */
 export const maxDuration = 300;
@@ -44,11 +44,6 @@ async function Content() {
   const numbers = intlLocale(await getLocale());
   const magic = (cp: number) => formatPoints(cp, numbers);
   const pending = q.rows.filter((r) => r.status === "pending_admin");
-  // Rows whose store search never ran (the snap's own background run was missed, or an older request): start it now,
-  // after this page is sent. Claimed per request on the server, so reloading never starts or pays for it twice.
-  const toSearch = q.switchOn ? rowsToSearch(q.rows) : [];
-  if (toSearch.length > 0) after(() => Promise.all(toSearch.map((id) => autoSearchRequest(id))));
-  const searching = q.switchOn && pending.some((r) => r.search.state !== "done");
   const parent = q.rows.filter((r) => r.status === "pending_parent");
   const ready = q.rows.filter((r) => r.status === "ready_needs_magic");
   // Barcode on Elf Shop items (docs/plans/upc-match.md): which waiting barcodes are ALREADY on a shop item? Told on the
@@ -97,7 +92,23 @@ async function Content() {
         </p>
       )}
       <p data-testid="ai-product">{t("aiProduct", { product: [r.ai.brand, r.ai.productName].filter(Boolean).join(" ") })}</p>
-      <p className="text-muted">{t("aiDetails", { category: r.ai.category, age: r.ai.ageGrade, confidence: r.ai.confidence })}</p>
+      {r.page && (
+        // The page the child found it on. ANY website: a link only for our own stores, plain text for the rest.
+        <p data-testid="page-link" data-ours={r.page.ours}>
+          {t("pageFrom", { host: r.page.host })} {r.page.priceCents !== null && t("candidatePrice", { price: formatCents(r.page.priceCents) })}{" "}
+          {r.page.ours ? (
+            <a href={r.page.url} target="_blank" rel="noreferrer noopener" className="underline">
+              {t("openPage")}
+            </a>
+          ) : (
+            <>
+              <span className="break-all">{r.page.url}</span> <span className="font-semibold text-berry">{t("pageNotOurs")}</span>
+            </>
+          )}
+        </p>
+      )}
+      {/* Older requests came from a picture an AI described; newer ones have nothing to say here. */}
+      {(r.ai.category !== "other" || r.ai.ageGrade !== "unknown") && <p className="text-muted">{t("aiDetails", { category: r.ai.category, age: r.ai.ageGrade, confidence: r.ai.confidence })}</p>}
       {r.ai.visibleIdentifiers.length > 0 && <p className="text-muted">{t("identifiers", { ids: r.ai.visibleIdentifiers.join(", ") })}</p>}
       {r.ai.screenPhoto && <p className="text-muted">{t("screenPhoto")}</p>}
       {/* Early row: no magic figure (it would be LAST season's, which resets on Jan 1). */}
@@ -114,7 +125,6 @@ async function Content() {
 
   return (
     <div className="flex flex-col gap-6">
-      {searching && <RefreshWhileSearching />}
       {!q.switchOn && <Alert tone="error">{t("switchOff")}</Alert>}
       {/* Closed week / Jan 1 reset wait: not an error, the elves can price early snaps (the server parks them). */}
       {!q.seasonOpen && (q.earlyWindow ? <Alert><span data-testid="early-window">{t("earlyWindow")}</span></Alert> : <Alert tone="error">{t("seasonShut")}</Alert>)}

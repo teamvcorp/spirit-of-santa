@@ -202,4 +202,4 @@ Settled 2026-12-26: 4 and 5 answered by the owner; for all the others the writte
    check, under the normal Elf Shop rules.
 7. **Barcode number.** Not in the request, but many shop pages carry it and it makes the admin check much surer.
    Default: capture it when present.
-8. **Launch before the lawyer answers?** Default: no. Build and test, but keep the switch off.
+8. **Launch before the lawyer answers?** OWNER 2026-12-26: YES, both paste-a-link and the add-on ("can go live now so can addon"). Earlier default: no. Build and test, but keep the switch off.

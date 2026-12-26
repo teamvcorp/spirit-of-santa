@@ -1,5 +1,8 @@
 # Anthropic (Claude API): notes for Snap a Gift
 
+> **2026-12-26: we no longer send any picture to Anthropic.** The photo call was removed (docs/plans/snap-simple.md). What remains: the admin's
+> "Search the stores" and the price re-check, text only. The client safety settings below still apply to those; the photo parts are history.
+
 Saved 2026-12-05 from the Claude API reference (claude-api skill, cached 2026-11-03). Used ONLY by `packages/vision`
 (the one place that imports `@anthropic-ai/sdk`; owner rule: Anthropic's official SDK is the only new outside dependency).
 

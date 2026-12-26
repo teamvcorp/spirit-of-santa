@@ -26,8 +26,8 @@
  */
 import "server-only";
 import { ownFamilyId, type Parent } from "@repo/auth/family-owner";
-import { AuditLog, connectDb, Item, Kid, PhotoGiftRequest, trusted, WishListItem } from "@repo/db";
-import { barcodeMatchOutcome, hasCurrentSnapConsent, mayMatchBarcode, PHOTO_GIFT_OPEN_STATUSES, snapSeason, type SnapConsentRecord, type SnapMode } from "@repo/lib/photo-gifts";
+import { AuditLog, connectDb, type DbSession, Item, Kid, PhotoGiftRequest, trusted, WishListItem } from "@repo/db";
+import { barcodeMatchOutcome, hasCurrentSnapConsent, mayMatchBarcode, PHOTO_GIFT_OPEN_STATUSES, snapSeason, type SnapConsentRecord } from "@repo/lib/photo-gifts";
 import { getHouseStoreId } from "@repo/stores/house-store";
 import { getSeasonState } from "@repo/stores/season";
 import { addToList, type AddResult, type FavoriteGate } from "@repo/wishlists/engine";
@@ -84,20 +84,22 @@ export function snapMatchGate(upc: string): FavoriteGate {
  * (A gift the parent removed again does not count: its wish row is no longer in a list status.)
  * Rides the existing `{ kidId, seasonYear, status }` index: no new index.
  */
-async function alreadyAsked(kidId: string, seasonYear: number, upc: string): Promise<boolean> {
-  const rows = await PhotoGiftRequest.find({ kidId, seasonYear, "ai.upc": upc, status: trusted({ $in: [...PHOTO_GIFT_OPEN_STATUSES, "added"] }) })
+export async function alreadyAsked(kidId: string, seasonYear: number, upc: string, { url, session = null }: { /** or: this very page */ url?: string; session?: DbSession | null } = {}): Promise<boolean> {
+  const same = [...(upc ? [{ "ai.upc": upc }] : []), ...(url ? [{ "page.url": url }] : [])];
+  if (same.length === 0) return false;
+  const rows = await PhotoGiftRequest.find({ kidId, seasonYear, $or: same, status: trusted({ $in: [...PHOTO_GIFT_OPEN_STATUSES, "added"] }) })
     .limit(20)
     .select("status wishListItemId")
+    .session(session)
     .lean<{ status: string; wishListItemId?: unknown }[]>();
   if (rows.some((r) => r.status !== "added")) return true;
   const wishIds = rows.flatMap((r) => (r.wishListItemId ? [String(r.wishListItemId)] : []));
   if (wishIds.length === 0) return false;
-  return !!(await WishListItem.exists({ _id: trusted({ $in: wishIds }), kidId, status: trusted({ $in: [...CAP_STATUSES] }) }));
+  return !!(await WishListItem.exists({ _id: trusted({ $in: wishIds }), kidId, status: trusted({ $in: [...CAP_STATUSES] }) }).session(session));
 }
 
 /**
- * Called by submitSnap right after the AI answered and BEFORE a request is saved. `upc` is the AI result's barcode
- * field (server-side, already checked once; `mayMatchBarcode` checks it again). `mode` is the camera button.
+ * Called by submitSnap BEFORE a request is saved. `upc` was checked once already; `mayMatchBarcode` checks it again.
  * → a SnapMatch (the snap is finished: the caller must NOT save a request), or null (save the request as before).
  *
  * TWO halves with different failure rules, and the order matters:
@@ -109,7 +111,7 @@ async function alreadyAsked(kidId: string, seasonYear: number, upc: string): Pro
  * success hook for a public item and this slice does not edit the engine (its money and slot logic stays in one
  * place). The wish row itself is the record; if the audit write fails it is logged, and the gift stays.
  */
-export async function tryBarcodeMatch(parent: Parent, v: { kidId: string; mode: SnapMode; upc: unknown; now: Date }): Promise<SnapMatch | null> {
+export async function tryBarcodeMatch(parent: Parent, v: { kidId: string; upc: unknown; now: Date }): Promise<SnapMatch | null> {
   let found: { id: string; name: string; nameEs: string | null };
   let res: AddResult;
   let seasonYear: number;
@@ -117,7 +119,7 @@ export async function tryBarcodeMatch(parent: Parent, v: { kidId: string; mode: 
     await connectDb();
     const season = await getSeasonState(v.now);
     const win = snapSeason(season, v.now);
-    const upc = mayMatchBarcode({ mode: v.mode, phase: season.phase, open: win.open, early: win.early, upc: v.upc });
+    const upc = mayMatchBarcode({ phase: season.phase, open: win.open, early: win.early, upc: v.upc });
     if (!upc) return null;
     seasonYear = season.year;
     const houseId = await getHouseStoreId();
@@ -150,7 +152,7 @@ export async function tryBarcodeMatch(parent: Parent, v: { kidId: string; mode: 
       action: "photo_gift.match",
       targetType: "kid",
       targetId: v.kidId,
-      details: { outcome: "added", itemId: found.id, wishListItemId: res.wishListItemId, seasonYear, mode: v.mode, barcode: true, waitingForPrice },
+      details: { outcome: "added", itemId: found.id, wishListItemId: res.wishListItemId, seasonYear, barcode: true, waitingForPrice },
     });
   } catch (e) {
     console.error("[snap-match] audit row failed (the gift stays on the list):", e instanceof Error ? e.name : "unknown");

@@ -36,3 +36,10 @@ price before money is spent. Limits, slots, Christmas Magic, admin safety checks
 
 ## Open question
 ANSWERED by the owner 2026-12-26: "yes build it, paste a link can go live now so can addon" (both go live without waiting for the lawyer).
+
+## As built (2026-12-26)
+Steps 1-5 done on branch snap-simple; paste-a-link is part of it. Also in this release: the gift shop can be looked at all year
+(owner: "visible year round, just not allowed to add to list until unlocked"); see CODEMAP "Gift shop visible all year".
+Different from the plan: "shop not on our list → add this shop" is not a button. The admin sees the link and shop name and buys or declines.
+PageRequest works without `npm run db:sync-indexes` (duplicates are checked inside the family lock); the indexes make it faster and
+are the second safety net. Left: step 6, the browser add-on.

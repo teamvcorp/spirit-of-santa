@@ -1,5 +1,7 @@
 # Snap a Gift: offline eval of the vision prompt (S7)
 
+> **HISTORY (2026-12-26):** the photo reading this measured, and its script, were removed. See docs/plans/snap-simple.md.
+
 Plan: docs/plans/photo-gifts.md ("An offline eval of about 100 owner-taken product photos runs before launch").
 Script: `scripts/eval/snap-eval.ts`. Launch checklist: docs/plans/snap-launch-checklist.md.
 

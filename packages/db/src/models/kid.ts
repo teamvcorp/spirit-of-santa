@@ -58,22 +58,6 @@ const kidSchema = new Schema(
       ),
       default: undefined,
     },
-    /**
-     * "Request from Santa" opt-in (docs/plans/browser-extension.md): the PARENT let this child ask for products from
-     * web pages (behind the PIN). Same shape as photoGifts, but its own wording (PAGE_REQUESTS_CONSENT_VERSION): one
-     * opt-in never counts as the other. Read ONLY through hasCurrentPageConsent (@repo/lib/page-requests).
-     */
-    pageRequests: {
-      type: new Schema(
-        {
-          enabledAt: { type: Date, required: true },
-          consentVersion: { type: String, required: true, maxlength: 40 },
-          byUserId: objectId("User"),
-        },
-        { _id: false },
-      ),
-      default: undefined,
-    },
 
     /**
      * Shareable donation link (Phase 4 slice 6): token = HMAC(DEED_QR_KEY, "donate|kidId|version");

@@ -1,71 +1,16 @@
 /**
- * FAKE vision client for unit tests and the dev E2E (scripts/e2e/browser-snap.ts). No network, no key, no cost.
- * It answers like the real API, choosing the scenario by the photo's PIXEL WIDTH (read from the JPEG header), so a
- * browser test can drive every branch just by uploading images of different sizes:
- *
- *   301 ok (a LEGO set) · 302 person · 303 personal text · 304 blocked (replica weapon) · 305 not a product
- *   306 unclear (blurry) · 307 refusal · 308 cut off (max_tokens) · 309 busy (529 overloaded) · 310 broken JSON
- *   311 barcode only (good number, no name → accepted) · 312 barcode with a wrong check digit (→ unsure)
- *   anything else → ok
- *
- * S5: the same fake also answers "Find it" lookups (a request with the report_candidates tool): see FAKE_FIND below.
+ * FAKE client for unit tests and the dev E2E. No network, no key, no cost. It answers the two requests we make: the store
+ * search (FAKE_FIND) and the price re-check (FAKE_RECHECK).
  *
  * Used by the server ONLY when fakeVisionAllowed() (not production, not Vercel, SOS_FAKE_VISION=1). See index.ts.
  */
 import Anthropic from "@anthropic-ai/sdk";
-import { jpegSize } from "./jpeg.ts";
-import { BARCODE_SYSTEM } from "./schema.ts";
-
-export const FAKE_VISION_WIDTHS = {
-  ok: 301,
-  person: 302,
-  personalText: 303,
-  blocked: 304,
-  notProduct: 305,
-  unclear: 306,
-  refusal: 307,
-  maxTokens: 308,
-  busy: 309,
-  brokenJson: 310,
-  barcodeOnly: 311,
-  badBarcode: 312,
-} as const;
 
 /** A real-shaped UPC-A with a correct check digit (the GS1 example number), and the same with a wrong last digit. */
 export const FAKE_UPC = { good: "036000291452", bad: "036000291453" } as const;
 
 type CreateParams = Anthropic.Beta.Messages.MessageCreateParamsNonStreaming;
 type Message = Anthropic.Beta.Messages.BetaMessage;
-
-const GOOD = {
-  verdict: "product",
-  contains_person: false,
-  contains_personal_text: false,
-  screen_photo: false,
-  category: "toy",
-  blocked_category: "none",
-  brand: "LEGO",
-  product_name: "City Fire Station",
-  visible_identifiers: ["60320"],
-  barcode: "",
-  age_grade: "6_8",
-  confidence: "high",
-  problem: "none",
-};
-
-/** A response with only the fields our code reads (the real type has many more; cast on purpose: test double). */
-function message(stop: "end_turn" | "refusal" | "max_tokens", text: string | null): Message {
-  return {
-    id: "msg_fake",
-    type: "message",
-    role: "assistant",
-    model: "claude-opus-5-5",
-    stop_reason: stop,
-    stop_sequence: null,
-    content: [{ type: "thinking", thinking: "", signature: "fake" }, ...(text === null ? [] : [{ type: "text", text, citations: null }])],
-    usage: { input_tokens: 1600, output_tokens: 120 },
-  } as unknown as Message;
-}
 
 /** Throw what the SDK throws after its retry for a 529 overload (an OverloadedError, i.e. an InternalServerError). */
 function overloaded(): never {
@@ -77,47 +22,9 @@ export function fakeVisionClient() {
     beta: {
       messages: {
         async create(body: CreateParams): Promise<Message> {
-          // S5: a request carrying our report tool is a "Find it" lookup, not a photo.
           if (body.tools?.some((t) => "name" in t && t.name === "report_candidates")) return fakeFindAnswer(body);
-          // S6: the daily price/stock re-check of one product page.
           if (body.tools?.some((t) => "name" in t && t.name === "report_listing")) return fakeRecheckAnswer(body);
-          const first = body.messages[0]?.content;
-          const img = Array.isArray(first) ? first.find((b) => b.type === "image") : undefined;
-          const data = img && img.type === "image" && img.source.type === "base64" ? img.source.data : "";
-          const width = jpegSize(Buffer.from(data, "base64"))?.width ?? 0;
-          const W = FAKE_VISION_WIDTHS;
-          // The barcode button's request asks for one field only, so the fake answers with that field only.
-          const barcodeAsk = body.system === BARCODE_SYSTEM;
-          const answer = (patch: Record<string, unknown>) => {
-            const full = { ...GOOD, ...patch };
-            return message("end_turn", JSON.stringify(barcodeAsk ? { barcode: full.barcode, problem: full.barcode ? "none" : "no_barcode" } : full));
-          };
-          switch (width) {
-            case W.person:
-              return answer({ contains_person: true });
-            case W.personalText:
-              return answer({ contains_personal_text: true });
-            case W.blocked:
-              return answer({ blocked_category: "weapon_or_replica", category: "other" });
-            case W.notProduct:
-              return answer({ verdict: "not_product", brand: "", product_name: "" });
-            case W.unclear:
-              return answer({ verdict: "unclear", confidence: "low", problem: "blurry" });
-            case W.refusal:
-              return message("refusal", null);
-            case W.maxTokens:
-              return message("max_tokens", '{"verdict":"prod');
-            case W.busy:
-              return overloaded();
-            case W.barcodeOnly: // a close-up of the stripes: a good number, no readable name
-              return answer({ verdict: "unclear", brand: "", product_name: "", visible_identifiers: [], confidence: "low", barcode: FAKE_UPC.good });
-            case W.badBarcode: // a misread number (wrong check digit) and nothing else to go on
-              return answer({ verdict: "unclear", brand: "", product_name: "", visible_identifiers: [], confidence: "low", barcode: FAKE_UPC.bad });
-            case W.brokenJson:
-              return message("end_turn", "not json");
-            default:
-              return answer({});
-          }
+          throw new Error("fake client: unknown request");
         },
       },
     },

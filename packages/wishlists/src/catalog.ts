@@ -29,6 +29,7 @@ import { normalizeObjectId } from "@repo/lib/ids";
 import { itemPriceCentsToCentipoints } from "@repo/lib/points";
 import { PHOTO_GIFT_FAVORITE_MIN_COUNT } from "@repo/lib/limits";
 import { isPlatformStore, privateItemVisibleTo } from "@repo/lib/store";
+import type { SeasonPhase } from "@repo/lib/season";
 import { getSeasonState } from "@repo/stores/season";
 import { christmasMagicDonorStoreIds } from "@repo/stores/partners";
 import { partnerStoreFilter } from "@repo/stores/house-store";
@@ -61,6 +62,14 @@ export const giftQuerySchema = z.object({
   age: z.enum(["", ...GIFT_AGE_FILTERS]).catch(""),
 });
 export type GiftQuery = z.infer<typeof giftQuerySchema>;
+
+/**
+ * Whose gifts the shop SHOWS. The shop can be looked at all year (owner 2026-12-26). Normally that is this season's
+ * items (also Dec 1 - 31); on Jan 1, until the overnight job has reset last season and copied its gifts over, the new
+ * season has none yet, so last season's stay on view instead of an empty shop. Showing only: every write (engine,
+ * barcode match) keeps using the real season and refuses while it isn't open.
+ */
+export const catalogYear = (s: { year: number; phase: SeasonPhase }) => (s.phase === "resetting" ? s.year - 1 : s.year);
 
 /** First value of a search param (Next gives string | string[] | undefined). */
 const one = (v: unknown) => (Array.isArray(v) ? v[0] : v) ?? undefined;
@@ -187,7 +196,7 @@ export type GiftPage = { items: GiftCard[]; total: number; page: number; pages: 
 /** One page of the national gift browser. */
 export async function browseGifts(query: GiftQuery, now = new Date()): Promise<GiftPage> {
   await connectDb();
-  const { year } = await getSeasonState(now);
+  const year = catalogYear(await getSeasonState(now));
   // Store filter: only an APPROVED store narrows the list. An unknown or not-approved slug is ignored (all gifts),
   // so an old link never shows an empty page or reveals a hidden store.
   // The house store's slug is ignored too (partnerStoreFilter): this PARTNER listing never returns its items. (Since
@@ -271,7 +280,7 @@ export async function giftDetail(
   if (!id) return null;
   const kidId = forKidId ? normalizeObjectId(forKidId) : null;
   await connectDb();
-  const { year } = await getSeasonState(now);
+  const year = catalogYear(await getSeasonState(now));
   const [g] = await Item.aggregate<RawGift & { privateForKidId?: unknown; productKey?: string; favorite?: { source?: FavoriteSource; checkedAt?: Date } | null; store: { kind?: string } }>([
     { $match: { _id: toObjectId(id), seasonYear: year, status: "active", priceCents: { $gt: 0 } } },
     // Approved store, ANY kind here (the kind rule below needs to see it): a child's own private gift lives in the

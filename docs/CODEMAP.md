@@ -1185,7 +1185,34 @@ bottom of the spec. Charity on receipts = The Von Der Becke Academy Corp (EIN 46
 - Next: slice 3b = admin offline
   gift with "donor signed the acknowledgment" tick: ensureDonationReceipt refuses gifts without donorAck).
 
-## Snap a Gift (plan docs/plans/photo-gifts.md, owner 2026-12-05; Anthropic notes docs/vendor/anthropic.md; LAUNCH: docs/plans/snap-launch-checklist.md)
+## Gift shop visible all year (owner 2026-12-26: "visible year round, just not allowed to add to list until unlocked")
+- NO `<SeasonGate>` on: kids/[id]/gifts, kids/[id]/gifts/[itemId], /partners, /partners/[slug]. The add button is off with
+  `Gifts.why.seasonNotOpen`; the wish-list engine is the real lock (`seasonNotOpen`), so never rely on the page.
+- `catalogYear(season)` (@repo/wishlists/catalog): the year whose gifts are SHOWN = season.year, except while "resetting"
+  (Jan 1 before the overnight job) = last season's, so the shop is never empty. Reads only; writes use the real season.
+- Ways in: closed card button `closed-shop-link` → /partners; child's wish-list card `browse-gifts` (always shown for a registered
+  child: "Find gifts" in season, "Look at the gifts" otherwise); the snap page's search box, also in the closed week.
+- Still gated: the parent's surprise shop (it takes payment), deeds, pay-up, bonus, registration, /k, /d.
+- E2E: scripts/e2e/browser-shop-all-year.ts <familyUrl> [shots] (any date, ~15 s).
+
+## Snap a Gift, simplified (LIVE RULES since 2026-12-26; plan docs/plans/snap-simple.md)
+**Anything below or in photo-gifts.md about a picture, gallery, `identifyProduct`, `decide`, SNAP_MODES, reject reasons, "needPicture",
+the 200-a-day AI limit, `autoSearchRequest` or ux-snap-walk.ts is HISTORY: that code is deleted.**
+- Child page kids/[id]/snap, three steps: search our gifts (plain GET form to the gift page) → barcode (scanner or typed digits, form
+  `snap-digits`) → link (`snap-link-form`). Unknown barcode = `needLink` + the number, sent along with the link.
+- `submitSnap(parent, kidId, rawUpc, { ip, now, lookup })` (@repo/families/photo-gifts): shop match → already asked → `identifyUpc` → request.
+  No picture and no AI. Our own stop at UPCitemdb is 5 a minute: over it a child is asked for a link.
+- Links: `@repo/lib/page-requests` (pure: checked URL, `linkFromPaste`, `titleFromUrl`, retailer product key) and
+  `@repo/families/page-requests` (`submitPageRequest`, `parentPageRequests`, `decidePageRequest`). Our server NEVER opens a child's link.
+  Nothing reaches the elves until the parent says yes (parent card `snap-links`, PIN); yes = a PhotoGiftRequest with `page`.
+  Limits PAGE_REQUEST_* in @repo/lib/limits. One lock per family (pageRequestsLock) for save, decide and opt-out.
+- Opt-in wording PHOTO_GIFTS_CONSENT_VERSION "snap-2026-12-26": parents confirm again before a child can ask.
+- Admin /photo-gifts: `page-link` facts; the store search (paid AI) runs only on the `SearchStores` button.
+- @repo/vision now only has `findProduct` (admin button) and `recheckListing` (price checks).
+- E2E (all save and restore the dev season/settings; run ONE at a time): browser-snap.ts, browser-snap-link.ts, browser-snap-match.ts,
+  browser-snap-scan.ts, browser-snap-onetap.ts <adminUrl>, browser-snap-buying.ts <adminUrl>; browser-snap-early.ts only after Jan 1.
+
+## Snap a Gift HISTORY and shared parts (plan docs/plans/photo-gifts.md, owner 2026-12-05; Anthropic notes docs/vendor/anthropic.md; LAUNCH: docs/plans/snap-launch-checklist.md)
 - **UX TEST + 4 FIXES (DONE, branch snap-ux-fixes, owner 2026-12-25 "make sure it's intuitive"):**
   - Walkthrough script `scripts/e2e/ux-snap-walk.ts <familyUrl> <adminUrl> <outDir>`: NOT pass/fail; phone-size (390x844) screenshots of every
     step (child, parent, admin, closed week) + tap-target measurements + `notes.txt`. Needs both dev servers with SOS_FAKE_VISION=1

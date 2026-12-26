@@ -1,26 +1,27 @@
 /**
- * Real-browser E2E (Edge): "I would rather just confirm the store" (owner 2026-12-26). A child's snap starts the store
- * search by itself, the results are SAVED on the request, and the admin picks a store and confirms once.
- * Runs in any phase in which the snap page is open, the closed week included. *_dev database only; both dev servers need
+ * Real-browser E2E (Edge): "I would rather just confirm the store" (owner 2026-12-26). An admin taps "Search the stores"
+ * once, the results are SAVED on the request, and the admin picks a store and confirms once.
+ * Runs in any phase. *_dev database only; the admin dev server needs
  * SOS_FAKE_VISION=1 (no real AI call, no real barcode lookup).
  *
  *   node --conditions=react-server --env-file=apps/family/.env.local --env-file=apps/admin/.env.local \
- *        scripts/e2e/browser-snap-onetap.ts http://localhost:3010 http://localhost:3002 [folder for screenshots]
+ *        scripts/e2e/browser-snap-onetap.ts http://localhost:3002 [folder for screenshots]
  */
 import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { chromium } from "playwright-core";
-import sharp from "sharp";
 import { hashSecret } from "@repo/auth/password";
-import { AuditLog, connectDb, Family, Item, Kid, PhotoGiftRequest, PlatformSettings, RateLimit, User } from "@repo/db";
-import { autoSearchRequest, buyFromStore } from "@repo/families/photo-gift-admin";
+import { AuditLog, connectDb, Family, Item, Kid, PhotoGiftRequest, PlatformSettings, RateLimit, trusted, User } from "@repo/db";
+import { buyFromStore } from "@repo/families/photo-gift-admin";
 import { PHOTO_GIFTS_CONSENT_VERSION } from "@repo/lib/photo-gifts";
+import { snapSeason } from "@repo/lib/photo-gifts";
+import { getSeasonState } from "@repo/stores/season";
 import { ensureHouseStore } from "@repo/stores/house-store";
-import { FAKE_FIND, FAKE_VISION_WIDTHS as W, fakeVisionClient } from "@repo/vision";
+import { FAKE_FIND } from "@repo/vision";
 import { createMfaAdmin, makeChecks, mkUpc } from "./lib.ts";
 
-const [family, adminUrl, shots] = process.argv.slice(2);
-if (!family || !adminUrl) throw new Error("usage: browser-snap-onetap.ts <familyUrl> <adminUrl> [screenshot folder]");
+const [adminUrl, shots] = process.argv.slice(2);
+if (!adminUrl) throw new Error("usage: browser-snap-onetap.ts <adminUrl> [screenshot folder]");
 const { check, report } = makeChecks();
 const mongoose = await connectDb();
 if (!mongoose.connection.name.endsWith("_dev")) throw new Error("refusing: not a *_dev database");
@@ -66,35 +67,14 @@ try {
     return p;
   };
 
-  // 1. The child's snap: the store search starts by itself and its results are kept on the request.
-  const fp = watch(await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage());
-  await fp.goto(`${family}/signin`);
-  await fp.waitForTimeout(2500);
-  await fp.fill('[name="email"]', user.email);
-  await fp.fill('[name="password"]', PW);
-  await fp.click("main:visible button[type=submit]");
-  await fp.waitForURL((u) => !u.pathname.includes("signin"), { timeout: 60_000 });
-  await fp.goto(`${family}/kids/${K}/snap`);
-  await fp.locator('main:visible [data-testid="snap-scan-open"]:enabled').waitFor({ timeout: 60_000 });
-  await fp.locator('main:visible [data-testid="snap-input"]').setInputFiles({ name: "p.jpg", mimeType: "image/jpeg", buffer: await sharp({ create: { width: W.ok, height: 400, channels: 3, background: "#999" } }).jpeg().toBuffer() });
-  await fp.locator('main:visible [data-testid="snap-sent"]').waitFor({ timeout: 60_000 });
-  const first = await PhotoGiftRequest.findOne({ kidId: K }).lean();
-  const r1 = String(first!._id);
-  check("a snap starts the store search by itself, no admin needed", await until(async () => !!(await search(r1))?.search?.at));
-  const s1 = (await search(r1))?.search;
-  check("only the 2 allowed store pages are saved, nothing is left 'running'", s1?.outcome === "ok" && !s1.startedAt && JSON.stringify(s1.candidates?.map((c) => c.url)) === JSON.stringify(FAKE_FIND.good.map((g) => g.url)), JSON.stringify(s1));
-  const log = await AuditLog.findOne({ targetId: r1, action: "photo_gift.find" }).lean<{ actorUserId?: unknown; details: Record<string, unknown> }>();
-  check("audited as automatic, with no person named", log?.details.auto === true && !log.actorUserId);
-  check("the family app's normal reads never load the search", (await PhotoGiftRequest.findById(r1).lean())?.search === undefined);
+  // 1. Requests, as an approved child's request leaves them.
+  const now = new Date();
+  const seasonYear = snapSeason(await getSeasonState(now), now).seasonYear;
+  const ai = { category: "toy", screenPhoto: false, brand: "LEGO", productName: "City Fire Station", visibleIdentifiers: ["60320"], ageGrade: "6_8", confidence: "high" } as const;
+  const mk = async (extra: Record<string, unknown>) => String((await PhotoGiftRequest.create([{ familyId: fam._id, kidId: K, seasonYear, status: "pending_admin", ai: { ...ai, visibleIdentifiers: [...ai.visibleIdentifiers], ...extra } }]))[0]!._id);
+  const r1 = await mk({});
 
-  // 2. Two pages at once: one search only.
-  const mk = async (extra: Record<string, unknown>) => String((await PhotoGiftRequest.create([{ familyId: fam._id, kidId: K, seasonYear: first!.seasonYear, status: "pending_admin", ai: { ...first!.ai, ...extra } }]))[0]!._id);
-  const twice = await mk({});
-  await Promise.all([autoSearchRequest(twice, { client: fakeVisionClient() }), autoSearchRequest(twice, { client: fakeVisionClient() })]);
-  await autoSearchRequest(twice, { client: fakeVisionClient() });
-  check("asked three times: searched (and paid) once", (await AuditLog.countDocuments({ targetId: twice, action: "photo_gift.find" })) === 1);
-
-  // 3. The admin page: an older request without a search gets one by itself; then store → tick → button.
+  // 2. The admin page: nothing is searched (or paid) before a tap; then store → tick → button.
   const UPC = await mkUpc(12);
   const r2 = await mk({ upc: UPC, upcCheckedAt: new Date() });
   const none = await mk({ productName: "Nothing toy" }); // the fake finds nothing for this name
@@ -108,10 +88,20 @@ try {
   await ap.waitForURL((u) => !u.pathname.includes("signin"), { timeout: 60_000 });
   await ap.goto(`${adminUrl}/photo-gifts`);
   const row = (id: string) => ap.locator(`main:visible li[data-testid="photo-request"][data-id="${id}"]`);
+  const find = async (id: string) => {
+    const b = row(id).getByRole("button", { name: "Search the stores" });
+    await b.and(ap.locator(":enabled")).waitFor({ timeout: 60_000 });
+    await b.click();
+  };
+  await row(r1).getByRole("button", { name: "Search the stores" }).waitFor({ timeout: 60_000 });
+  check("opening the page starts no search", (await AuditLog.countDocuments({ targetId: trusted({ $in: [r1, r2, none] }), action: "photo_gift.find" })) === 0 && !(await search(r1))?.search?.at);
+  await find(r1);
   await row(r1).locator('[data-testid="store-option"]').first().waitFor({ timeout: 60_000 });
-  check("the child's snap is ready to confirm the moment the page opens", (await row(r1).locator('[data-testid="store-option"]').count()) === 2);
+  const s1 = (await search(r1))?.search;
+  check("only the 2 allowed store pages are saved, nothing is left 'running'", s1?.outcome === "ok" && !s1.startedAt && JSON.stringify(s1.candidates?.map((c) => c.url)) === JSON.stringify(FAKE_FIND.good.map((g) => g.url)), JSON.stringify(s1));
+  await find(r2);
   await row(r2).locator('[data-testid="store-option"]').first().waitFor({ timeout: 60_000 });
-  check("a request without a search gets its stores without a tap or a reload", true);
+  await find(none);
   await row(none).getByText("Nothing found in our stores").waitFor({ timeout: 60_000 });
   check("nothing found: says so, with 'Search again' and the long form", (await row(none).getByRole("button", { name: "Search again" }).count()) === 1 && (await row(none).locator('[data-testid="manual"]').count()) === 1);
   await ap.reload();

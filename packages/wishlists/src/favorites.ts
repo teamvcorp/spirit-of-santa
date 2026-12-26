@@ -21,7 +21,7 @@ import { offersOfItem, softPrice, type OfferIgnoredReason, type OfferVerdict } f
 import { DAY_MS } from "@repo/lib/time";
 import { getHouseStoreId } from "@repo/stores/house-store";
 import { getSeasonState } from "@repo/stores/season";
-import { toCard, type GiftCard, type GiftQuery } from "./catalog.ts";
+import { catalogYear, toCard, type GiftCard, type GiftQuery } from "./catalog.ts";
 import { publicWishedBy, wishedByCounts } from "./wished-by.ts";
 
 /** Most favorites one section shows (no paging: the section is a showcase; filters narrow it). */
@@ -52,8 +52,9 @@ type RawFavorite = {
  */
 export async function kidsFavorites(query: Pick<GiftQuery, "q" | "age" | "retailer" | "sort">, now = new Date(), maxShown = FAVORITES_SHOWN): Promise<FavoriteCard[]> {
   await connectDb();
-  const [{ year }, houseId] = await Promise.all([getSeasonState(now), getHouseStoreId()]);
+  const [season, houseId] = await Promise.all([getSeasonState(now), getHouseStoreId()]);
   if (!houseId) return [];
+  const year = catalogYear(season);
   // $text must be in the FIRST $match. Values only (giftQuerySchema): never operators from the URL.
   const match: Record<string, unknown> = {
     storeId: toObjectId(houseId),

@@ -34,7 +34,6 @@ import { getSeasonState } from "@repo/stores/season";
 import { Link } from "@/i18n/navigation";
 import { requireParent } from "@/lib/parent";
 import { buttonClass } from "@repo/ui/button";
-import { SeasonGate } from "@/components/season-gate";
 import { GiftGrid } from "@/components/gift-grid";
 import { HiddenElf } from "@/components/hidden-elf";
 
@@ -218,11 +217,11 @@ async function Content({ params, searchParams }: Pick<Props, "params" | "searchP
 export default function GiftsPage(props: Props) {
   return (
     <main className="relative mx-auto w-full max-w-5xl flex-1 p-6">
-      <SeasonGate>
-        <Suspense fallback={null}>
-          <Content params={props.params} searchParams={props.searchParams} />
-        </Suspense>
-      </SeasonGate>
+      {/* No <SeasonGate> on purpose (owner 2026-12-26): the gift shop can be looked at all year. Adding stays shut outside
+          the season: the page says so, and the wish-list engine refuses it on the server. */}
+      <Suspense fallback={<div role="status" aria-busy="true" className="min-h-40" />}>
+        <Content params={props.params} searchParams={props.searchParams} />
+      </Suspense>
       <HiddenElf page="gifts" />
     </main>
   );

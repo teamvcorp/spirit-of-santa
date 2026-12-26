@@ -18,12 +18,13 @@ import { listPendingThankNotes } from "@repo/deeds/deeds";
 import { ThankNotes } from "./thank-notes";
 import { getLocale } from "next-intl/server";
 import { buttonClass } from "@repo/ui/button";
+import { parentPageRequests } from "@repo/families/page-requests";
 import { parentSnapView } from "@repo/families/photo-gifts";
-import { formatPoints } from "@repo/lib/format";
+import { formatCents, formatPoints } from "@repo/lib/format";
 import { barcodeOnlyUpc } from "@repo/lib/photo-gifts";
 import { intlLocale } from "@repo/lib/locales";
 import { itemPriceCentsToCentipoints } from "@repo/lib/points";
-import { SnapConfirmRow } from "./snap-confirm";
+import { SnapConfirmRow, SnapLinkRow } from "./snap-confirm";
 import { listParentQueue } from "@repo/deeds/offers";
 import { formatLongDate } from "@repo/lib/format";
 import { startOfDayInZone } from "@repo/lib/season";
@@ -66,7 +67,7 @@ async function Content() {
   const kidT = await getTranslations("Kid");
   const pendingNotes = await listPendingThankNotes(parent, (await getLocale()) as "en" | "es", kidT("aDeed"));
   // Snap a Gift (S4): who has it on, and requests the elves couldn't get (the child sees nothing about these).
-  const [snap, snapT] = [await parentSnapView(parent), await getTranslations("Snap.parent")];
+  const [snap, snapLinks, snapT] = await Promise.all([parentSnapView(parent), parentPageRequests(parent), getTranslations("Snap.parent")]);
   // Barcode first (2026-12-25): a barcode-only picture has no product name, only "UPC <number>": say so in words.
   const snapProduct = (brand: string, name: string) => {
     const upc = barcodeOnlyUpc(name);
@@ -152,6 +153,18 @@ async function Content() {
                 // "Other" words: the parent's Yes is what makes them public on the /d/ thank-you page (no admin wait).
                 notes={[...(o.otherText ? [offerT("otherShown")] : []), ...(o.from.kind === "public" ? [offerT("publicNote")] : [])]}
               />
+            ))}
+          </ul>
+        </Card>
+      )}
+      {snapLinks.length > 0 && (
+        <Card className="mb-6" data-testid="snap-links">
+          {/* Links a child sent (snap-simple.md): nothing goes to the elves before a parent says yes. */}
+          <h2 className="mb-1 text-lg font-semibold">{snapT("linksTitle")}</h2>
+          <p className="mb-3 text-sm text-muted">{snapT("linksIntro")}</p>
+          <ul className="flex flex-col gap-6">
+            {snapLinks.map((l) => (
+              <SnapLinkRow key={l.id} id={l.id} kidName={l.kidName} title={l.title} url={l.url} host={l.host} price={l.priceCents === null ? "" : formatCents(l.priceCents)} />
             ))}
           </ul>
         </Card>

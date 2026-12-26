@@ -30,7 +30,6 @@ import { Card } from "@repo/ui/card";
 import { Link } from "@/i18n/navigation";
 import { requireParent } from "@/lib/parent";
 import { AddGiftForm } from "./add-form";
-import { SeasonGate } from "@/components/season-gate";
 import { HiddenElf } from "@/components/hidden-elf";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -125,11 +124,11 @@ async function Content({ params }: Pick<Props, "params">) {
 export default function GiftPage(props: Props) {
   return (
     <main className="relative mx-auto w-full max-w-4xl flex-1 p-6">
-      <SeasonGate>
-        <Suspense fallback={null}>
-          <Content params={props.params} />
-        </Suspense>
-      </SeasonGate>
+      {/* No <SeasonGate> on purpose (owner 2026-12-26): gifts can be looked at all year; the add button explains when it is
+          shut (`blocked` above) and the engine refuses it on the server. */}
+      <Suspense fallback={<div role="status" aria-busy="true" className="min-h-40" />}>
+        <Content params={props.params} />
+      </Suspense>
       <HiddenElf page="gift" />
     </main>
   );

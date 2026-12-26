@@ -1,5 +1,7 @@
 # Snap a Gift: launch checklist (S7, 2026-12-05)
 
+> **2026-12-26:** steps about photos, the AI photo check, its daily cap or the offline eval no longer apply (docs/plans/snap-simple.md).
+
 Everything the OWNER must do before switching Snap a Gift on for families. Collected from slices S1-S6 (docs/CODEMAP.md
 "Snap a Gift") and the plan (docs/plans/photo-gifts.md). The code is built and tested with the kill switch OFF.
 Plan says: switch on no earlier than Jan 1 2027, after the lawyer signs off.

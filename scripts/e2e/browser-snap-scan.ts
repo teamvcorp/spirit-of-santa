@@ -1,5 +1,5 @@
 /**
- * Real-browser E2E (Edge): the LIVE BARCODE SCANNER and the "what to fix" answers (owner 2026-12-26). The browser's
+ * Real-browser E2E (Edge): the LIVE BARCODE SCANNER (owner 2026-12-26). The browser's
  * camera is a small video file we draw here (a tilted, noisy box with real UPC stripes). Runs in any phase in which the
  * snap page is open, the closed week included. *_dev database only; the family dev server needs SOS_FAKE_VISION=1.
  *
@@ -13,10 +13,10 @@ import path from "node:path";
 import { chromium, type Browser } from "playwright-core";
 import sharp from "sharp";
 import { hashSecret } from "@repo/auth/password";
-import { connectDb, Family, Kid, PhotoGiftRequest, PlatformSettings, RateLimit, User } from "@repo/db";
+import { connectDb, Family, Kid, PageRequest, PhotoGiftRequest, PlatformSettings, RateLimit, User } from "@repo/db";
 import { submitSnap } from "@repo/families/photo-gifts";
 import { PHOTO_GIFTS_CONSENT_VERSION } from "@repo/lib/photo-gifts";
-import { FAKE_UPC, FAKE_VISION_WIDTHS as W, fakeVisionClient } from "@repo/vision";
+import { FAKE_UPC } from "@repo/vision";
 import { makeChecks } from "./lib.ts";
 
 const [base, shots] = process.argv.slice(2);
@@ -43,7 +43,7 @@ async function cameraFile(dir: string, name: string, stripes: boolean) {
 const tag = randomBytes(4).toString("hex");
 const PW = `scan pass ${tag}`;
 // The barcode lookups + this computer's own daily snap counter (20 a day per address; a few runs would use it up).
-const LIMITS = { key: { $regex: "^(upclookup:|snap:ip:0:0:0:0::)" } };
+const LIMITS = { key: { $regex: "^(upclookup:|(snap|page):ip:0:0:0:0::)" } };
 const savedLookups = await RateLimit.collection.find(LIMITS).toArray();
 await RateLimit.collection.deleteMany(LIMITS);
 const saved = await PlatformSettings.collection.findOne({ key: "platform" });
@@ -99,58 +99,50 @@ try {
   await p0.click(tid("snap-scan-close"));
   check("Close turns the camera off", (await track.evaluate((t) => t.readyState)) === "ended" && (await p0.locator(tid("snap-scanner")).count()) === 0);
 
-  // 2. A picture without a readable barcode: the answer says what to fix, and the try comes back.
-  await p0.locator(tid("snap-input-barcode")).setInputFiles({ name: "a.jpg", mimeType: "image/jpeg", buffer: await sharp({ create: { width: W.unclear, height: 400, channels: 3, background: "#999" } }).jpeg().toBuffer() });
-  await p0.locator(tid("snap-error")).waitFor({ timeout: 60_000 });
-  check("bad picture: 'turn the box over and look for the stripes'", (await p0.locator(tid("snap-error")).getAttribute("data-hint")) === "no_barcode" && (await p0.locator(tid("snap-error")).innerText()).includes("Turn the box over"));
-  check("a picture we asked to retake doesn't use up a try", (await p0.locator(tid("snap-left")).getAttribute("data-left")) === "3");
-  await p0.locator(tid("snap-input")).setInputFiles({ name: "b.jpg", mimeType: "image/jpeg", buffer: await sharp({ create: { width: W.unclear, height: 400, channels: 3, background: "#999" } }).jpeg().toBuffer() });
-  await p0.locator(`${tid("snap-error")}[data-hint="blurry"]`).waitFor({ timeout: 60_000 });
-  check("blurry present: 'hold still'", (await p0.locator(tid("snap-error")).innerText()).includes("Hold still"));
   await browsers[0]!.close();
 
   // 3. The barcode comes into view: it snaps by itself and the number reaches the admin queue.
   const p1 = await open(await cameraFile(dir, "box.y4m", true));
   const t0 = Date.now();
   await p1.click(tid("snap-scan-open"));
-  // The fake database doesn't know this number: nothing is saved, the child is asked for a picture right away.
-  await p1.locator(tid("snap-need-picture")).waitFor({ timeout: 60_000 });
-  check(`auto-snap without a tap (${Date.now() - t0} ms); unknown barcode: asked for a picture NOW, nothing saved`, (await p1.locator(tid("snap-need-picture")).getAttribute("data-upc")) === UPC && (await PhotoGiftRequest.countDocuments({ kidId: K })) === 0 && (await p1.locator(tid("snap-error")).count()) === 0);
-  if (shots) await p1.screenshot({ path: path.join(shots, "scan-3-need-picture.png") });
-  const pic = async (w: number) => ({ name: "p.jpg", mimeType: "image/jpeg", buffer: await sharp({ create: { width: w, height: 400, channels: 3, background: "#999" } }).jpeg().toBuffer() });
-  await p1.locator(tid("snap-input")).setInputFiles(await pic(W.unclear));
-  await p1.locator(`${tid("snap-error")}[data-hint="blurry"]`).waitFor({ timeout: 60_000 });
-  check("a blurry picture there: says what to fix and still remembers the barcode", (await p1.locator(tid("snap-need-picture")).getAttribute("data-upc")) === UPC);
-  await p1.locator(tid("snap-input")).setInputFiles(await pic(W.ok));
+  // The fake database doesn't know this number: nothing is saved, the child is asked for the present's page right away.
+  await p1.locator(tid("snap-need-link")).waitFor({ timeout: 60_000 });
+  check(`auto-scan without a tap (${Date.now() - t0} ms); unknown barcode: asked for the link NOW, nothing saved`, (await p1.locator(tid("snap-need-link")).getAttribute("data-upc")) === UPC && (await PhotoGiftRequest.countDocuments({ kidId: K })) === 0 && (await p1.locator(tid("snap-error")).count()) === 0);
+  if (shots) await p1.screenshot({ path: path.join(shots, "scan-3-need-link.png"), fullPage: true });
+  await p1.fill('main:visible [name="url"]', "not a link at all");
+  await p1.click(`${tid("snap-link-form")} button[type=submit]`);
+  await p1.locator(`${tid("snap-error")}[data-error="badLink"]`).waitFor({ timeout: 60_000 });
+  check("a wrong link there: says what to do, still remembers the barcode and what was typed", (await p1.locator(tid("snap-need-link")).getAttribute("data-upc")) === UPC && (await p1.inputValue('main:visible [name="url"]')) === "not a link at all");
+  await p1.fill('main:visible [name="url"]', "Look! https://tinytoys.shop/p/big-red-robot?id=7&q=my+name");
+  await p1.click(`${tid("snap-link-form")} button[type=submit]`);
   await p1.locator(tid("snap-sent")).waitFor({ timeout: 60_000 });
-  const req = await PhotoGiftRequest.findOne({ kidId: K }).lean();
-  check("the admin gets BOTH: the product's name and the scanned number", req?.status === "pending_admin" && req.ai?.upc === UPC && req.ai.productName === "City Fire Station", JSON.stringify(req?.ai));
+  const asked = await PageRequest.findOne({ kidId: K }).lean();
+  check("the parent gets the cleaned link, a name and the scanned number; the elves nothing yet", asked?.status === "waiting" && asked.page.url === "https://tinytoys.shop/p/big-red-robot?id=7" && asked.page.title === "Big Red Robot" && asked.page.upc === UPC && (await PhotoGiftRequest.countDocuments({ kidId: K })) === 0, JSON.stringify(asked?.page));
   check("the camera view is gone after the scan", (await p1.locator(tid("snap-scanner")).count()) === 0);
   await browsers[1]!.close();
 
-  // 4. No camera / not allowed: a friendly line, and the picture way is still there.
+  // 4. No camera / not allowed: a friendly line, and the numbers can be typed.
   const p2 = await open(null);
   await p2.click(tid("snap-scan-open"));
   await p2.locator(tid("snap-scan-no-camera")).waitFor({ timeout: 30_000 });
-  check("camera not allowed: friendly line + the picture button", (await p2.locator(tid("snap-input-barcode")).isEnabled()));
+  check("camera not allowed: friendly line, and the numbers can be typed", (await p2.locator('main:visible [name="upc"]').isEnabled()));
 
   check("no missing texts and no script errors on any screen", missing.length === 0, missing.join(" | ").slice(0, 300));
 
   // 5. The server checks the number itself (a Server Action is a public endpoint).
   const parent = { id: String(user._id), familyId: String(fam._id) };
-  const noAi = { beta: { messages: { create: () => Promise.reject(new Error("the scanner must never call the AI")) } } } as unknown as ReturnType<typeof fakeVisionClient>;
-  const bad = await submitSnap(parent, K2, { scanned: "673419340527" }, { ip, client: noAi, mode: "barcode" });
-  const junk = await submitSnap(parent, K2, { scanned: "<script>" }, { ip, client: noAi, mode: "barcode" });
-  check("made-up numbers are refused, nothing stored", !bad.ok && bad.error === "badPhoto" && !junk.ok && (await PhotoGiftRequest.countDocuments({ kidId: K2 })) === 0);
+  const bad = await submitSnap(parent, K2, "673419340527", { ip });
+  const junk = await submitSnap(parent, K2, "<script>", { ip });
+  check("made-up numbers are refused, nothing stored", !bad.ok && bad.error === "badBarcode" && !junk.ok && (await PhotoGiftRequest.countDocuments({ kidId: K2 })) === 0);
   // (Before the "known" step: that one leaves a request whose answer is reused for the same number.)
-  const down = await submitSnap(parent, K2, { scanned: FAKE_UPC.good }, { ip, client: noAi, mode: "barcode", lookup: async () => ({ kind: "unavailable" }) });
-  check("barcode database down: asked for a picture too, never saved unidentified", !down.ok && down.error === "needPicture" && down.upc === FAKE_UPC.good && (await PhotoGiftRequest.countDocuments({ kidId: K2 })) === 0);
-  const good = await submitSnap(parent, K2, { scanned: FAKE_UPC.good }, { ip, client: noAi, mode: "barcode" });
+  const down = await submitSnap(parent, K2, FAKE_UPC.good, { ip, lookup: async () => ({ kind: "unavailable" }) });
+  check("barcode database down: asked for the link too, never saved unidentified", !down.ok && down.error === "needLink" && down.upc === FAKE_UPC.good && (await PhotoGiftRequest.countDocuments({ kidId: K2 })) === 0);
+  const good = await submitSnap(parent, K2, FAKE_UPC.good, { ip, lookup: async () => ({ kind: "found", title: "Robot Builder Kit 500", brand: "Acme Toys", category: "Toys & Games" }) });
   const goodReq = await PhotoGiftRequest.findOne({ kidId: K2 }).lean();
-  check("a known number: stored at once with what the database says, no AI call", good.ok && goodReq?.ai?.upc === FAKE_UPC.good && goodReq.ai.upcTitle === "Robot Builder Kit 500" && goodReq.ai.upcCheckedAt instanceof Date);
-  const again = await submitSnap(parent, K, { scanned: FAKE_UPC.good }, { ip, client: noAi, mode: "barcode", lookup: () => Promise.reject(new Error("must reuse the earlier answer")) });
+  check("a known number: stored at once with what the database says", good.ok && goodReq?.ai?.upc === FAKE_UPC.good && goodReq.ai.upcTitle === "Robot Builder Kit 500" && goodReq.ai.upcCheckedAt instanceof Date);
+  const again = await submitSnap(parent, K, FAKE_UPC.good, { ip, lookup: () => Promise.reject(new Error("must reuse the earlier answer")) });
   check("the same number again: the earlier answer is reused, no second lookup", again.ok);
-  const other = await submitSnap({ id: String(user._id), familyId: String(new mongoose.Types.ObjectId()) }, K2, { scanned: UPC }, { ip, client: noAi, mode: "barcode" });
+  const other = await submitSnap({ id: String(user._id), familyId: String(new mongoose.Types.ObjectId()) }, K2, UPC, { ip });
   check("another family's child: not found", !other.ok && other.error === "notFound");
 } finally {
   for (const b of browsers) await b.close().catch(() => undefined);
@@ -159,10 +151,11 @@ try {
   await RateLimit.collection.deleteMany(LIMITS);
   if (savedLookups.length) await RateLimit.collection.insertMany(savedLookups);
   if (famId) {
+    await PageRequest.deleteMany({ familyId: famId });
     await PhotoGiftRequest.deleteMany({ familyId: famId });
     await Kid.deleteMany({ familyId: famId });
     await Family.deleteOne({ _id: famId });
-    await RateLimit.collection.deleteMany({ key: { $in: [...kidIds.map((k) => `snap:kid:${k}`), `snap:family:${String(famId)}`] } });
+    await RateLimit.collection.deleteMany({ key: { $in: [...kidIds.map((k) => `snap:kid:${k}`), `snap:family:${String(famId)}`, ...kidIds.map((k) => `page:kid:${k}`), `page:family:${String(famId)}`] } });
   }
   if (userId) await User.deleteOne({ _id: userId });
   await rm(dir, { recursive: true, force: true });

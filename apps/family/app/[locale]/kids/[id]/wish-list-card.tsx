@@ -47,9 +47,10 @@ export async function WishListCard({ kidId, registered, cap, list, tiles }: { ki
           <h2 className="text-lg font-semibold">{t("listTitle")}</h2>
           <p className="text-sm text-muted" data-testid="wish-count">{t("listCount", { count: list.onList + list.waiting, cap })}</p>
         </div>
-        {registered && list.seasonOpen && (
-          <Link href={`/kids/${kidId}/gifts`} className={buttonClass()}>
-            {t("browse")}
+        {/* The shop can be looked at all year; outside the season the button doesn't promise more (owner 2026-12-26). */}
+        {registered && (
+          <Link href={`/kids/${kidId}/gifts`} className={buttonClass()} data-testid="browse-gifts">
+            {t(list.seasonOpen ? "browse" : "look")}
           </Link>
         )}
       </div>

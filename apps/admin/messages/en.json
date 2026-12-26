@@ -954,6 +954,7 @@
     "aiDetails": "Category: {category} · Ages: {age} · Sure: {confidence}",
     "identifiers": "Model numbers seen: {ids}",
     "barcode": "Barcode (UPC): {upc}. The number passed its check. Confirm the product page shows this same number.",
+    "barcodeOnly": "Barcode only: the AI could NOT see the product, so it did not check whether it is allowed. Check yourself that this is a safe, allowed present for a child.",
     "screenPhoto": "Photographed on a screen",
     "backed": "Backed Christmas Magic now: {magic}",
     "parentMax": "Parent's highest price: {max}",

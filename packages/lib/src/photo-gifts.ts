@@ -213,6 +213,8 @@ export function checkedBarcode(raw: unknown): string | null {
 
 /** The name stored for a barcode-only picture (no readable product name): language-neutral, admin sees the number. */
 export const barcodeOnlyName = (upc: string) => `UPC ${upc}`;
+/** The number inside a barcode-only name, or null for a real product name (pages then say "a barcode picture"). */
+export const barcodeOnlyUpc = (name: string): string | null => /^UPC (\d{12,13})$/.exec(name)?.[1] ?? null;
 
 /** The AI fields we KEEP on a request (only after our own Zod check; the photo itself is never kept). */
 export type PhotoAiFields = {

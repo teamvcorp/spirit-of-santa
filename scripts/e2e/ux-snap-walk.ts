@@ -206,7 +206,7 @@ try {
     await page.locator('main:visible [data-testid="snap-link"]').click();
     await page.waitForURL((u) => u.pathname.endsWith(`/kids/${K}/snap`), { timeout: 60_000 });
     await page.locator('main:visible [data-testid="snap-form"]').waitFor({ timeout: 60_000 });
-    await measure(page, "snap page: camera button", '[data-testid="snap-input"]');
+    await measure(page, "snap page: barcode camera button", '[data-testid="snap-input-barcode"]');
     const words = (await page.locator("main:visible").innerText()).split(/\s+/).length;
     note(`C. Words on the snap page before the button: about ${words}`);
     await shot(page, "snap-page-ready", false);

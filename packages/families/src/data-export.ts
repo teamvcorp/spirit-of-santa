@@ -70,6 +70,7 @@ export type KidExport = {
       category: string;
       ageRange: string;
       modelNumbers: string[];
+      barcodeNumber: string | null;
       photoOfAScreen: boolean;
       confidence: string;
       aiModel: string | null;

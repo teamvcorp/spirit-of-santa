@@ -61,7 +61,6 @@ export function SnapForm({ kidId, leftToday, paused }: { kidId: string; leftToda
     e.target.value = ""; // the same picture can be picked again after a "try again"
     if (!file) return;
     setUnreadable(false);
-    setLastMode(mode);
     let jpeg: Blob;
     try {
       jpeg = await shrinkToJpeg(file);
@@ -73,7 +72,11 @@ export function SnapForm({ kidId, leftToday, paused }: { kidId: string; leftToda
     fd.set("kidId", kidId);
     fd.set("photo", jpeg, "snap.jpg");
     fd.set("mode", mode);
-    startTransition(() => action(fd));
+    // Set together with the send, so the PREVIOUS answer keeps its own words while the picture is being shrunk.
+    startTransition(() => {
+      setLastMode(mode);
+      action(fd);
+    });
   }
 
   const error = unreadable ? t("errors.badPhoto") : state.status === "error" && state.error ? (state.error === "reject" ? t(`errors.reject.${state.reason === "unsure" && lastMode === "barcode" ? "barcode" : (state.reason ?? "unsure")}` as never) : t(`errors.${state.error}` as never)) : null;

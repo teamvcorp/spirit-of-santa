@@ -20,6 +20,7 @@ import { getLocale } from "next-intl/server";
 import { buttonClass } from "@repo/ui/button";
 import { parentSnapView } from "@repo/families/photo-gifts";
 import { formatPoints } from "@repo/lib/format";
+import { barcodeOnlyUpc } from "@repo/lib/photo-gifts";
 import { intlLocale } from "@repo/lib/locales";
 import { itemPriceCentsToCentipoints } from "@repo/lib/points";
 import { SnapConfirmRow } from "./snap-confirm";
@@ -66,6 +67,11 @@ async function Content() {
   const pendingNotes = await listPendingThankNotes(parent, (await getLocale()) as "en" | "es", kidT("aDeed"));
   // Snap a Gift (S4): who has it on, and requests the elves couldn't get (the child sees nothing about these).
   const [snap, snapT] = [await parentSnapView(parent), await getTranslations("Snap.parent")];
+  // Barcode first (2026-12-25): a barcode-only picture has no product name, only "UPC <number>": say so in words.
+  const snapProduct = (brand: string, name: string) => {
+    const upc = barcodeOnlyUpc(name);
+    return upc ? snapT("barcodeProduct", { upc }) : [brand, name].filter(Boolean).join(" ");
+  };
   const snapOn = new Set(snap.kids.filter((k) => k.optedIn).map((k) => k.id));
   // Opted in to OLDER wording (S4 review): snapping is paused until the parent confirms the new notice.
   const snapStale = new Set(snap.kids.filter((k) => k.needsReconsent).map((k) => k.id));
@@ -168,7 +174,7 @@ async function Content() {
                 id={c.id}
                 kidName={c.kidName}
                 title={locale === "es" && c.titleEs ? c.titleEs : c.title}
-                product={[c.brand, c.productName].filter(Boolean).join(" ")}
+                product={snapProduct(c.brand, c.productName)}
                 magic={formatPoints(itemPriceCentsToCentipoints(c.priceCents + snap.wrapCents), intlLocale(locale))}
               />
             ))}
@@ -209,7 +215,7 @@ async function Content() {
             {/* AI-named product, parent-only, plain text (React escapes it); never shown on a child's page. */}
             {snap.notes.map((n) => (
               <li key={n.id} data-testid="snap-note">
-                {snapT("note", { name: n.kidName, product: [n.brand, n.productName].filter(Boolean).join(" ") })}
+                {snapT("note", { name: n.kidName, product: snapProduct(n.brand, n.productName) })}
               </li>
             ))}
           </ul>

@@ -19,7 +19,7 @@ import { adminPhotoGiftQueue, type AdminQueueRow } from "@repo/families/photo-gi
 import { formatCents, formatPoints } from "@repo/lib/format";
 import { intlLocale } from "@repo/lib/locales";
 import { PHOTO_GIFT_LISTING_DAYS } from "@repo/lib/limits";
-import { retailerName } from "@repo/lib/photo-gifts";
+import { barcodeOnlyUpc, retailerName } from "@repo/lib/photo-gifts";
 import { itemPriceCentsToCentipoints } from "@repo/lib/points";
 import { Alert } from "@repo/ui/alert";
 import { Card } from "@repo/ui/card";
@@ -55,6 +55,11 @@ async function Content() {
       {r.ai.upc && (
         <p className="font-semibold" data-testid="ai-upc" data-upc={r.ai.upc}>
           {t("barcode", { upc: r.ai.upc })}
+        </p>
+      )}
+      {r.ai.upc && barcodeOnlyUpc(r.ai.productName) && (
+        <p className="font-semibold text-berry" data-testid="ai-barcode-only">
+          {t("barcodeOnly")}
         </p>
       )}
       <p data-testid="ai-product">{t("aiProduct", { product: [r.ai.brand, r.ai.productName].filter(Boolean).join(" ") })}</p>

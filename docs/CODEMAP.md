@@ -1202,7 +1202,10 @@ bottom of the spec. Charity on receipts = The Von Der Becke Academy Corp (EIN 46
     then a CHECKED number makes the picture usable even with no name / low confidence; a number that fails the check is dropped.
     `FindQuery.upc?` goes to "Find it" as data ("search this number first"). Fake widths 311 (barcode only) / 312 (bad check digit), `FAKE_UPC`.
   - `PhotoGiftRequest.ai.upc` (optional, no index). Admin queue row `ai-upc`. Family export `barcodeNumber`.
-  - Same single AI call, photo never kept, same limits. No consent change, no new dependency, no new index.
+  - Review fixes: admin row `ai-barcode-only` warns that the AI did NOT screen a barcode-only picture (admin must check it is
+    allowed); "Find it" told to report nothing for blocked kinds; parent pages say "a present from a barcode picture" via
+    `barcodeOnlyUpc(name)`; Privacy "what we keep" now lists the barcode number (versions NOT bumped: owner/lawyer call).
+  - Same single AI call, photo never kept, same limits. No new dependency, no new index.
 - **EARLY SNAP A GIFT: opens Dec 26 for NEXT Christmas (DONE, branch snap-early-open, owner 2026-12-25; plan docs/plans/snap-early-open.md):**
   - Rule: in the closed week (phase "closed", Dec 26-31; follows an admin-moved first closed day) and while Jan 1 waits
     for the reset (phase "resetting") an opted-in child may snap. The request is stored for the season about to open

@@ -71,8 +71,8 @@ test("jpeg header parser reads the frame size; rejects non-JPEG", () => {
 test("the request: model, max_tokens, low effort, fallback beta, fixed prompt, ONLY the image + fixed text", () => {
   const req = buildIdentifyRequest("QUJD");
   assert.equal(req.model, "claude-opus-5-5");
-  assert.equal(req.max_tokens, 600);
-  assert.equal(VISION_MAX_TOKENS, 600);
+  assert.equal(req.max_tokens, 2000);
+  assert.equal(VISION_MAX_TOKENS, 2000);
   assert.deepEqual(req.betas, ["server-side-fallback-2026-07-01"]);
   assert.equal(req.fallbacks, "default");
   assert.equal(req.output_config?.effort, "low");
@@ -107,7 +107,9 @@ test("fake client: every scenario by width → the right result", async () => {
   if (ok.kind === "ok") assert.deepEqual(ok.fields, { category: "toy", screenPhoto: false, brand: "LEGO", productName: "City Fire Station", visibleIdentifiers: ["60320"], ageGrade: "6_8", confidence: "high", model: "claude-opus-5-5" });
   assert.deepEqual(await run(W.person), { kind: "reject", reason: "person" });
   assert.deepEqual(await run(W.personalText), { kind: "reject", reason: "personal_text" });
-  assert.deepEqual(await run(W.blocked), { kind: "reject", reason: "blocked" });
+  // Owner 2026-12-26: the admin decides what may be a present. The AI's opinion is only a flag on the request.
+  const flagged = await run(W.blocked);
+  assert.ok(flagged.kind === "ok" && flagged.fields.flag === "weapon_or_replica");
   assert.deepEqual(await run(W.notProduct), { kind: "reject", reason: "not_product" });
   assert.deepEqual(await run(W.unclear), { kind: "reject", reason: "unsure" });
   // Barcode first: a good number alone is enough (stored under a neutral name); a misread number is not.
@@ -134,11 +136,14 @@ test("stop_reason is checked BEFORE content: refusal with valid-looking JSON is 
   assert.deepEqual(await identifyProduct(jpeg(500), { client: empty.client }), { kind: "reject", reason: "unsure" });
 });
 
-test("safety wins over everything: person / personal text / blocked force a reject even with a confident product", () => {
+test("safety wins over everything: person / personal text force a reject even with a confident product; a blocked kind is only flagged", () => {
   const ans = (p: Record<string, unknown>) => identifyAnswerSchema.parse({ ...GOOD, ...p });
   assert.deepEqual(decide(ans({ contains_person: true, blocked_category: "alcohol" }), VISION_MODEL), { kind: "reject", reason: "person" });
   assert.deepEqual(decide(ans({ contains_personal_text: true }), VISION_MODEL), { kind: "reject", reason: "personal_text" });
-  assert.deepEqual(decide(ans({ blocked_category: "gift_card_or_cash" }), VISION_MODEL), { kind: "reject", reason: "blocked" });
+  const card = decide(ans({ blocked_category: "gift_card_or_cash" }), VISION_MODEL);
+  assert.ok(card.kind === "ok" && card.fields.flag === "gift_card_or_cash");
+  const plain = decide(ans({}), VISION_MODEL);
+  assert.ok(plain.kind === "ok" && !("flag" in plain.fields));
   assert.deepEqual(decide(ans({ verdict: "multiple_products" }), VISION_MODEL), { kind: "reject", reason: "unsure" });
   assert.deepEqual(decide(ans({ confidence: "low" }), VISION_MODEL), { kind: "reject", reason: "unsure" });
   assert.deepEqual(decide(ans({ product_name: "   " }), VISION_MODEL), { kind: "reject", reason: "unsure" });
@@ -241,11 +246,13 @@ test("barcode first: decide() keeps safety first, drops a bad number, never stor
   // A wrong check digit: the product is still accepted by its name, but NO barcode is stored.
   const misread = decide({ ...base, barcode: "036000291453" }, "claude-opus-5-5");
   assert.ok(misread.kind === "ok" && !("upc" in misread.fields));
-  // Safety and "not a product" win over any barcode.
+  // Privacy wins over any barcode; a checked barcode wins over the AI's "not a product" (2026-12-26).
   assert.deepEqual(decide({ ...base, contains_person: true }, "m"), { kind: "reject", reason: "person" });
   assert.deepEqual(decide({ ...base, contains_personal_text: true }, "m"), { kind: "reject", reason: "personal_text" });
-  assert.deepEqual(decide({ ...base, blocked_category: "alcohol" }, "m"), { kind: "reject", reason: "blocked" });
-  assert.deepEqual(decide({ ...base, verdict: "not_product" }, "m"), { kind: "reject", reason: "not_product" });
+  const flagged = decide({ ...base, blocked_category: "alcohol" }, "m");
+  assert.ok(flagged.kind === "ok" && flagged.fields.flag === "alcohol" && flagged.fields.upc === "036000291452");
+  assert.equal(decide({ ...base, verdict: "not_product" }, "m").kind, "ok");
+  assert.deepEqual(decide({ ...base, verdict: "not_product", barcode: "" }, "m"), { kind: "reject", reason: "not_product" });
   assert.deepEqual(decide({ ...base, verdict: "multiple_products" }, "m"), { kind: "reject", reason: "unsure" });
   // Low confidence + no name is fine WITH a good number, refused without one.
   assert.equal(decide({ ...base, verdict: "unclear", confidence: "low", product_name: "" }, "m").kind, "ok");
@@ -258,4 +265,22 @@ test("barcode first: Find it sends the checked number as data, and only when the
   const q = { brand: "", productName: "UPC 036000291452", visibleIdentifiers: [] as string[], ageGrade: "unknown" as const };
   assert.match(text({ ...q, upc: "036000291452" }), /\\"upc\\":\\"036000291452\\"/);
   assert.ok(!text(q).includes("upc\\\""));
+});
+
+test("barcode button: asks for the number only, keeps the number only (owner 2026-12-26)", async () => {
+  const { buildIdentifyRequest, decideBarcode } = await import("../src/index.ts");
+  const req = buildIdentifyRequest("AAAA", "barcode");
+  const format = req.output_config?.format as unknown as { schema: { properties: object } };
+  assert.deepEqual(Object.keys(format.schema.properties), ["barcode"]);
+  const client = fakeVisionClient();
+  const W = FAKE_VISION_WIDTHS;
+  const ok = await identifyProduct(jpeg(W.barcodeOnly), { client, mode: "barcode" });
+  assert.deepEqual(ok, {
+    kind: "ok",
+    fields: { category: "other", screenPhoto: false, brand: "", productName: "UPC 036000291452", visibleIdentifiers: [], upc: "036000291452", ageGrade: "unknown", confidence: "high", model: "claude-opus-5-5" },
+  });
+  // Misread or missing number: "try again", never a content reason, whatever else is in the picture.
+  for (const w of [W.badBarcode, W.ok, W.person, W.personalText, W.blocked, W.notProduct])
+    assert.deepEqual(await identifyProduct(jpeg(w), { client, mode: "barcode" }), { kind: "reject", reason: "unsure" });
+  assert.equal(decideBarcode("0036000291452", "m").kind, "ok"); // 13-digit form of the same number
 });

@@ -14,6 +14,7 @@
  */
 import Anthropic from "@anthropic-ai/sdk";
 import { jpegSize } from "./jpeg.ts";
+import { BARCODE_SYSTEM } from "./schema.ts";
 
 export const FAKE_VISION_WIDTHS = {
   ok: 301,
@@ -84,7 +85,12 @@ export function fakeVisionClient() {
           const data = img && img.type === "image" && img.source.type === "base64" ? img.source.data : "";
           const width = jpegSize(Buffer.from(data, "base64"))?.width ?? 0;
           const W = FAKE_VISION_WIDTHS;
-          const answer = (patch: Record<string, unknown>) => message("end_turn", JSON.stringify({ ...GOOD, ...patch }));
+          // The barcode button's request asks for one field only, so the fake answers with that field only.
+          const barcodeAsk = body.system === BARCODE_SYSTEM;
+          const answer = (patch: Record<string, unknown>) => {
+            const full = { ...GOOD, ...patch };
+            return message("end_turn", JSON.stringify(barcodeAsk ? { barcode: full.barcode } : full));
+          };
           switch (width) {
             case W.person:
               return answer({ contains_person: true });

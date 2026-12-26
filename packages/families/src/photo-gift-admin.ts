@@ -63,6 +63,7 @@ import {
   snapExpiryCutoff,
   snapSeasonPending,
   type FindCandidate,
+  type PhotoAiFields,
   type PhotoGiftRejectReason,
   type PhotoGiftStatus,
   type RetailerId,
@@ -92,7 +93,7 @@ const daysAgo = (now: Date, days: number) => new Date(now.getTime() - days * DAY
 /** Thrown inside a transaction to roll it back when a compare-and-set found the request already moved on. */
 class RequestChanged extends Error {}
 
-type AiFields = { category: string; screenPhoto: boolean; brand: string; productName: string; visibleIdentifiers: string[]; ageGrade: string; confidence: string; /** checked barcode number, if the picture showed one */ upc?: string; /** barcode database's words (third-party hint) */ upcTitle?: string; upcBrand?: string; upcCheckedAt?: Date };
+type AiFields = { category: string; /** the AI's "may not be allowed" warning */ flag?: PhotoAiFields["flag"]; screenPhoto: boolean; brand: string; productName: string; visibleIdentifiers: string[]; ageGrade: string; confidence: string; /** checked barcode number, if the picture showed one */ upc?: string; /** barcode database's words (third-party hint) */ upcTitle?: string; upcBrand?: string; upcCheckedAt?: Date };
 type ListingLite = {
   retailer?: RetailerId;
   listPriceCents?: number;

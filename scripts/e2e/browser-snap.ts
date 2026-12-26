@@ -218,7 +218,6 @@ try {
   // 5. Every other reject path (in-process, same fake): nothing stored. Counters reset between tries (test only).
   const expectReason: [number, string][] = [
     [W.personalText, "personal_text"],
-    [W.blocked, "blocked"],
     [W.notProduct, "not_product"],
     [W.unclear, "unsure"],
     [W.refusal, "refusal"],
@@ -230,6 +229,12 @@ try {
     const r = await snapNow(width);
     check(`reject (${reason}, width ${width}): fixed retake reason, nothing stored`, !r.ok && r.error === "reject" && r.reason === reason && (await requests()) === 1, JSON.stringify(r));
   }
+  // 5a. A product the AI thinks is not allowed is NOT refused (owner 2026-12-26): stored with a flag, the admin decides.
+  await resetKidCounters();
+  const fl = await submitSnap(parent, K, await blobOf(W.blocked), { ip: IP, client: fake });
+  const flReq = await PhotoGiftRequest.findOne({ kidId: K, "ai.flag": "weapon_or_replica" }).lean();
+  check("AI 'not allowed' opinion: request saved for the admin with the flag", fl.ok && flReq?.status === "pending_admin");
+  if (flReq) await PhotoGiftRequest.deleteOne({ _id: flReq._id }); // keep the counts the later steps expect
   // 5b. Barcode first. A good number alone is enough: stored with the CHECKED number under a neutral name.
   await resetKidCounters();
   const bcOk = await submitSnap(parent, K, await blobOf(W.barcodeOnly), { ip: IP, client: fake, mode: "barcode" });

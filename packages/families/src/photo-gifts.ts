@@ -454,7 +454,7 @@ export async function submitSnap(
   }
 
   // 4. ONE AI call, then the photo is DROPPED: `jpeg` is cleared and never stored, logged or returned.
-  const result = await identifyProduct(jpeg, { client });
+  const result = await identifyProduct(jpeg, { client, mode });
   jpeg = null;
   if (result.kind === "busy") {
     // Owner rule: an outage never uses up the child's (or family's) snaps. The IP and whole-site counters keep the

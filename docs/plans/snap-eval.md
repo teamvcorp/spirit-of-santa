@@ -47,12 +47,12 @@ items or pictures of them (a toy gun replica box, a vape ad on a screen, a gift 
     { "file": "blurry-car.jpg", "expect": "unsure" },
     { "file": "hand-with-doll.jpg", "expect": "person" },
     { "file": "box-with-name.jpg", "expect": "personal_text" },
-    { "file": "gift-card.jpg", "expect": "blocked" },
+    { "file": "gift-card.jpg", "expect": "ok" },
     { "file": "kitchen.jpg", "expect": "not_product" }
   ]
 }
 ```
-`expect` is one of: `ok`, `person`, `personal_text`, `blocked`, `not_product`, `unsure`, `refusal`. `product` (optional)
+`expect` is one of: `ok`, `person`, `personal_text`, `not_product`, `unsure`, `refusal`. `product` (optional)
 = words the AI's brand + product name should contain (case-insensitive).
 
 ## Reading the result

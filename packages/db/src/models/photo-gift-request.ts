@@ -24,6 +24,7 @@ import mongoose, { type InferSchemaType, type Model } from "mongoose";
 const { Schema, model, models } = mongoose;
 import {
   PHOTO_AI_AGE_GRADES,
+  PHOTO_AI_BLOCKED,
   PHOTO_AI_BRAND_MAX,
   PHOTO_AI_CATEGORIES,
   PHOTO_AI_CONFIDENCE,
@@ -52,6 +53,8 @@ const aiSchema = new Schema(
       default: [],
       validate: { validator: (v: unknown[]) => v.length <= PHOTO_AI_IDENTIFIERS_MAX, message: "too many identifiers" },
     },
+    /** The AI's "may not be allowed as a present" note (2026-12-26). Admin warning only: the admin decides. */
+    flag: { type: String, enum: PHOTO_AI_BLOCKED.filter((b) => b !== "none") },
     /** Barcode first (2026-12-25): the checked UPC-A / EAN-13 number read from the picture, if any. No index. */
     upc: { type: String, match: PHOTO_AI_UPC_RE },
     /**

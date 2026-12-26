@@ -160,7 +160,10 @@ export const PHOTO_GIFT_APPROVED_STATUSES = ["pending_parent", "ready_needs_magi
  */
 export const PHOTO_AI_VERDICTS = ["product", "not_product", "multiple_products", "unclear"] as const;
 export const PHOTO_AI_CATEGORIES = ["toy", "game", "puzzle", "book", "art_craft", "sports", "outdoor", "electronics", "video_game", "clothing", "music", "baby", "other"] as const;
-/** Never a Christmas Magic present (lawyer list in the plan): any of these forces a reject, whatever else it says. */
+/**
+ * Never a Christmas Magic present (lawyer list in the plan). The AI only FLAGS these for the admin (owner 2026-12-26:
+ * "that determination is for admin"); the admin's required "not a blocked category" tick is what keeps them out.
+ */
 export const PHOTO_AI_BLOCKED = ["none", "weapon_or_replica", "vape_or_tobacco", "alcohol", "cannabis", "adult", "medicine", "gift_card_or_cash", "crypto", "digital_goods", "live_animal", "used_item", "other_unsafe"] as const;
 export const PHOTO_AI_AGE_GRADES = ["0_2", "3_5", "6_8", "9_12", "13_plus", "all_ages", "unknown"] as const;
 export const PHOTO_AI_CONFIDENCE = ["high", "medium", "low"] as const;
@@ -180,7 +183,7 @@ export const PHOTO_AI_IDENTIFIER_RE = /^[A-Za-z0-9 .-]{1,40}$/;
  * Why a snap was refused (fixed EN/ES retake copy per reason; NOTHING is stored but an anonymous audit row).
  * refusal = the AI (and its fallback) declined; unsure = blurry / several items / cut off / unreadable answer.
  */
-export const SNAP_REJECT_REASONS = ["person", "personal_text", "blocked", "not_product", "unsure", "refusal"] as const;
+export const SNAP_REJECT_REASONS = ["person", "personal_text", "not_product", "unsure", "refusal"] as const;
 export type SnapRejectReason = (typeof SNAP_REJECT_REASONS)[number];
 
 /**
@@ -250,6 +253,8 @@ export type PhotoAiFields = {
   visibleIdentifiers: string[];
   ageGrade: PhotoAiAgeGrade;
   confidence: PhotoAiConfidence;
+  /** The AI thinks this may be on the never-a-present list. A warning for the admin only; absent = no concern. */
+  flag?: Exclude<(typeof PHOTO_AI_BLOCKED)[number], "none">;
   /** A CHECKED barcode number (checkedBarcode), when the picture showed one. Absent on older requests. */
   upc?: string;
 };

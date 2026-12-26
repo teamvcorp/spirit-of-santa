@@ -441,3 +441,9 @@ browser storage at all today.
 - Store site: the sign-up agreement step.
 - Source files (for the developer): `apps/family/messages/en.json` and `es.json` (Privacy, Terms, DeleteAccount),
   `apps/store/messages/*.json` (StoreAgreement), versions in `packages/lib/src/family.ts` and `packages/lib/src/store.ts`.
+
+### Added 2026-12-26: barcode pictures are read for the number only
+The privacy and opt-in notices now say: from a barcode picture we keep only the barcode number and ignore the rest
+(before: every picture showing a person or personal writing was refused; that now applies to pictures of the present
+itself). The picture is still sent once and never stored by us. The AI no longer refuses a product as "not allowed": it
+warns our team, who decide. Question: does this wording change need a new notice version (parents confirm again)?

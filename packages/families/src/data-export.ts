@@ -391,6 +391,7 @@ export async function familyDataExport(parent: Parent, locale = "en"): Promise<F
           barcodeNumber: r.ai?.upc ?? null,
           barcodeDatabaseSays: r.ai?.upcTitle ? [r.ai.upcBrand, r.ai.upcTitle].filter(Boolean).join(" ") : null,
           barcodeCheckedAt: r.ai?.upcCheckedAt ?? null,
+          mayNotBeAllowed: r.ai?.flag ?? null, // the AI's note for our team; the team decides
           photoOfAScreen: r.ai?.screenPhoto === true,
           confidence: r.ai?.confidence ?? "",
           aiModel: r.ai?.model ?? null,

@@ -1555,7 +1555,7 @@ bottom of the spec. Charity on receipts = The Von Der Becke Academy Corp (EIN 46
     (HTTP 500 "Jest worker ... child process exceptions"): curl /signin for a 200 (restart if not) before browser E2Es.
 - **S4 child photo + AI identify (DONE, branch snap-a-gift):**
   - `packages/vision` (NEW, `@repo/vision`, server-only): the ONLY importer of `@anthropic-ai/sdk` (pinned exactly
-    "1.17.0"). `identifyProduct(jpeg, { client? })` → `ok` (checked `PhotoAiFields` + model) | `reject` (person,
+    "1.17.0"). `identifyProduct(jpeg, { client?, mode? })` (mode "barcode" = UPC only, one rule, `decideBarcode`; 2026-12-26: blocked kinds are `fields.flag`, never a reject) → `ok` (checked `PhotoAiFields` + model) | `reject` (person,
     personal_text, blocked, not_product, unsure, refusal) | `busy`. One `client.beta.messages.create`: claude-opus-5-5,
     max_tokens 600, betas server-side-fallback-2026-07-01 + `fallbacks: "default"`, `output_config` json_schema
     (`IDENTIFY_SCHEMA`: enums + required + additionalProperties false; NO price/URL/approve field) + effort low; ONLY the

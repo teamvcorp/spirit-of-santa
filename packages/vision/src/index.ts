@@ -14,9 +14,9 @@
  */
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
-import { barcodeOnlyName, checkedBarcode, type PhotoAiFields, type SnapRejectReason } from "@repo/lib/photo-gifts";
+import { barcodeOnlyName, checkedBarcode, type PhotoAiFields, type SnapMode, type SnapRejectReason } from "@repo/lib/photo-gifts";
 import { isJpeg } from "./jpeg.ts";
-import { IDENTIFY_INSTRUCTION, IDENTIFY_SCHEMA, IDENTIFY_SYSTEM, identifyAnswerSchema, type IdentifyAnswer } from "./schema.ts";
+import { BARCODE_INSTRUCTION, BARCODE_SCHEMA, BARCODE_SYSTEM, barcodeAnswerSchema, IDENTIFY_INSTRUCTION, IDENTIFY_SCHEMA, IDENTIFY_SYSTEM, identifyAnswerSchema, type IdentifyAnswer } from "./schema.ts";
 import { fakeVisionClient } from "./fake.ts";
 import { runFind, type FindQuery, type FindResult } from "./find.ts";
 import { runRecheck, type RecheckQuery } from "./recheck.ts";
@@ -30,8 +30,11 @@ export { buildFindRequest, checkCandidates, FIND_MAX_RESUMES, FIND_SYSTEM, REPOR
 
 /** The default Claude model (docs/vendor/anthropic.md). Thinking is always on for it; effort is the depth control. */
 export const VISION_MODEL = "claude-opus-5-5";
-/** Owner/plan figure. Thinking counts toward it; "low" effort keeps thinking short. A cut-off answer = "unsure". */
-export const VISION_MAX_TOKENS = 600;
+/**
+ * A ceiling, not a cost: only tokens really used are billed. Thinking counts toward it, and a cut-off answer reads as
+ * "unsure" to the child, so it leaves room to read 12-13 small digits (raised from 600 on 2026-12-26).
+ */
+export const VISION_MAX_TOKENS = 2000;
 /** Server-side refusal fallback (plan "AI backup" 1): a safety decline is retried on a fallback model in the SAME call. */
 export const VISION_FALLBACK_BETA = "server-side-fallback-2026-07-01";
 /** Milliseconds (TypeScript SDK unit). One attempt only (VISION_CLIENT_OPTIONS.maxRetries 0), so at most 30 s. */
@@ -77,40 +80,63 @@ export type IdentifyResult =
   | { kind: "reject"; reason: SnapRejectReason }
   | { kind: "busy" };
 
-/** The exact request body (exported so tests can prove nothing personal is in it). */
-export function buildIdentifyRequest(jpegBase64: string): CreateParams {
+/**
+ * The exact request body (exported so tests can prove nothing personal is in it). `mode` = the camera button:
+ * "barcode" asks for the number and nothing else; "product" asks what the present is.
+ */
+export function buildIdentifyRequest(jpegBase64: string, mode: SnapMode = "product"): CreateParams {
+  const barcode = mode === "barcode";
   return {
     model: VISION_MODEL,
     max_tokens: VISION_MAX_TOKENS,
     betas: [VISION_FALLBACK_BETA],
     fallbacks: "default",
-    system: IDENTIFY_SYSTEM,
-    output_config: { format: { type: "json_schema", schema: IDENTIFY_SCHEMA as unknown as Record<string, unknown> }, effort: "low" },
+    system: barcode ? BARCODE_SYSTEM : IDENTIFY_SYSTEM,
+    output_config: { format: { type: "json_schema", schema: (barcode ? BARCODE_SCHEMA : IDENTIFY_SCHEMA) as unknown as Record<string, unknown> }, effort: "low" },
     messages: [
       {
         role: "user",
         content: [
           { type: "image", source: { type: "base64", media_type: "image/jpeg", data: jpegBase64 } },
-          { type: "text", text: IDENTIFY_INSTRUCTION },
+          { type: "text", text: barcode ? BARCODE_INSTRUCTION : IDENTIFY_INSTRUCTION },
         ],
       },
     ],
   };
 }
 
+/** Only a plain model id is kept (the model field is validated the same way). */
+const plainModel = (model: string) => (/^[a-z0-9.-]{1,60}$/.test(model) ? model : VISION_MODEL);
+
 /**
- * PURE decision from a checked answer. Safety reasons first, whatever else the model said: a person or personal text
- * in the photo, or a blocked product, is ALWAYS a reject (the photo is then simply dropped by the caller).
+ * The barcode button's ONE rule (owner 2026-12-26): a number whose check digit is right is kept; anything else means
+ * "try again". The other fields are fixed neutral words: we know nothing else about the picture. The admin finds out
+ * what the number is ("Find it" asks the barcode database) and decides.
+ */
+export function decideBarcode(raw: string, model: string): IdentifyResult {
+  const upc = checkedBarcode(raw);
+  if (!upc) return { kind: "reject", reason: "unsure" };
+  return {
+    kind: "ok",
+    fields: { category: "other", screenPhoto: false, brand: "", productName: barcodeOnlyName(upc), visibleIdentifiers: [], upc, ageGrade: "unknown", confidence: "high", model: plainModel(model) },
+  };
+}
+
+/**
+ * PURE decision from a checked answer (the "take a picture of the present" button). Privacy first, whatever else the model said: a person or personal text in the
+ * photo is ALWAYS a reject (the photo is then simply dropped by the caller; parents were promised this).
+ * Whether a product may be a PRESENT is the admin's decision, never the AI's (owner 2026-12-26: a PC was refused as
+ * "can't be a present"). blocked_category is only passed on as `flag`: a warning on the admin's queue row. The admin
+ * must still tick "not a blocked category" to approve, so nothing on that list gets through on its own.
  */
 export function decide(a: IdentifyAnswer, model: string): IdentifyResult {
   if (a.contains_person) return { kind: "reject", reason: "person" };
   if (a.contains_personal_text) return { kind: "reject", reason: "personal_text" };
-  if (a.blocked_category !== "none") return { kind: "reject", reason: "blocked" };
-  if (a.verdict === "not_product") return { kind: "reject", reason: "not_product" };
   // Barcode first (owner 2026-12-25): a barcode number whose check digit is right names ONE exact product, so the
   // picture is usable even when no name could be read (a close-up of the stripes). A number that fails the check is
   // dropped and the picture is judged by the old rule, as if no barcode had been seen.
   const upc = checkedBarcode(a.barcode);
+  if (!upc && a.verdict === "not_product") return { kind: "reject", reason: "not_product" };
   if (a.verdict === "multiple_products") return { kind: "reject", reason: "unsure" };
   if (!upc && (a.verdict !== "product" || a.confidence === "low" || a.product_name === "")) return { kind: "reject", reason: "unsure" };
   return {
@@ -122,10 +148,10 @@ export function decide(a: IdentifyAnswer, model: string): IdentifyResult {
       productName: a.product_name || barcodeOnlyName(upc!),
       visibleIdentifiers: a.visible_identifiers,
       ...(upc ? { upc } : {}),
+      ...(a.blocked_category !== "none" ? { flag: a.blocked_category } : {}),
       ageGrade: a.age_grade,
       confidence: a.confidence,
-      // Only a plain model id is kept (the model field is validated the same way).
-      model: /^[a-z0-9.-]{1,60}$/.test(model) ? model : VISION_MODEL,
+      model: plainModel(model),
     },
   };
 }
@@ -184,7 +210,7 @@ function logFailure(what: string, e?: unknown) {
  * Never throws for API trouble: outages → busy; misconfiguration (bad key, 400) → busy as well (logged), because the
  * child can't fix it either and nothing must be stored.
  */
-export async function identifyProduct(jpeg: Uint8Array, { client }: { client?: VisionMessagesClient } = {}): Promise<IdentifyResult> {
+export async function identifyProduct(jpeg: Uint8Array, { client, mode = "product" }: { client?: VisionMessagesClient; mode?: SnapMode } = {}): Promise<IdentifyResult> {
   if (!isJpeg(jpeg)) throw new TypeError("identifyProduct needs a server-re-encoded JPEG");
   let msg: Message;
   try {
@@ -193,7 +219,7 @@ export async function identifyProduct(jpeg: Uint8Array, { client }: { client?: V
       logFailure("ANTHROPIC_API_KEY is not set");
       return { kind: "busy" };
     }
-    msg = await c.beta.messages.create(buildIdentifyRequest(Buffer.from(jpeg).toString("base64")));
+    msg = await c.beta.messages.create(buildIdentifyRequest(Buffer.from(jpeg).toString("base64"), mode));
   } catch (e) {
     logFailure(isBusyError(e) ? "API busy or unreachable" : "API call failed (check ANTHROPIC_API_KEY / request)", e);
     return { kind: "busy" };
@@ -209,9 +235,14 @@ export async function identifyProduct(jpeg: Uint8Array, { client }: { client?: V
   } catch {
     return { kind: "reject", reason: "unsure" };
   }
+  const model = typeof msg.model === "string" ? msg.model : VISION_MODEL;
+  if (mode === "barcode") {
+    const read = barcodeAnswerSchema.safeParse(raw);
+    return read.success ? decideBarcode(read.data.barcode, model) : { kind: "reject", reason: "unsure" };
+  }
   const parsed = identifyAnswerSchema.safeParse(raw);
   if (!parsed.success) return { kind: "reject", reason: "unsure" };
-  return decide(parsed.data, typeof msg.model === "string" ? msg.model : VISION_MODEL);
+  return decide(parsed.data, model);
 }
 
 /**

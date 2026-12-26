@@ -77,7 +77,7 @@ well under 1 cent per photo. Daily cap PHOTO_GIFT_AI_CALLS_PER_DAY bounds it.
 
 ## What S4 built (SDK 1.17.0, confirmed against the installed types 2026-12-05)
 - `packages/vision` is the ONLY importer of `@anthropic-ai/sdk` (pinned `"1.17.0"`, no caret). `server-only` guards it.
-- Call: `client.beta.messages.create({ model: "claude-opus-5-5", max_tokens: 600, betas: ["server-side-fallback-2026-07-01"],
+- Call: `client.beta.messages.create({ model: "claude-opus-5-5", max_tokens: 2000, betas: ["server-side-fallback-2026-07-01"],
   fallbacks: "default", system, messages: [{ role: "user", content: [image, text] }], output_config: { format:
   { type: "json_schema", schema: IDENTIFY_SCHEMA }, effort: "low" } })`. Types: `Anthropic.Beta.Messages.
   MessageCreateParamsNonStreaming` (request), `BetaMessage` (response); `fallbacks` is typed `BetaFallbacksParam`.

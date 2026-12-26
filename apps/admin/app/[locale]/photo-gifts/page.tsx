@@ -85,6 +85,12 @@ async function Content() {
           {t("barcodeOnly")}
         </p>
       )}
+      {/* The AI never refuses a product (owner 2026-12-26): it only warns here, and the admin decides. */}
+      {r.ai.flag && (
+        <p className="font-semibold text-berry" data-testid="ai-flag" data-flag={r.ai.flag}>
+          {t("aiFlag", { kind: t(`aiFlags.${r.ai.flag}`) })}
+        </p>
+      )}
       <p data-testid="ai-product">{t("aiProduct", { product: [r.ai.brand, r.ai.productName].filter(Boolean).join(" ") })}</p>
       <p className="text-muted">{t("aiDetails", { category: r.ai.category, age: r.ai.ageGrade, confidence: r.ai.confidence })}</p>
       {r.ai.visibleIdentifiers.length > 0 && <p className="text-muted">{t("identifiers", { ids: r.ai.visibleIdentifiers.join(", ") })}</p>}

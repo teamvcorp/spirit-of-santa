@@ -382,3 +382,14 @@ Owner: "when kids are using snap a gift taking a picture of the UPC should be th
 - Not used: the phone's own barcode reader (`BarcodeDetector` is missing on iPhone Safari), any UPC database service.
 - Known limits: reading real barcodes is untested before launch (tests use the fake AI); the check digit catches most
   misreads, not all; retailer pages often don't print the UPC, so some requests are still matched by name.
+
+## Owner change 2026-12-26 (live): the admin decides, the barcode button keeps the UPC only
+Owner: a PC was refused ("can't be a present"): "that determination is for admin"; "just one rule, keep upc only".
+- BARCODE button: its own request (`BARCODE_SYSTEM`, one field `barcode`). One rule: the check digit is right → keep the
+  number; else "try again" (`decideBarcode`). No person / words / product-kind checks; nothing else comes back from the AI.
+- PRESENT button: `blocked_category` no longer refuses. It is stored as `ai.flag` and shown to the admin as a warning;
+  the admin's required "not a blocked category" tick is unchanged. A person or PRIVATE writing (name, address) is still
+  refused, but printed words, labels, serial numbers and price tags no longer count.
+- VISION_MAX_TOKENS 600 → 2000 (a cut-off answer read as "unsure").
+- Privacy notice + opt-in notice reworded EN/ES to match; versions NOT bumped (a bump pauses the feature for every child).
+- Real AI check (4 made-up barcode pictures: close-up, tilted wordy PC box, small, upside down): 4 of 4 read correctly.

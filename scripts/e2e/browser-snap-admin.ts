@@ -59,13 +59,13 @@ await Store.init(); // the "one house store" unique index must exist before seed
 // ── Save what we change (restored in finally) ────────────────────────────────────────────────────────────────────
 const savedSeason = await Season.collection.findOne({ year });
 const savedSettings = await PlatformSettings.collection.findOne({ key: "platform" });
-const savedFindLimits = await RateLimit.collection.find({ key: { $regex: "^snapfind:" } }).toArray();
+const savedFindLimits = await RateLimit.collection.find({ key: { $regex: "^(snapfind:|upclookup:)" } }).toArray();
 const restore = async () => {
   await Season.collection.deleteOne({ year });
   if (savedSeason) await Season.collection.insertOne(savedSeason);
   await PlatformSettings.collection.deleteOne({ key: "platform" });
   if (savedSettings) await PlatformSettings.collection.insertOne(savedSettings);
-  await RateLimit.collection.deleteMany({ key: { $regex: "^snapfind:" } });
+  await RateLimit.collection.deleteMany({ key: { $regex: "^(snapfind:|upclookup:)" } });
   if (savedFindLimits.length) await RateLimit.collection.insertMany(savedFindLimits);
 };
 const inDays = (d: number) => isoDay(calendarDateIn(new Date(Date.now() + d * DAY_MS)));

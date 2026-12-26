@@ -41,6 +41,7 @@ import {
   PHOTO_GIFT_FIND_PER_ADMIN_HOUR,
   PHOTO_GIFT_FIND_PER_DAY,
   UPC_LOOKUP_PER_DAY,
+  UPC_LOOKUP_PER_MINUTE,
   PHOTO_GIFT_LISTING_DAYS,
   PHOTO_GIFT_PENDING_DAYS,
   PHOTO_GIFT_READY_DAYS,
@@ -259,7 +260,7 @@ export async function adminPhotoGiftQueue(now = new Date()): Promise<{
 
 /** `barcode`: what the barcode database said ("found" words / "notFound"), or absent when it wasn't or couldn't be asked. */
 export type BarcodeSays = { title: string; brand: string } | "notFound";
-export type FindResultView = { ok: true; candidates: FindCandidate[]; barcode?: BarcodeSays } | { ok: false; error: "notFound" | "limit" | "busy" | "refused" | "off" };
+export type FindResultView = { ok: true; candidates: FindCandidate[]; barcode?: BarcodeSays } | { ok: false; error: "notFound" | "limit" | "busy" | "refused" | "off"; barcode?: BarcodeSays };
 
 /**
  * "Find it": ask Claude to look for the product on OUR retailers only. Sends PRODUCT WORDS ONLY (the AI fields we
@@ -284,7 +285,8 @@ export async function findForRequest(adminId: string, rawRequestId: string, { cl
   let upcOutcome: string | undefined;
   if (req.ai.upc) {
     if (req.ai.upcCheckedAt) barcode = req.ai.upcTitle ? { title: req.ai.upcTitle, brand: req.ai.upcBrand ?? "" } : "notFound";
-    else if (await hitRateLimit("upclookup:all", UPC_LOOKUP_PER_DAY, DAY_SECONDS)) {
+    // Two guards: their burst rule (6 a minute, and a block grows if we keep asking) and our daily stop before theirs.
+    else if ((await hitRateLimit("upclookup:minute", UPC_LOOKUP_PER_MINUTE, 60)) && (await hitRateLimit("upclookup:all", UPC_LOOKUP_PER_DAY, DAY_SECONDS))) {
       const l = await (lookup ?? (fakeVisionAllowed() ? fakeLookupUpc : lookupUpc))(req.ai.upc);
       upcOutcome = l.kind;
       if (l.kind !== "unavailable") {
@@ -300,7 +302,8 @@ export async function findForRequest(adminId: string, rawRequestId: string, { cl
   try {
     const r = await findProduct(
       {
-        brand: (req.ai.brand || known?.brand) ?? "",
+        // The database's words are used ONLY when the picture gave no name at all; otherwise the box's own words stand.
+        brand: nameless && known ? known.brand : (req.ai.brand ?? ""),
         productName: nameless && known ? known.title : req.ai.productName,
         visibleIdentifiers: req.ai.visibleIdentifiers ?? [],
         ageGrade: req.ai.ageGrade as never,
@@ -312,12 +315,12 @@ export async function findForRequest(adminId: string, rawRequestId: string, { cl
       view = { ok: true, candidates: r.candidates, ...(barcode ? { barcode } : {}) };
       details = { kidId: String(req.kidId), outcome: "ok", count: r.candidates.length, dropped: r.dropped, resumes: r.resumes, searches: r.searches, ...(upcOutcome ? { upcLookup: upcOutcome } : {}) };
     } else {
-      view = { ok: false, error: r.kind };
+      view = { ok: false, error: r.kind, ...(barcode ? { barcode } : {}) };
       details = { kidId: String(req.kidId), outcome: r.kind, ...(upcOutcome ? { upcLookup: upcOutcome } : {}) };
     }
   } catch {
     // A stored field that no longer passes the query check (shouldn't happen: same limits). Nothing was sent.
-    view = { ok: false, error: "busy" };
+    view = { ok: false, error: "busy", ...(barcode ? { barcode } : {}) };
     details = { kidId: String(req.kidId), outcome: "invalid_query" };
   }
   await AuditLog.create({ actorUserId: admin, action: "photo_gift.find", targetType: "photo_gift_request", targetId: id, details });

@@ -71,6 +71,8 @@ export type KidExport = {
       ageRange: string;
       modelNumbers: string[];
       barcodeNumber: string | null;
+      barcodeDatabaseSays: string | null;
+      barcodeCheckedAt: Date | null;
       photoOfAScreen: boolean;
       confidence: string;
       aiModel: string | null;
@@ -387,6 +389,8 @@ export async function familyDataExport(parent: Parent, locale = "en"): Promise<F
           ageRange: r.ai?.ageGrade ?? "",
           modelNumbers: [...(r.ai?.visibleIdentifiers ?? [])],
           barcodeNumber: r.ai?.upc ?? null,
+          barcodeDatabaseSays: r.ai?.upcTitle ? [r.ai.upcBrand, r.ai.upcTitle].filter(Boolean).join(" ") : null,
+          barcodeCheckedAt: r.ai?.upcCheckedAt ?? null,
           photoOfAScreen: r.ai?.screenPhoto === true,
           confidence: r.ai?.confidence ?? "",
           aiModel: r.ai?.model ?? null,

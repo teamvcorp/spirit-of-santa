@@ -177,6 +177,8 @@ export const PHOTO_GIFT_FIND_PER_DAY = 100;
  * lookup per request (the answer is stored on the request). 5 s and one attempt: "Find it" never waits long for it.
  */
 export const UPC_LOOKUP_PER_DAY = 90;
+/** Their free plan allows 6 lookups a minute and extends the block when a caller keeps asking: we stop at 5. */
+export const UPC_LOOKUP_PER_MINUTE = 5;
 export const UPC_LOOKUP_TIMEOUT_MS = 5_000;
 /**
  * S5 review: the admin's "no CPSC recall found" check must be from today or the last this-many days (season time

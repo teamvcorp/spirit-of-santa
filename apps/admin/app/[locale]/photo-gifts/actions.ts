@@ -27,7 +27,7 @@ export async function findAction(_prev: FindState, fd: FormData): Promise<FindSt
   const id = idSchema.safeParse(formString(fd, "id"));
   if (!id.success) return { status: "error", error: "notFound", nonce: randomUUID() };
   const r = await findForRequest(admin.id, id.data);
-  return r.ok ? { status: "done", candidates: r.candidates, ...(r.barcode ? { barcode: r.barcode } : {}), nonce: randomUUID() } : { status: "error", error: r.error, nonce: randomUUID() };
+  return r.ok ? { status: "done", candidates: r.candidates, ...(r.barcode ? { barcode: r.barcode } : {}), nonce: randomUUID() } : { status: "error", error: r.error, ...(r.barcode ? { barcode: r.barcode } : {}), nonce: randomUUID() };
 }
 
 /** What the admin typed, echoed back on an error (React 19 resets a form after its action). */

@@ -19,7 +19,7 @@ test("sends only the checked number to the fixed host; refuses redirects; no key
   assert.deepEqual(r, { kind: "found", title: "Robot Kit", brand: "Acme", category: "Toys" });
   assert.equal(f.seen.url, `${UPC_LOOKUP_URL}?upc=${UPC}`);
   assert.equal(f.seen.init?.redirect, "error");
-  assert.deepEqual(f.seen.init?.headers, { Accept: "application/json" });
+  assert.deepEqual(f.seen.init?.headers, { Accept: "application/json", "Accept-Encoding": "identity" });
 });
 
 test("a number that fails the check digit is never sent", async () => {
@@ -31,6 +31,7 @@ test("a number that fails the check digit is never sent", async () => {
 test("not found, limits, outages and odd answers never throw", async () => {
   assert.deepEqual(await lookupUpc(UPC, answering(404, '{"code":"NOT_FOUND"}')), { kind: "not_found" });
   assert.deepEqual(await lookupUpc(UPC, answering(200, '{"code":"OK","items":[]}')), { kind: "not_found" });
+  assert.deepEqual(await lookupUpc(UPC, answering(400, '{"code":"INVALID_UPC"}')), { kind: "not_found" });
   assert.deepEqual(await lookupUpc(UPC, answering(429, '{"code":"EXCEED_LIMIT"}')), { kind: "unavailable" });
   assert.deepEqual(await lookupUpc(UPC, answering(502, "<html>bad gateway</html>")), { kind: "unavailable" });
   assert.deepEqual(await lookupUpc(UPC, answering(200, "not json")), { kind: "unavailable" });

@@ -955,7 +955,7 @@
     "identifiers": "Model numbers seen: {ids}",
     "barcode": "Barcode (UPC): {upc}. The number passed its check. Confirm the product page shows this same number.",
     "barcodeOnly": "Barcode only: the AI could NOT see the product, so it did not check whether it is allowed. Check yourself that this is a safe, allowed present for a child.",
-    "barcodeSays": "The barcode database says: {product}. A hint only: check it against the product page.",
+    "barcodeSays": "The barcode database says: {product}. It can be wrong. The search may have used these words, so trust a suggestion only if its page shows the same barcode number or clearly the same product.",
     "barcodeUnknown": "The barcode database doesn't know this number.",
     "screenPhoto": "Photographed on a screen",
     "backed": "Backed Christmas Magic now: {magic}",

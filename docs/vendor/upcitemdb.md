@@ -10,7 +10,9 @@ Used by: admin "Find it" for a Snap a Gift request that carries a checked barcod
 | DEV | $99/month | 20,000/day | 15 per 30 s |
 | PRO | $699/month | 150,000/day | 12 per second |
 
-We use FREE. Our own cap is `UPC_LOOKUP_PER_DAY` (90) so we stop before theirs.
+We use FREE. Our own caps are `UPC_LOOKUP_PER_DAY` (90) and `UPC_LOOKUP_PER_MINUTE` (5), so we stop before theirs.
+FREE takes up to 2 numbers per call (comma separated); we send one. The 100/day is counted by caller IP (no key), and
+Vercel's outgoing IPs are shared, so others can use it up: watch audit rows with `upcLookup: "unavailable"`.
 
 ## Endpoint
 - FREE: `GET https://api.upcitemdb.com/prod/trial/lookup?upc=<digits>` — headers `Accept: application/json` only.
@@ -19,7 +21,7 @@ We use FREE. Our own cap is `UPC_LOOKUP_PER_DAY` (90) so we stop before theirs.
 
 ## Response
 `{ code, total, offset, items: [ { ean, title, upc?, brand, model, category, description, images[], offers[] ... } ] }`
-We read ONLY `items[0].title`, `.brand`, `.category` (plain text, cleaned and cut). Images and offer links are ignored:
+We read ONLY `title`, `brand`, `category` of the first item that has a title (plain text, cleaned and cut). Images and offer links are ignored:
 FREE offer links are redirected through upcitemdb.com (affiliate), and Amazon/eBay data is not in the API.
 
 ## Errors

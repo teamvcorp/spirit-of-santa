@@ -540,6 +540,7 @@
     "photo_gift_optout": "Snap a Gift turned off for a child (parent)",
     "photo_gift_max_price": "Snap a Gift highest price changed (parent)",
     "photo_gift_submit": "Snap a Gift photo sent to the elves",
+    "photo_gift_match": "Snap a Gift: barcode matched an Elf Shop gift",
     "photo_gift_ai_reject": "Snap a Gift photo refused (nothing kept)",
     "photo_gift_find": "Snap a Gift: \"Find it\" search run",
     "photo_gift_approve": "Snap a Gift request approved and priced",
@@ -577,6 +578,7 @@
     "donation_receipts_retry": "Failed tax receipts retried",
     "shop_offer": "Elf Shop: retailer offer added or removed",
     "shop_review": "Elf Shop: flagged price accepted or kept",
+    "shop_barcode": "Elf Shop: barcode saved or removed",
     "family_gift_wrap": "Gift wrapping switched on or off"
   },
   "Moderation": {
@@ -1039,7 +1041,15 @@
     "notBlocked": "Not a blocked category (no weapons or replicas, vaping or tobacco, alcohol, cannabis, adult items, medicine, gift cards or cash, crypto, digital goods, live animals, used items or anything unsafe)",
     "recallCheckedOn": "Checked cpsc.gov/Recalls on (no recall found)",
     "recallHint": "The day you checked. Must be within the last 7 days.",
-    "needsWrap": "Includes {magic} for gift wrapping."
+    "needsWrap": "Includes {magic} for gift wrapping.",
+    "bindBarcode": "Save barcode {upc} on the Elf Shop item. Tick this only if you compared the number with the product page and it is this exact product (same size and edition): it will be used to recognise this toy from a picture of its barcode. Needs the two boxes above.",
+    "barcodeHeld": "This barcode is already saved on an Elf Shop item: {name}.",
+    "barcodeBound": {
+      "skipped": "The barcode was not saved: that needs both boxes, \"exactly what the picture shows\" and \"Share as a Kids' favorite\".",
+      "unshared": "The barcode was not saved: this product is not shared in the Elf Shop. Share it again on the Elf Shop page and save the barcode there.",
+      "kept": "The Elf Shop item already has a barcode. It was not changed.",
+      "taken": "This barcode is already on another Elf Shop item. It was not saved."
+    }
   },
   "Shop": {
     "title": "Elf Shop",
@@ -1067,6 +1077,15 @@
     "addTitle": "New Elf Shop gift",
     "ageGrade": "Ages (from the retailer's age grading)",
     "ageGradeHint": "Families can filter by age.",
+    "barcode": "Barcode (UPC)",
+    "barcodeHint": "Optional. The 12 or 13 digits under the stripes on the box. Only if it is this exact product (same size and edition).",
+    "barcodeRowHint": "The 12 or 13 digits under the stripes on the box. Only for this exact product (same size and edition).",
+    "barcodeNow": "Barcode: {upc}",
+    "barcodeNone": "No barcode saved.",
+    "barcodeSet": "Save barcode",
+    "barcodeClear": "Remove barcode",
+    "barcodeTitle": "Barcode: none",
+    "barcodeTitleSet": "Barcode: saved",
     "ages": {
       "0_2": "Ages 0 to 2",
       "3_5": "Ages 3 to 5",
@@ -1110,7 +1129,9 @@
       "limit": "Too many price checks today. Try again tomorrow.",
       "noPending": "There is no price waiting for review any more. Reload the page.",
       "off": "Snap a Gift is switched off (Settings).",
-      "childrenWaiting": "A child's gift of this item is still waiting for its price or collecting Christmas Magic. Settle the price first (accept or keep), then stop sharing."
+      "childrenWaiting": "A child's gift of this item is still waiting for its price or collecting Christmas Magic. Settle the price first (accept or keep), then stop sharing.",
+      "barcodeTaken": "This barcode is already on another Elf Shop item. Remove it there first.",
+      "barcodeInvalid": "That is not a valid barcode number. Type the 12 or 13 digits exactly as printed."
     },
     "errors": {
       "invalid": "Check the fields: the link must belong to the retailer, amounts in dollars, an age, and both ticks.",
@@ -1120,7 +1141,9 @@
       "exists": "This product is already in the shop this season.",
       "limit": "Too many searches. Try again later.",
       "busy": "The search helper is busy. Try again in a minute, or type it in yourself.",
-      "refused": "The search helper declined this one. Type it in yourself."
+      "refused": "The search helper declined this one. Type it in yourself.",
+      "barcodeTaken": "This barcode is already on another Elf Shop item. Remove it there first.",
+      "barcodeInvalid": "That is not a valid barcode number. Type the 12 or 13 digits exactly as printed."
     },
     "mostWishedTitle": "Most wished",
     "mostWishedIntro": "Products ranked by how many children want them this season (on a wish list or approved from a photo). Totals only. Families see a total only from {min} children up.",

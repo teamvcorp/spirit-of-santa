@@ -19,6 +19,7 @@ import {
   isRetailerId,
   isRetailerProductUrl,
   PHOTO_AI_AGE_GRADES,
+  PHOTO_AI_UPC_RE,
   PRODUCT_URL_MAX,
   RETAILER_IDS,
 } from "@repo/lib/photo-gifts";
@@ -212,6 +213,17 @@ const itemSchema = new Schema(
      *   it are never touched by any of these.
      */
     productKey: { type: String, maxlength: 600 },
+    /**
+     * Barcode on Elf Shop items (owner 2026-12-25, docs/plans/upc-match.md): the product's barcode number (UPC-A 12
+     * digits or EAN-13 13 digits; the same number at every retailer). Rules:
+     *  - PUBLIC house items only (never a child's private copy, never a partner item);
+     *  - written ONLY by an explicit admin act: the approve form's tick, "Add to shop", or Set on /shop
+     *    (@repo/families/elf-shop). Never by the AI, a child's snap or the barcode database;
+     *  - the stored value always came out of `checkedBarcode` (digits only, check digit right); `match` is the last guard;
+     *  - one number on at most ONE public item per season, enforced in code (elf-shop.ts barcodeHolder), not by an index;
+     *  - it carries no child, family or request id: nothing here says who first photographed it.
+     */
+    upc: { type: String, match: PHOTO_AI_UPC_RE },
     ageGrade: { type: String, enum: PHOTO_AI_AGE_GRADES },
     favorite: { type: favoriteSchema, default: undefined },
     /** Soft prices (house items only): the retailer offers and the price state. See offerSchema / softSchema above. */
@@ -255,6 +267,11 @@ itemSchema.index({ privateForKidId: 1 }, { partialFilterExpression: { privateFor
 itemSchema.index({ seasonYear: 1, productKey: 1 }, { unique: true, name: "favorite_product_1", partialFilterExpression: { "favorite.source": { $exists: true } } });
 // S6: house items by product (counts, Most wished). Partial: partner items have no key.
 itemSchema.index({ productKey: 1, seasonYear: 1 }, { partialFilterExpression: { productKey: { $exists: true } } });
+
+// Barcode (`upc`): NO index on purpose (docs/plans/upc-match.md). Every lookup filters storeId + seasonYear first, so
+// it rides { storeId, seasonYear, status } above and scans only that season's house items (hundreds at most). If the
+// shop ever grows to many thousands, a NON-unique partial { seasonYear, upc } index is the next step (and then the
+// owner runs `npm run db:sync-indexes` on production).
 
 // Soft prices: items a child is waiting on for a price check (rule 7 priority queue). Partial: only the few items
 // that have the field (it is $unset when the check is done), so the index stays tiny however many items exist.

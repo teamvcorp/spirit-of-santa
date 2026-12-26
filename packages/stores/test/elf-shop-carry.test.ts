@@ -87,6 +87,24 @@ test("a shared item: price, names, picture, description, category, link, key, ag
   });
 });
 
+// Barcode on Elf Shop items (docs/plans/upc-match.md Part A): the number identifies the product, so it must survive Jan 1.
+test("a barcode number is carried over as it is; an item without one gets no barcode key at all", () => {
+  const withUpc = carryOverFields(shared({ upc: "036000291452" }), HOUSE, 2027);
+  assert.equal(withUpc?.upc, "036000291452");
+  for (const none of [shared(), shared({ upc: null }), shared({ upc: "" })]) {
+    const c = carryOverFields(none, HOUSE, 2027);
+    assert.ok(c);
+    assert.equal("upc" in c, false, "no empty string or null is written (the lookup is an equality match)");
+  }
+});
+
+test("a barcode never makes a private or un-shared item copyable", () => {
+  assert.equal(carryOverFields(shared({ upc: "036000291452", privateForKidId: "64b0000000000000000000c1" }), HOUSE, 2027), null);
+  assert.equal(carryOverFields(shared({ upc: "036000291452", status: "archived" }), HOUSE, 2027), null);
+  // A flagged (hidden) item keeps its number: it is copied still hidden, and the number is still "in use".
+  assert.equal(carryOverFields(shared({ upc: "036000291452", status: "hidden" }), HOUSE, 2027)?.upc, "036000291452");
+});
+
 test("SAFETY: the price-check date is copied as it is, never made 'today' (an old check keeps the item out of sight)", () => {
   const c = carryOverFields(shared(), HOUSE, 2027);
   assert.equal(c?.favorite.checkedAt.getTime(), checkedAt.getTime());

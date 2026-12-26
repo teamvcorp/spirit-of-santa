@@ -14,6 +14,22 @@ export function makeChecks() {
   return { results, check, report };
 }
 
+/**
+ * A made-up but VALID barcode number for a test (13 digits, right GS1 check digit; @repo/lib/photo-gifts
+ * checkedBarcode is the judge). It starts with "2": GS1 keeps that range for in-store use, so it can never be a real
+ * product's number. Random per call, so runs on the shared dev database never meet each other's numbers.
+ */
+export async function mkUpc(): Promise<string> {
+  const { randomInt } = await import("node:crypto");
+  const { checkedBarcode } = await import("@repo/lib/photo-gifts");
+  const body = `29${String(randomInt(10_000_000_000)).padStart(10, "0")}`;
+  for (let c = 0; c < 10; c++) {
+    const u = checkedBarcode(`${body}${c}`);
+    if (u) return u;
+  }
+  throw new Error("no check digit fits (cannot happen)");
+}
+
 const decode = (v: string) =>
   v.replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 

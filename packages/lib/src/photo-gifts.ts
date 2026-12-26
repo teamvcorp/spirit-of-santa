@@ -193,6 +193,8 @@ export type SnapMode = (typeof SNAP_MODES)[number];
 
 /** A checked barcode number as we store it: UPC-A (12 digits) or EAN-13 / ISBN-13 (13 digits). */
 export const PHOTO_AI_UPC_RE = /^\d{12,13}$/;
+/** Longest barcode text an admin may TYPE (13 digits plus a few spaces or dashes, as printed: "0 36000 29145 2"). */
+export const BARCODE_INPUT_MAX = 20;
 
 /**
  * The barcode number the AI read, CHECKED: spaces and dashes removed, then it must be 12 or 13 digits whose last
@@ -450,6 +452,13 @@ export const approvePhotoGiftSchema = z
     exactMatch: z.boolean(),
     shareFavorite: z.boolean(),
     /**
+     * Barcode on Elf Shop items (owner 2026-12-25, docs/plans/upc-match.md): the admin's EXPLICIT tick "this barcode is
+     * on this exact product". Only a boolean: the NUMBER is never read from the form. The server takes it from the
+     * stored request (`ai.upc`), so a changed form can at most say yes or no, never choose which number is saved.
+     * Default false: an older tab without the box (or any caller that leaves it out) never binds anything.
+     */
+    bindBarcode: z.boolean().optional().default(false),
+    /**
      * S5 review: what the admin's form was RENDERED for. "approve" may only move a pending_admin request; "reprice"
      * only a ready_needs_magic one whose listing is stale AND still holds `seenItemId` (the item the admin looked at).
      * A stale tab (another admin already approved it) therefore gets "changed" instead of silently re-pricing.
@@ -593,6 +602,12 @@ export const addToShopSchema = z
     taxShipCents: z.number().int().min(0).max(MAX_ONLINE_COST_CENTS),
     imageUrl: z.string().trim().max(IMAGE_URL_MAX).optional().transform((v) => (v ? v : undefined)),
     ageGrade: z.enum(PHOTO_AI_AGE_GRADES),
+    /**
+     * Optional barcode number from the box (docs/plans/upc-match.md). Typed by an admin, so spaces and dashes are
+     * allowed here; it must pass `checkedBarcode` (12 or 13 digits + the GS1 check digit). The service stores the
+     * CLEANED digits (`checkedBarcode(v.upc)`), never this raw text. Blank = no barcode.
+     */
+    upc: z.string().trim().max(BARCODE_INPUT_MAX).optional().transform((v) => (v ? v : undefined)),
     notBlocked: z.literal(true),
     inStock: z.literal(true),
     recallCheckedOn: z.string().refine((d) => parseIsoDay(d) !== null, "not a YYYY-MM-DD day"),
@@ -600,8 +615,33 @@ export const addToShopSchema = z
   .superRefine((v, ctx) => {
     checkListingLinks(v, ctx);
     checkTotal(v, ctx);
+    if (v.upc !== undefined && !checkedBarcode(v.upc)) ctx.addIssue({ code: "custom", path: ["upc"], message: "not a valid barcode number" });
   });
 export type AddToShopInput = z.infer<typeof addToShopSchema>;
+
+/**
+ * Set / change / clear the barcode of ONE public Elf Shop item on the admin's /shop page (docs/plans/upc-match.md).
+ *  - `upc`     what the admin typed. Blank = CLEAR. Otherwise it must pass `checkedBarcode`; the parsed value is the
+ *              cleaned digits (or null for a clear), so the service never sees the raw text.
+ *  - `seenUpc` the number the admin's page SHOWED for this item (blank = it showed none). The service compares it
+ *              with the stored value and refuses ("changed") when they differ.
+ *
+ * Teaching note (compare-and-set): two admins can have the same page open. Without `seenUpc`, the slower one would
+ * silently overwrite or remove a number the other just saved. Sending "what I saw" lets the server spot that and ask
+ * for a reload instead. It is the same idea as `seenPriceCents` on the re-price form.
+ */
+export const shopBarcodeSchema = z
+  .object({
+    itemId: z.string().regex(OBJECT_ID_RE),
+    upc: z.string().trim().max(BARCODE_INPUT_MAX),
+    // What we stored is always clean digits, so the echo of it must be too (anything else is a tampered form).
+    seenUpc: z.string().trim().max(BARCODE_INPUT_MAX).refine((v) => v === "" || PHOTO_AI_UPC_RE.test(v), "not a stored barcode"),
+  })
+  .superRefine((v, ctx) => {
+    if (v.upc !== "" && !checkedBarcode(v.upc)) ctx.addIssue({ code: "custom", path: ["upc"], message: "not a valid barcode number" });
+  })
+  .transform((v) => ({ itemId: v.itemId, upc: v.upc === "" ? null : checkedBarcode(v.upc), seenUpc: v.seenUpc === "" ? null : v.seenUpc }));
+export type ShopBarcodeInput = z.infer<typeof shopBarcodeSchema>;
 
 /**
  * Re-price a public house item (S6): the admin checked the retailer page again (after the daily job flagged it, or

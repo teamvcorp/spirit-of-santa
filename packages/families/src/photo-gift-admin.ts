@@ -75,12 +75,12 @@ import { getHouseStoreId } from "@repo/stores/house-store";
 import { getSeasonState } from "@repo/stores/season";
 import { familyAppOrigin } from "@repo/stores/urls";
 import { fakeVisionAllowed, findProduct, type VisionMessagesClient } from "@repo/vision";
-import { barcodeOnlyUpc } from "@repo/lib/photo-gifts";
+import { barcodeOnlyUpc, checkedBarcode } from "@repo/lib/photo-gifts";
 import { backedAvailableCentipoints } from "@repo/wishlists/backing";
 import { giftWrapCentsNow } from "@repo/wishlists/wrap";
 import { wrapCentsFor } from "@repo/lib/gift-cost";
 import { addPhotoGift, type PhotoGiftAdded, type PhotoGiftGate } from "@repo/wishlists/engine";
-import { dropPicture, FavoriteChanged, fetchSellerPicture, listingAgeGrade, shareApprovedInSession, type PictureDeps, type ShareOutcome } from "./elf-shop.ts";
+import { dropPicture, FavoriteChanged, fetchSellerPicture, listingAgeGrade, shareApprovedInSession, type BarcodeOutcome, type PictureDeps, type ShareOutcome } from "./elf-shop.ts";
 import { adminOffer, adminPrice, adminSoft, priceChanged } from "./soft-price.ts";
 
 const HOUR_SECONDS = 3600;
@@ -335,8 +335,26 @@ export type ApproveDeps = PictureDeps & { now?: Date };
 /** "parked" (an AddOutcome) = an early snap: priced now, added by the daily retry once its season is open. */
 export type ApproveOutcome = AddOutcome | "askParent";
 export type ApproveResult =
-  | { ok: true; outcome: ApproveOutcome; priceCents: number; /** S6: the public Kids' favorite listing, when shared. */ favorite?: { itemId: string; outcome: ShareOutcome } }
+  | {
+      ok: true;
+      outcome: ApproveOutcome;
+      priceCents: number;
+      /** S6: the public Kids' favorite listing, when shared. */
+      favorite?: { itemId: string; outcome: ShareOutcome };
+      /** What happened to the "save this barcode on the Elf Shop item" tick (also in the audit row). */
+      barcodeBound: BarcodeBound;
+    }
   | { ok: false; error: "invalid" | "recallCheck" | "notFound" | "off" | "seasonClosed" | "noHouseStore" | "image" | "changed"; detail?: string };
+
+/**
+ * The barcode tick's result (docs/plans/upc-match.md Part A):
+ *  none     the box was not ticked;
+ *  skipped  ticked, but a rule said no: it needs an exact match AND "Share as a Kids' favorite", a first approval (not
+ *           a re-price), and a request that really carries a checked barcode number;
+ *  unshared the product's public listing is un-shared: this approval leaves that listing alone, barcode included;
+ *  bound | kept | taken  see BarcodeOutcome (@repo/families/elf-shop).
+ */
+export type BarcodeBound = "none" | "skipped" | "unshared" | BarcodeOutcome;
 
 /**
  * Approve a request (first time: pending_admin) or RE-PRICE one (ready_needs_magic whose listing is older than
@@ -365,12 +383,17 @@ export async function approvePhotoGift(adminId: string, rawRequestId: string, ra
   if (!recallCheckIsRecent(v.recallCheckedOn, now)) return { ok: false, error: "recallCheck" };
   await connectDb();
   const req = await PhotoGiftRequest.findOne({ _id: id, status: OPEN() })
-    .select("familyId kidId seasonYear status itemId listing.capturedAt ai.ageGrade")
-    .lean<Pick<RequestLite, "familyId" | "kidId" | "seasonYear" | "status" | "itemId" | "listing"> & { ai?: { ageGrade?: string } }>();
+    .select("familyId kidId seasonYear status itemId listing.capturedAt ai.ageGrade ai.upc")
+    .lean<Pick<RequestLite, "familyId" | "kidId" | "seasonYear" | "status" | "itemId" | "listing"> & { ai?: { ageGrade?: string; upc?: string } }>();
   if (!req) return { ok: false, error: "notFound" };
   // S6: the AI's age grade (from the box) becomes the gift's age band for the browser's age filter ("unknown" = none).
   const ageGrade = listingAgeGrade(req.ai?.ageGrade);
   const reprice = v.mode === "reprice";
+  // Barcode (docs/plans/upc-match.md): the number saved on the PUBLIC listing comes from the STORED request, checked
+  // again here, never from the form (which only sends the tick). It needs all of: a first approval, "this is EXACTLY
+  // what the picture shows" and "Share as a Kids' favorite". A close match is by definition not the product the
+  // barcode names, and without sharing there is no public listing to put it on.
+  const bindUpc = !reprice && v.bindBarcode && v.exactMatch && v.shareFavorite ? checkedBarcode(req.ai?.upc) : null;
   // What the admin's form was rendered for must still be true (S5 review: two admins, two tabs).
   const stillAsSeen = reprice
     ? req.status === "ready_needs_magic" && !!req.itemId && String(req.itemId) === v.seenItemId && isListingStale(req.listing?.capturedAt, now)
@@ -405,7 +428,7 @@ export async function approvePhotoGift(adminId: string, rawRequestId: string, ra
   const reqId = id;
   const kidId = String(req.kidId);
   const next: PhotoGiftStatus = v.exactMatch ? "ready_needs_magic" : "pending_parent";
-  let saved: { itemId: string; favorite: { itemId: string; outcome: ShareOutcome } | null } | "notFound" | "changed";
+  let saved: { itemId: string; favorite: { itemId: string; outcome: ShareOutcome; barcode?: BarcodeOutcome } | null; barcodeBound: BarcodeBound } | "notFound" | "changed";
   try {
     saved = await withTransaction(async (session) => {
       const kid = await Kid.exists({ _id: kidId, familyId: String(req.familyId), archivedAt: null, "registration.status": "registered" }).session(session);
@@ -495,9 +518,11 @@ export async function approvePhotoGift(adminId: string, rawRequestId: string, ra
             buffer,
             ageGrade,
             ...(photo ? { photo } : {}),
+            ...(bindUpc ? { upc: bindUpc } : {}),
             now,
           })
         : null;
+      const barcodeBound: BarcodeBound = !v.bindBarcode ? "none" : !bindUpc ? "skipped" : (favorite?.barcode ?? "unshared");
       await AuditLog.create(
         [
           {
@@ -519,6 +544,8 @@ export async function approvePhotoGift(adminId: string, rawRequestId: string, ra
               shareFavorite: v.shareFavorite,
               picture: !!photo,
               favorite: favorite?.outcome ?? null,
+              // An enum, never the barcode number (audit details hold ids, enums and booleans only).
+              barcodeBound,
               // Plan §7 attestations (the schema refuses an approval without them).
               ageSuitable: v.ageSuitable,
               notBlocked: v.notBlocked,
@@ -528,7 +555,7 @@ export async function approvePhotoGift(adminId: string, rawRequestId: string, ra
         ],
         { session },
       );
-      return { itemId, favorite };
+      return { itemId, favorite, barcodeBound };
     });
   } catch (e) {
     // S6: two approvals of one NEW product at the same moment: the second public listing loses on the unique index.
@@ -542,7 +569,7 @@ export async function approvePhotoGift(adminId: string, rawRequestId: string, ra
     await dropPicture(photo, houseId, deps);
     return { ok: false, error: saved };
   }
-  const fav = saved.favorite ? { favorite: saved.favorite } : {};
+  const fav = { ...(saved.favorite ? { favorite: { itemId: saved.favorite.itemId, outcome: saved.favorite.outcome } } : {}), barcodeBound: saved.barcodeBound };
   // Review 2026-12-26 (L9): the approval REFRESHED an existing public listing (new admin-checked price, shown again).
   // Children collecting for, or waiting on, that listing are settled now, like after every other price change (the
   // daily sweep would only do it tomorrow). After the commit, never inside the transaction; it never throws.

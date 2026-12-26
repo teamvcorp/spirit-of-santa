@@ -34,7 +34,7 @@ import mongooseLib from "mongoose";
 import { chromium, type Page } from "playwright-core";
 import { hashSecret } from "@repo/auth/password";
 import { AuditLog, connectDb, Family, Item, Kid, Payment, PlatformSettings, Season, SeasonReset, Store, Transaction, trusted, User, WishListItem } from "@repo/db";
-import { addToShop, favoriteGate, setFavoriteShared } from "@repo/families/elf-shop";
+import { addToShop, favoriteGate, setFavoriteShared, setShopBarcode } from "@repo/families/elf-shop";
 import { runPriceChecks } from "@repo/families/soft-price";
 import { FAVORITE_STOCK } from "@repo/lib/limits";
 import { productKey } from "@repo/lib/photo-gifts";
@@ -49,7 +49,7 @@ import { fakeVisionClient } from "@repo/vision";
 import { parseGiftQuery } from "@repo/wishlists/catalog";
 import { addToList, softItemFresh } from "@repo/wishlists/engine";
 import { adminShopItems, kidsFavorites } from "@repo/wishlists/favorites";
-import { createMfaAdmin, makeChecks, noGiftWrap } from "./lib.ts";
+import { createMfaAdmin, makeChecks, mkUpc, noGiftWrap } from "./lib.ts";
 
 const [familyBase, adminBase] = process.argv.slice(2);
 if (!familyBase || !adminBase) throw new Error("usage: browser-elf-shop-persist.ts <familyUrl> <adminUrl>");
@@ -132,7 +132,7 @@ const pi = `pi_e2epersist${randomBytes(6).toString("hex")}`;
 
 const lego = (slug: string) => `https://www.lego.com/en-us/product/${slug}-${tag}`;
 const shopInput = (over: Record<string, unknown>) => ({ retailer: "lego", titleEs: "", taxShipCents: 0, imageUrl: "", notBlocked: true, inStock: true, recallCheckedOn: TODAY, ageGrade: "6_8", listPriceCents: 1000, ...over });
-type Pub = { _id: unknown; seasonYear: number; status: string; name: string; nameEs?: string; priceCents: number; inventory: number; ageGrade?: string; retailer?: string; productUrl?: string; productKey?: string; privateForKidId?: unknown; photoRequestId?: unknown; copiedFromItemId?: unknown; photo?: { url?: string; pathname?: string }; favorite?: { source: string; checkedAt: Date; listPriceCents?: number; flagReason?: string; flaggedAt?: Date; lastSeenCents?: number; failCount?: number } };
+type Pub = { _id: unknown; upc?: string; seasonYear: number; status: string; name: string; nameEs?: string; priceCents: number; inventory: number; ageGrade?: string; retailer?: string; productUrl?: string; productKey?: string; privateForKidId?: unknown; photoRequestId?: unknown; copiedFromItemId?: unknown; photo?: { url?: string; pathname?: string }; favorite?: { source: string; checkedAt: Date; listPriceCents?: number; flagReason?: string; flaggedAt?: Date; lastSeenCents?: number; failCount?: number } };
 const itemOf = (id: string) => Item.findById(id).lean<Pub>();
 /** The copy of a source item (any season), or null. */
 const copyOf = (srcId: string) => Item.findOne({ copiedFromItemId: srcId }).lean<Pub>();
@@ -252,6 +252,10 @@ try {
   // Sources in THIS season. S1 gets a picture and a recent price check (as if the daily check confirmed it Dec 30).
   const pic1 = picture("rocket");
   await Item.collection.updateOne({ _id: oid(S1) }, { $set: { photo: pic1, "favorite.checkedAt": new Date(jan2.getTime() - 3 * DAY_MS) } });
+  // Barcode on Elf Shop items (docs/plans/upc-match.md Part A): S1 gets a barcode number, saved the way an admin does
+  // it on /shop. The Jan 1 copy must carry it (a made-up valid number, random per run: lib.ts mkUpc).
+  const S1_UPC = await mkUpc();
+  check("setup: an admin saves a barcode on a shared item", (await setShopBarcode(admin.id, { itemId: S1, upc: S1_UPC, seenUpc: "" })).ok && (await itemOf(S1))?.upc === S1_UPC);
   const S2 = idOf(await addToShop(admin.id, shopInput({ productUrl: lego("castle"), title: `Castle ${tag}` }))); // flagged → hidden
   const flaggedAt = new Date(Date.now() - 2 * DAY_MS);
   await Item.collection.updateOne({ _id: oid(S2) }, { $set: { status: "hidden", "favorite.flagReason": "over_price", "favorite.flaggedAt": flaggedAt, "favorite.lastSeenCents": 1900, "favorite.failCount": 1 } });
@@ -294,6 +298,10 @@ try {
   check("…with its PICTURE (the same Blob file: nothing is copied or deleted)", c1copy?.photo?.url === pic1.url && c1copy.photo.pathname === pic1.pathname && (await itemOf(S1))?.photo?.pathname === pic1.pathname);
   check("…its price-check date is carried as it is (not made 'today'), stock starts fresh", c1copy?.favorite?.checkedAt.getTime() === src1?.favorite?.checkedAt.getTime() && c1copy?.inventory === FAVORITE_STOCK);
   check("…and it names no child or request", !!c1copy && c1copy.privateForKidId == null && c1copy.photoRequestId == null);
+  const c1raw = await Item.collection.findOne({ copiedFromItemId: oid(S1) });
+  check("…and its BARCODE number came along unchanged (it names the product, not a season)", c1copy?.upc === S1_UPC && c1raw?.upc === S1_UPC && (await itemOf(S1))?.upc === S1_UPC);
+  const c7raw = await Item.collection.findOne({ copiedFromItemId: oid(S7) });
+  check("…while a copy of an item WITHOUT a barcode has no barcode field at all", !!c7raw && !("upc" in c7raw));
   const c2copy = await copyOf(S2);
   check("a HIDDEN (flagged) item is copied STILL hidden, with its flag", c2copy?.seasonYear === next && c2copy.status === "hidden" && c2copy.favorite?.flagReason === "over_price" && c2copy.favorite.lastSeenCents === 1900 && c2copy.favorite.failCount === 1 && c2copy.favorite.flaggedAt?.getTime() === flaggedAt.getTime());
   check("an UN-SHARED item is NOT copied", (await copiesOf(S3)) === 0 && (await publicIn(next, lego("boat"))).length === 0);
@@ -395,7 +403,7 @@ try {
   check("/shop counts the shared items whose routine price check is due and says a gift is only secured after a fresh check",
     Number(await dueCount.getAttribute("data-count")) >= 1 && (await dueCount.innerText()).includes("Routine price check due:") && (await adm.locator('main:visible [data-testid="shop-items"]').innerText()).includes("a gift is only secured after a fresh price check"));
   check("…and marks WHICH item is due (its re-price form is open); a freshly checked one is not marked",
-    (await shopRow(DRUM).getAttribute("data-due")) === "yes" && (await shopRow(DRUM).locator('[data-testid="shop-due"]').innerText()).includes("Routine price check due") && (await shopRow(DRUM).locator("details").last().getAttribute("open")) !== null &&
+    (await shopRow(DRUM).getAttribute("data-due")) === "yes" && (await shopRow(DRUM).locator('[data-testid="shop-due"]').innerText()).includes("Routine price check due") && (await shopRow(DRUM).locator('[data-testid="shop-reprice-details"]').getAttribute("open")) !== null && (await shopRow(DRUM).locator('[data-testid="shop-barcode-details"]').getAttribute("open")) === null &&
       (await shopRow(C1).getAttribute("data-due")) === "no" && (await shopRow(C1).locator('[data-testid="shop-due"]').count()) === 0);
   await adm.locator('main:visible [data-testid="carry-form"]').getByRole("button", { name: "Copy last season's Elf Shop items now" }).click();
   await adm.locator("main:visible").getByText(/Done: \d+ copied/).waitFor({ timeout: 60_000 });

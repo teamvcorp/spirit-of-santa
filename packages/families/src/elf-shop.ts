@@ -19,6 +19,12 @@
  * highest validated offer + the admin-set buffer, computed ONLY by @repo/lib/soft-price on the server (adminPrice here,
  * the price check in ./soft-price.ts). The price check may move a price up or down by at most 20% from the last
  * admin-confirmed price; further away it hides the item for the admin. A fully funded gift never changes.
+ *
+ * BARCODES (owner 2026-12-25, docs/plans/upc-match.md Part A): a public item may carry the product's barcode number
+ * (`Item.upc`). It is written ONLY by an explicit admin act, three ways: the tick on the approve form
+ * (shareApprovedInSession → bindBarcodeInSession), the optional box on "Add to shop" (addToShop), and Set / Clear on
+ * /shop (setShopBarcode). One number sits on at most one public item per season (barcodeHolder). Nothing a child or a
+ * parent sees reads the field yet.
  */
 import "server-only";
 import { z } from "zod";
@@ -36,11 +42,13 @@ import {
 } from "@repo/lib/limits";
 import {
   addToShopSchema,
+  checkedBarcode,
   favoriteRepriceSchema,
   isRetailerImageUrl,
   PHOTO_AI_AGE_GRADES,
   productKey as productKeyOf,
   recallCheckIsRecent,
+  shopBarcodeSchema,
   type FindCandidate,
   type PhotoAiAgeGrade,
   type RetailerId,
@@ -127,6 +135,79 @@ export async function dropPicture(photo: StoredImage | undefined, houseId: strin
   if (photo && !deps.upload) await deletePublicImage(photo.pathname, { folder: "items", ownerId: houseId }).catch(() => {});
 }
 
+// ── Barcodes on public items (docs/plans/upc-match.md Part A) ────────────────────────────────────────────────────
+
+/**
+ * Which PUBLIC house item of this season already carries this barcode number? → its id and name, or null.
+ * Any status counts (shared, flagged, un-shared): a number parked on an un-shared item is still "in use" until an
+ * admin clears it on /shop, so the admin is told instead of quietly ending up with two holders.
+ *
+ * `upc` MUST be a `checkedBarcode` result (a plain digits string): it is used as an equality value, never as an
+ * operator. Pass the session to read inside a transaction (so the check and the write see one snapshot).
+ *
+ * Teaching note: why code and not a UNIQUE database index? A unique index would be the stronger guarantee, but it
+ * needs `db:sync-indexes` on production before go-live, and a loss on it inside the approval's transaction would
+ * surface as the misleading "someone else changed it". The cost of doing it in code: two admins binding the same
+ * number to two different items in the same instant can both succeed (each transaction reads before the other
+ * commits). That is safe by design: whoever uses the number must find EXACTLY one holder, so two holders mean "no
+ * match", and /shop shows both until one is cleared.
+ */
+export async function barcodeHolder(session: DbSession | null, q: { houseId: string; seasonYear: number; upc: string; exceptItemId?: string }): Promise<{ id: string; name: string } | null> {
+  const it = await Item.findOne({ storeId: q.houseId, seasonYear: q.seasonYear, upc: q.upc, ...(q.exceptItemId ? { _id: trusted({ $ne: q.exceptItemId }) } : {}), ...PUBLIC() })
+    .select("name")
+    .session(session)
+    .lean<{ _id: unknown; name: string }>();
+  return it ? { id: String(it._id), name: it.name } : null;
+}
+
+/**
+ * For the admin's request queue: of these barcode numbers (from waiting requests), which are ALREADY on a public
+ * Elf Shop item this season? → number → that item. The queue shows it next to the request, BEFORE the admin decides,
+ * because after a successful approval the row leaves the page and a note on the form would never be read.
+ * Admin pages only (the caller checked the role). Each number is re-checked; operators are wrapped for sanitizeFilter.
+ */
+export async function barcodeHolders(rawUpcs: readonly unknown[], now = new Date()): Promise<Map<string, { id: string; name: string }>> {
+  const upcs = [...new Set(rawUpcs.flatMap((u) => checkedBarcode(u) ?? []))];
+  const out = new Map<string, { id: string; name: string }>();
+  if (upcs.length === 0) return out;
+  await connectDb();
+  const houseId = await getHouseStoreId();
+  if (!houseId) return out;
+  const { seasonYear } = shopAddSeason(await getSeasonState(now));
+  const rows = await Item.find({ storeId: houseId, seasonYear, upc: trusted({ $in: upcs }), ...PUBLIC() })
+    .limit(500)
+    .select("name upc")
+    .lean<{ _id: unknown; name: string; upc: string }[]>();
+  for (const r of rows) if (!out.has(r.upc)) out.set(r.upc, { id: String(r._id), name: r.name });
+  return out;
+}
+
+/** bound = saved now · kept = the item already had a number (never overwritten) · taken = another public item holds it. */
+export type BarcodeOutcome = "bound" | "kept" | "taken";
+
+/**
+ * Put a barcode number on a public item INSIDE the caller's transaction (the approval). Rules, in this order:
+ *  1. the item already has a number (this one or another) → "kept". An approval NEVER overwrites a barcode: changing
+ *     one is a deliberate act on /shop (setShopBarcode), where the admin sees the old number first;
+ *  2. another public item of the season holds this number → "taken", nothing written;
+ *  3. else a compare-and-set on "still has none" + an audit row → "bound".
+ * It never throws on a conflict: a barcode that could not be saved must not roll back a child's approved gift.
+ * The audit row says WHO, WHICH item and HOW (op / via / request id), never the number (owner rule: audit details
+ * hold ids, enums and booleans only).
+ */
+export async function bindBarcodeInSession(
+  session: DbSession,
+  v: { itemId: string; houseId: string; seasonYear: number; upc: string; adminId: string; via: "approve" | "shop"; requestId?: string },
+): Promise<BarcodeOutcome> {
+  const cur = await Item.findOne({ _id: v.itemId, storeId: v.houseId, ...PUBLIC() }).select("upc").session(session).lean<{ upc?: string | null }>();
+  if (!cur || cur.upc) return "kept";
+  if (await barcodeHolder(session, { houseId: v.houseId, seasonYear: v.seasonYear, upc: v.upc, exceptItemId: v.itemId })) return "taken";
+  const r = await Item.updateOne({ _id: v.itemId, storeId: v.houseId, upc: trusted({ $exists: false }), ...PUBLIC() }, { $set: { upc: v.upc } }, { session, runValidators: true });
+  if (r.modifiedCount !== 1) return "kept";
+  await AuditLog.create([{ actorUserId: v.adminId, action: "shop.barcode", targetType: "item", targetId: v.itemId, details: { op: "set", via: v.via, ...(v.requestId ? { requestId: v.requestId } : {}) } }], { session });
+  return "bound";
+}
+
 // ── Sharing an approved photo gift (inside approvePhotoGift's transaction) ───────────────────────────────────────
 
 export type ShareOutcome = "created" | "refreshed" | "kept_unshared";
@@ -140,6 +221,10 @@ export class FavoriteChanged extends Error {}
  *  - shared or flagged → refreshed with THIS admin-checked price (a fresh human check), shown again;
  *  - un-shared by an admin → left alone (the admin's "don't share" decision wins; re-share from /shop).
  * Nothing here names the child: the public item has no privateForKidId and no photoRequestId.
+ *
+ * `upc` (optional): the admin ticked "this barcode is on this exact product". The CALLER read the number from the
+ * stored request and ran it through checkedBarcode; here it is bound to the public listing (bindBarcodeInSession) after
+ * a create or a refresh. NOT for an un-shared listing: "kept_unshared" means this approval changes nothing on it.
  */
 export async function shareApprovedInSession(
   session: DbSession,
@@ -160,9 +245,13 @@ export async function shareApprovedInSession(
     buffer: PriceBuffer;
     ageGrade: PhotoAiAgeGrade | null;
     photo?: StoredImage;
+    /** A CHECKED barcode number to bind to the public listing (see above). Absent = bind nothing. */
+    upc?: string;
     now: Date;
   },
-): Promise<{ itemId: string; outcome: ShareOutcome }> {
+): Promise<{ itemId: string; outcome: ShareOutcome; barcode?: BarcodeOutcome }> {
+  const bind = (itemId: string) =>
+    v.upc ? bindBarcodeInSession(session, { itemId, houseId: v.houseId, seasonYear: v.seasonYear, upc: v.upc, adminId: v.adminId, via: "approve", requestId: v.requestId }) : undefined;
   const listing = { checkedAt: v.now, listPriceCents: v.listPriceCents, taxShipCents: v.taxShipCents, bufferBps: v.buffer.bps, failCount: 0 };
   // Soft prices: the link the admin just checked is one OFFER of the public listing.
   const offer = adminOffer({ retailer: v.retailer, url: v.productUrl, listPriceCents: v.listPriceCents, taxShipCents: v.taxShipCents }, v.adminId, v.now);
@@ -196,7 +285,8 @@ export async function shareApprovedInSession(
     );
     const itemId = String(item!._id);
     await AuditLog.create([{ actorUserId: v.adminId, action: "shop.add", targetType: "item", targetId: itemId, details: { source: "request", requestId: v.requestId, retailer: v.retailer, priceCents: v.priceCents } }], { session });
-    return { itemId, outcome: "created" };
+    const barcode = await bind(itemId);
+    return { itemId, outcome: "created", ...(barcode ? { barcode } : {}) };
   }
   const itemId = String(existing._id);
   if (existing.status === "archived") return { itemId, outcome: "kept_unshared" };
@@ -234,7 +324,8 @@ export async function shareApprovedInSession(
     [{ actorUserId: v.adminId, action: "shop.reprice", targetType: "item", targetId: itemId, details: { via: "approve", requestId: v.requestId, from: existing.priceCents, to: priced.priceCents, fromStatus: existing.status, toStatus: "active" } }],
     { session },
   );
-  return { itemId, outcome: "refreshed" };
+  const barcode = await bind(itemId);
+  return { itemId, outcome: "refreshed", ...(barcode ? { barcode } : {}) };
 }
 
 // ── Admin: Find it for the shop, Add to shop ─────────────────────────────────────────────────────────────────────
@@ -267,7 +358,10 @@ export async function findForShop(adminId: string, rawQuery: unknown, { client }
 
 export type AddToShopResult =
   | { ok: true; itemId: string; priceCents: number }
-  | { ok: false; error: "invalid" | "recallCheck" | "noHouseStore" | "image" | "exists"; detail?: string };
+  | { ok: false; error: "invalid" | "recallCheck" | "noHouseStore" | "image" | "exists" | "barcodeTaken"; detail?: string };
+
+/** Thrown inside addToShop's transaction when another public item holds the barcode (→ "barcodeTaken", nothing written). */
+class BarcodeTaken extends Error {}
 
 /**
  * "Add to shop" (owner 2026-12-05): a PUBLIC house item with no child's request. Zod again (the action checked
@@ -280,6 +374,11 @@ export type AddToShopResult =
  * into the CURRENT season year (`shopAddSeason`, which explains why that is always right) and the Jan 1 copy
  * (copyElfShopCatalog) carries it on. Nothing changes for children: the wish-list engine still refuses every add
  * outside the open season, so the item is simply ready for when it opens. Every safety check above is unchanged.
+ *
+ * BARCODE (optional box, docs/plans/upc-match.md): stored as the CLEANED digits from checkedBarcode, never the typed
+ * text. A number another public item of the season already holds → "barcodeTaken" and nothing is created. It is
+ * checked twice: once before the picture download (so we don't fetch a file for a form that will be refused) and
+ * again inside the transaction (so the check and the write see the same snapshot).
  */
 export async function addToShop(adminId: string, raw: unknown, deps: PictureDeps & { now?: Date } = {}): Promise<AddToShopResult> {
   const now = deps.now ?? new Date();
@@ -295,6 +394,9 @@ export async function addToShop(adminId: string, raw: unknown, deps: PictureDeps
   const houseId = await getHouseStoreId();
   if (!houseId) return { ok: false, error: "noHouseStore" };
   if (await Item.exists({ storeId: houseId, seasonYear, productKey: key, ...PUBLIC() })) return { ok: false, error: "exists" };
+  // The schema already proved a typed number is valid; this turns "0 36000 29145 2" into the digits we store.
+  const upc = v.upc ? checkedBarcode(v.upc) : null;
+  if (upc && (await barcodeHolder(null, { houseId, seasonYear, upc }))) return { ok: false, error: "barcodeTaken" };
   const pic = await fetchSellerPicture(v.imageUrl, v.retailer, houseId, deps);
   if (!pic.ok) return { ok: false, error: "image", detail: pic.detail };
   // Soft prices: the admin's link is the item's first OFFER; the price = highest validated offer + the admin-set buffer.
@@ -305,6 +407,7 @@ export async function addToShop(adminId: string, raw: unknown, deps: PictureDeps
   const priceCents = priced.priceCents;
   try {
     const itemId = await withTransaction(async (session) => {
+      if (upc && (await barcodeHolder(session, { houseId, seasonYear, upc }))) throw new BarcodeTaken();
       const [item] = await Item.create(
         [
           {
@@ -318,6 +421,7 @@ export async function addToShop(adminId: string, raw: unknown, deps: PictureDeps
             retailer: v.retailer,
             productUrl: v.productUrl,
             productKey: key,
+            ...(upc ? { upc } : {}),
             ...(v.ageGrade !== "unknown" ? { ageGrade: v.ageGrade } : {}),
             ...(pic.photo ? { photo: pic.photo } : {}),
             favorite: { source: "shop", checkedAt: now, listPriceCents: v.listPriceCents, taxShipCents: v.taxShipCents, bufferBps: buffer.bps, failCount: 0, addedBy: admin },
@@ -329,7 +433,7 @@ export async function addToShop(adminId: string, raw: unknown, deps: PictureDeps
       );
       const id = String(item!._id);
       await AuditLog.create(
-        [{ actorUserId: admin, action: "shop.add", targetType: "item", targetId: id, details: { source: "shop", retailer: v.retailer, listPriceCents: v.listPriceCents, taxShipCents: v.taxShipCents, bufferBps: buffer.bps, bufferMinCents: buffer.minCents, priceCents, ageGrade: v.ageGrade, notBlocked: v.notBlocked, inStock: v.inStock, recallCheckedOn: v.recallCheckedOn, picture: !!pic.photo } }],
+        [{ actorUserId: admin, action: "shop.add", targetType: "item", targetId: id, details: { source: "shop", retailer: v.retailer, listPriceCents: v.listPriceCents, taxShipCents: v.taxShipCents, bufferBps: buffer.bps, bufferMinCents: buffer.minCents, priceCents, ageGrade: v.ageGrade, notBlocked: v.notBlocked, inStock: v.inStock, recallCheckedOn: v.recallCheckedOn, picture: !!pic.photo, /* a boolean, never the number */ barcode: Boolean(upc) } }],
         { session },
       );
       return id;
@@ -337,9 +441,55 @@ export async function addToShop(adminId: string, raw: unknown, deps: PictureDeps
     return { ok: true, itemId, priceCents };
   } catch (e) {
     await dropPicture(pic.photo, houseId, deps);
+    if (e instanceof BarcodeTaken) return { ok: false, error: "barcodeTaken" };
     if (isDuplicateKey(e)) return { ok: false, error: "exists" };
     throw e;
   }
+}
+
+// ── Admin: set / change / clear one item's barcode on /shop ──────────────────────────────────────────────────────
+
+export type ShopBarcodeResult = { ok: true; upc: string | null } | { ok: false; error: "invalid" | "notFound" | "changed" | "barcodeTaken" };
+
+/**
+ * Set, change or clear the barcode of ONE public house item (admin /shop; docs/plans/upc-match.md). This is how an
+ * existing item gets a number, and the REMEDY for a wrong one: clearing takes effect at once.
+ *  1. Zod (shopBarcodeSchema): blank = clear; anything else must pass checkedBarcode and arrives as clean digits.
+ *  2. The item must be a public item of the house store (same filter as share on/off).
+ *  3. Compare-and-set on what the admin SAW (`seenUpc`): a different stored value → "changed", nothing written.
+ *  4. Set / change: no OTHER public item of the item's own season may hold the number → "barcodeTaken".
+ *  5. ONE transaction: the write (filtered on the old value again, so a same-moment change loses) + an audit row
+ *     `shop.barcode` { op: set | clear, via: "shop", replaced } (never the number).
+ * Saving the number the item already has, or clearing an item that has none, changes nothing and writes no audit row.
+ */
+export async function setShopBarcode(adminId: string, raw: unknown): Promise<ShopBarcodeResult> {
+  const admin = normalizeObjectId(adminId);
+  const parsed = shopBarcodeSchema.safeParse(raw);
+  if (!admin || !parsed.success) return { ok: false, error: "invalid" };
+  const { upc, seenUpc } = parsed.data;
+  const id = normalizeObjectId(parsed.data.itemId);
+  if (!id) return { ok: false, error: "invalid" };
+  await connectDb();
+  const houseId = await getHouseStoreId();
+  if (!houseId) return { ok: false, error: "notFound" };
+  const it = await Item.findOne({ _id: id, storeId: houseId, ...PUBLIC() }).select("seasonYear upc").lean<{ seasonYear: number; upc?: string | null }>();
+  if (!it) return { ok: false, error: "notFound" };
+  const stored = it.upc ?? null;
+  if (stored !== seenUpc) return { ok: false, error: "changed" };
+  if (upc === stored) return { ok: true, upc };
+  return withTransaction(async (session) => {
+    // The item's OWN season: an item of year N is compared with the other items of year N (that is where it can match).
+    if (upc && (await barcodeHolder(session, { houseId, seasonYear: it.seasonYear, upc, exceptItemId: id }))) return { ok: false, error: "barcodeTaken" } as const;
+    const r = await Item.updateOne(
+      // `stored` is a digits string we wrote ourselves, or "has no such field": the write only lands on what the admin saw.
+      { _id: id, storeId: houseId, upc: stored ?? trusted({ $exists: false }), ...PUBLIC() },
+      upc ? { $set: { upc } } : { $unset: { upc: "" } },
+      { session, runValidators: true },
+    );
+    if (r.modifiedCount !== 1) return { ok: false, error: "changed" } as const;
+    await AuditLog.create([{ actorUserId: admin, action: "shop.barcode", targetType: "item", targetId: id, details: { op: upc ? "set" : "clear", via: "shop", replaced: Boolean(upc && stored) } }], { session });
+    return { ok: true, upc } as const;
+  });
 }
 
 // ── Admin: share on/off, re-price ────────────────────────────────────────────────────────────────────────────────

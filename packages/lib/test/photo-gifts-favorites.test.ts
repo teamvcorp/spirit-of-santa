@@ -4,7 +4,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { addToShopSchema, ageGradesFor, favoriteRepriceSchema, productKey } from "../src/photo-gifts.ts";
+import { addToShopSchema, ageGradesFor, checkedBarcode, favoriteRepriceSchema, productKey, shopBarcodeSchema } from "../src/photo-gifts.ts";
 
 test("productKey: one key per product, whatever the host spelling, tracking query or trailing slash", () => {
   const a = productKey("https://www.lego.com/en-us/product/fire-station-60320?icmp=abc#reviews");
@@ -75,6 +75,52 @@ test("Add to shop input: link on the retailer, attestations required, typo guard
   assert.equal(addToShopSchema.safeParse({ ...shop, listPriceCents: 999_999 }).success, false, "typo guard on the total");
   assert.equal(addToShopSchema.safeParse({ ...shop, ageGrade: "old" }).success, false, "age grade enum");
   assert.equal(addToShopSchema.safeParse({ ...shop, listPriceCents: 10.5 }).success, false, "whole cents only");
+});
+
+// ── Barcode on Elf Shop items (docs/plans/upc-match.md Part A) ───────────────────────────────────────────────────
+// 036000291452 = a real UPC-A (12 digits), 4006381333931 = a real EAN-13 (13 digits): both have a right check digit.
+const UPC = "036000291452";
+const EAN = "4006381333931";
+
+test("Add to shop: the barcode box is optional and must be a real barcode number", () => {
+  const parse = (upc: unknown) => addToShopSchema.safeParse({ ...shop, upc });
+  const none = addToShopSchema.safeParse(shop);
+  assert.equal(none.success && none.data.upc, undefined, "left out = no barcode");
+  const blank = parse("   ");
+  assert.equal(blank.success && blank.data.upc, undefined, "blank = no barcode (never an empty string in the database)");
+  assert.equal(parse(UPC).success, true);
+  assert.equal(parse(EAN).success, true);
+  // As printed on a box: spaces and dashes are allowed in the form. The SERVICE stores checkedBarcode(v.upc).
+  const printed = parse("0 36000-29145 2");
+  assert.equal(printed.success, true);
+  assert.equal(printed.success && checkedBarcode(printed.data.upc), UPC, "what gets stored is the digits only");
+  assert.equal(parse("03600029145").success, false, "11 digits");
+  assert.equal(parse("03600029145200").success, false, "14 digits");
+  assert.equal(parse("03600029145X").success, false, "a letter");
+  assert.equal(parse("000000000000").success, false, "all zeros");
+  assert.equal(parse("036000291453").success, false, "wrong check digit (one digit mistyped)");
+  assert.equal(parse("0".repeat(30)).success, false, "longer than the box allows");
+  assert.equal(parse(36000291452).success, false, "a number, not text");
+});
+
+test("/shop barcode form: blank = clear, a typed number is cleaned, the seen value must be a stored number", () => {
+  const id = "64b0000000000000000000aa";
+  const parse = (upc: unknown, seenUpc: unknown = "") => shopBarcodeSchema.safeParse({ itemId: id, upc, seenUpc });
+  assert.deepEqual(parse(UPC).data, { itemId: id, upc: UPC, seenUpc: null }, "set on an item that showed none");
+  assert.deepEqual(parse(" 0 36000-29145 2 ").data, { itemId: id, upc: UPC, seenUpc: null }, "spaces and dashes are removed");
+  assert.deepEqual(parse("", UPC).data, { itemId: id, upc: null, seenUpc: UPC }, "blank = clear");
+  assert.deepEqual(parse(EAN, UPC).data, { itemId: id, upc: EAN, seenUpc: UPC }, "change");
+  assert.equal(parse("036000291453").success, false, "wrong check digit");
+  assert.equal(parse("03600029145").success, false, "11 digits");
+  assert.equal(parse("abc").success, false, "letters");
+  assert.equal(parse("000000000000").success, false, "all zeros");
+  // seenUpc is an echo of what WE stored (clean digits): anything else is a tampered form, not a typo to forgive.
+  assert.equal(parse(UPC, "0 36000 29145 2").success, false, "seen value with spaces");
+  assert.equal(parse(UPC, "nope").success, false, "seen value that is not a number");
+  assert.equal(parse(UPC, { $ne: "" }).success, false, "an operator object instead of text");
+  assert.equal(shopBarcodeSchema.safeParse({ itemId: "not-an-id", upc: UPC, seenUpc: "" }).success, false, "item id shape");
+  assert.equal(shopBarcodeSchema.safeParse({ itemId: { $gt: "" }, upc: UPC, seenUpc: "" }).success, false, "item id as an operator");
+  assert.equal(shopBarcodeSchema.safeParse({ itemId: id, upc: UPC }).success, false, "seenUpc is required (the compare-and-set needs it)");
 });
 
 test("re-price input: what the admin saw + in stock + recall day", () => {

@@ -54,6 +54,8 @@ export type CarrySource = {
   retailer?: string | null;
   productUrl?: string | null;
   productKey?: string | null;
+  /** Barcode number an admin bound to this item (docs/plans/upc-match.md). Most items have none. */
+  upc?: string | null;
   ageGrade?: string | null;
   privateForKidId?: unknown;
   favorite?: {
@@ -87,6 +89,7 @@ export type CarriedItem = {
   retailer?: string;
   productUrl?: string;
   productKey: string;
+  upc?: string;
   ageGrade?: string;
   favorite: {
     source: string;
@@ -120,6 +123,10 @@ const isCarryStatus = (s: string): s is CarryStatus => (ELF_SHOP_CARRY_STATUSES 
  * Copied AS IS (nothing is made "fresher" than it really is):
  *  - price and the admin-typed figures it came from (retail, tax/shipping, buffer);
  *  - names (EN + ES), description, category, age band, retailer, product link + key;
+ *  - the BARCODE number, when an admin bound one (docs/plans/upc-match.md). It identifies the product, not a season,
+ *    so it must survive Jan 1: without it every binding would have to be typed again each year. NOTE: this function
+ *    AND the `.select(...)` in catalog-rollover.ts copyElfShopCatalog are both explicit field lists; a new field
+ *    missing from either one is silently dropped by the copy.
  *  - the picture: the SAME Blob file (url + pathname). No file is copied; a file is only ever deleted when no item
  *    points at it (photo-gift-cleanup.ts deleteFileIfUnused looks at every item of every season);
  *  - `favorite.checkedAt` (when a person or the daily check last confirmed the price). SAFETY: it is deliberately NOT
@@ -158,6 +165,7 @@ export function carryOverFields(src: CarrySource, houseId: string, year: number)
     ...(src.retailer ? { retailer: src.retailer } : {}),
     ...(src.productUrl ? { productUrl: src.productUrl } : {}),
     productKey: src.productKey,
+    ...(src.upc ? { upc: src.upc } : {}),
     ...(src.ageGrade ? { ageGrade: src.ageGrade } : {}),
     favorite: {
       source: fav.source,

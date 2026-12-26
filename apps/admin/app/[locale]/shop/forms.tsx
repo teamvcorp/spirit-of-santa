@@ -12,7 +12,7 @@ import { useActionState, useState } from "react";
 import { useTranslations } from "next-intl";
 import { formatCents } from "@repo/lib/format";
 import { SOFT_PRICE_MAX_OFFERS } from "@repo/lib/limits";
-import { PHOTO_AI_AGE_GRADES, PHOTO_GIFT_RETAILERS, type FindCandidate } from "@repo/lib/photo-gifts";
+import { BARCODE_INPUT_MAX, PHOTO_AI_AGE_GRADES, PHOTO_GIFT_RETAILERS, type FindCandidate } from "@repo/lib/photo-gifts";
 import { Alert } from "@repo/ui/alert";
 import { Button } from "@repo/ui/button";
 import { Card } from "@repo/ui/card";
@@ -28,10 +28,12 @@ import {
   removeOfferAction,
   repriceAction,
   reviewPriceAction,
+  setShopBarcodeAction,
   shareAction,
   shopFindAction,
   type AddShopState,
   type AddShopValues,
+  type BarcodeState,
   type CarryOverState,
   type CheckNowState,
   type OfferState,
@@ -110,6 +112,8 @@ function AddForm({ prefill, prefillKey, today }: { prefill: Prefill; prefillKey:
           ))}
         </SelectField>
         <TextField label={tp("imageUrl")} name="imageUrl" type="url" maxLength={1000} autoComplete="off" defaultValue={v.imageUrl ?? ""} hint={tp("imageUrlHint")} />
+        {/* Optional. "Use this" never fills it: the number must come from the admin's own look at the box or page. */}
+        <TextField label={t("barcode")} name="upc" inputMode="numeric" maxLength={BARCODE_INPUT_MAX} autoComplete="off" defaultValue={v.upc ?? ""} hint={t("barcodeHint")} />
       </div>
       <fieldset className="flex flex-col gap-2 rounded border border-current/20 p-3">
         <legend className="px-1 text-sm font-semibold">{tp("checksTitle")}</legend>
@@ -179,6 +183,53 @@ export function ShareButton({ id, status }: { id: string; status: "active" | "hi
         {t(on ? "share" : "unshare")}
       </Button>
     </form>
+  );
+}
+
+const BARCODE_IDLE: BarcodeState = { status: "idle" };
+
+/**
+ * The barcode of one public item (docs/plans/upc-match.md): shows the saved number, a box to set or change it, and
+ * "Remove barcode" when there is one. Both forms send `seenUpc` = the number THIS page showed, so the server refuses
+ * a stale tab instead of overwriting another admin's change. Clearing is its own form with an empty `upc` (a hidden
+ * field), so the button pressed can never be mistaken for a save. Keyed by the nonce + the saved number, so the box
+ * shows the fresh value after React 19 resets the form.
+ */
+export function BarcodeForm({ id, upc }: { id: string; upc: string | null }) {
+  const t = useTranslations("Shop");
+  const [state, action, pending] = useActionState(setShopBarcodeAction, BARCODE_IDLE);
+  const hydrated = useHydrated();
+  return (
+    <div className="flex flex-col gap-2 text-sm" data-testid="barcode-tools">
+      <p data-testid="shop-barcode" data-upc={upc ?? ""}>
+        {upc ? t("barcodeNow", { upc }) : t("barcodeNone")}
+      </p>
+      {state.status === "error" && state.error && (
+        <Alert tone="error">
+          <span data-testid="barcode-error" data-error={state.error}>
+            {t(`rowErrors.${state.error}`)}
+          </span>
+        </Alert>
+      )}
+      <form key={`${state.nonce ?? "first"}-${upc ?? ""}`} action={action} className="flex flex-wrap items-end gap-3" data-testid="barcode-form" aria-label={t("barcode")}>
+        <input type="hidden" name="id" value={id} />
+        <input type="hidden" name="seenUpc" value={upc ?? ""} />
+        <TextField label={t("barcode")} name="upc" required inputMode="numeric" maxLength={BARCODE_INPUT_MAX} autoComplete="off" defaultValue={upc ?? ""} hint={t("barcodeRowHint")} />
+        <Button type="submit" size="sm" variant="secondary" pending={pending} disabled={!hydrated}>
+          {t("barcodeSet")}
+        </Button>
+      </form>
+      {upc && (
+        <form action={action} data-testid="barcode-clear-form">
+          <input type="hidden" name="id" value={id} />
+          <input type="hidden" name="seenUpc" value={upc} />
+          <input type="hidden" name="upc" value="" />
+          <Button type="submit" size="sm" variant="secondary" pending={pending} disabled={!hydrated}>
+            {t("barcodeClear")}
+          </Button>
+        </form>
+      )}
+    </div>
   );
 }
 

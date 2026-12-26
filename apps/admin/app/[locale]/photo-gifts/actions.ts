@@ -11,7 +11,7 @@ import { randomUUID } from "node:crypto";
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { requireRole } from "@repo/auth";
-import { approvePhotoGift, findForRequest, rejectPhotoGift, retryPhotoGift, type AddOutcome, type ApproveOutcome, type BarcodeSays } from "@repo/families/photo-gift-admin";
+import { approvePhotoGift, findForRequest, rejectPhotoGift, retryPhotoGift, type AddOutcome, type ApproveOutcome, type BarcodeBound, type BarcodeSays } from "@repo/families/photo-gift-admin";
 import { parseDollarsToCents } from "@repo/lib/format";
 import { formString } from "@repo/lib/form";
 import { OBJECT_ID_RE } from "@repo/lib/ids";
@@ -41,6 +41,8 @@ export type ApproveValues = {
   imageUrl: string;
   exactMatch: boolean;
   shareFavorite: boolean;
+  /** "Save this barcode on the Elf Shop item": only the tick travels; the server reads the number from the request. */
+  bindBarcode: boolean;
   /** Plan §7 attestations (S5 review): echoed back on an error so a typo elsewhere doesn't untick them. */
   ageSuitable: boolean;
   notBlocked: boolean;
@@ -49,6 +51,8 @@ export type ApproveValues = {
 export type ApproveState = {
   status: "idle" | "done" | "error";
   outcome?: ApproveOutcome;
+  /** What happened to the barcode tick (an enum; shown as a note when the form is still on the page). */
+  barcodeBound?: BarcodeBound;
   error?: "invalid" | "recallCheck" | "notFound" | "off" | "seasonClosed" | "noHouseStore" | "image" | "changed";
   /** image only: the short reason code (not_allowed, too_large, …), never a server message. */
   detail?: string;
@@ -70,6 +74,7 @@ export async function approveAction(_prev: ApproveState, fd: FormData): Promise<
     imageUrl: formString(fd, "imageUrl").trim().slice(0, 1200),
     exactMatch: formString(fd, "exactMatch") === "yes",
     shareFavorite: formString(fd, "shareFavorite") === "yes",
+    bindBarcode: formString(fd, "bindBarcode") === "yes",
     ageSuitable: formString(fd, "ageSuitable") === "yes",
     notBlocked: formString(fd, "notBlocked") === "yes",
     recallCheckedOn: formString(fd, "recallCheckedOn").trim().slice(0, 10),
@@ -95,6 +100,8 @@ export async function approveAction(_prev: ApproveState, fd: FormData): Promise<
     imageUrl: values.imageUrl,
     exactMatch: values.exactMatch,
     shareFavorite: values.shareFavorite,
+    // A boolean and nothing else: no barcode number is ever taken from the browser here.
+    bindBarcode: values.bindBarcode,
     mode,
     ...(seenItemId ? { seenItemId } : {}),
     // An unticked box arrives as false → z.literal(true) refuses it ("invalid"): approval needs all three.
@@ -104,7 +111,7 @@ export async function approveAction(_prev: ApproveState, fd: FormData): Promise<
   });
   if (!r.ok) return err(r.error, r.detail && IMAGE_DETAIL.test(r.detail) ? r.detail : undefined);
   refresh();
-  return { status: "done", outcome: r.outcome, nonce: randomUUID() };
+  return { status: "done", outcome: r.outcome, barcodeBound: r.barcodeBound, nonce: randomUUID() };
 }
 
 export type RowState = { status: "idle" | "done" | "error"; outcome?: AddOutcome; error?: "invalid" | "notFound"; nonce?: string };

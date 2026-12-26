@@ -29,12 +29,12 @@ const ROW_IDLE: RowState = { status: "idle" };
 export type Prefill = Partial<ApproveValues> & { priceHint?: number | null };
 
 /** Find it + the approve form for ONE waiting request. `initial` = the current listing on a re-price. */
-export function RequestTools({ id, initial, mode, canFind, seenItemId }: { id: string; initial?: Prefill; mode: "approve" | "reprice"; canFind: boolean; seenItemId?: string }) {
+export function RequestTools({ id, initial, mode, canFind, seenItemId, upc }: { id: string; initial?: Prefill; mode: "approve" | "reprice"; canFind: boolean; seenItemId?: string; /** the request's checked barcode number, for DISPLAY in the tick's label only */ upc?: string }) {
   const [prefill, setPrefill] = useState<{ n: number; values: Prefill }>({ n: 0, values: initial ?? {} });
   return (
     <div className="flex flex-col gap-4">
       {canFind && <FindPanel id={id} onUse={(c) => setPrefill((p) => ({ n: p.n + 1, values: { retailer: c.retailer, productUrl: c.url, title: c.title, listPrice: "", priceHint: c.priceCents, imageUrl: c.imageUrl ?? "" } }))} />}
-      <ApproveForm id={id} prefill={prefill.values} prefillKey={prefill.n} mode={mode} seenItemId={seenItemId} />
+      <ApproveForm id={id} prefill={prefill.values} prefillKey={prefill.n} mode={mode} seenItemId={seenItemId} upc={upc} />
     </div>
   );
 }
@@ -96,7 +96,7 @@ export function CandidateList({ candidates, onUse }: { candidates: FindCandidate
   );
 }
 
-function ApproveForm({ id, prefill, prefillKey, mode, seenItemId }: { id: string; prefill: Prefill; prefillKey: number; mode: "approve" | "reprice"; seenItemId?: string }) {
+function ApproveForm({ id, prefill, prefillKey, mode, seenItemId, upc }: { id: string; prefill: Prefill; prefillKey: number; mode: "approve" | "reprice"; seenItemId?: string; upc?: string }) {
   const t = useTranslations("PhotoGifts");
   const [state, action, pending] = useActionState(approveAction, APPROVE_IDLE);
   const hydrated = useHydrated();
@@ -108,6 +108,14 @@ function ApproveForm({ id, prefill, prefillKey, mode, seenItemId }: { id: string
       <h4 className="font-semibold">{t(mode === "reprice" ? "repriceTitle" : "approveTitle")}</h4>
       {state.status === "error" && state.error && <Alert tone="error">{t(`errors.${state.error}`, { detail: state.detail ?? "" })}</Alert>}
       {state.status === "done" && state.outcome && <Alert>{t(`outcomes.${state.outcome}`)}</Alert>}
+      {/* Only the results the admin did not expect get a note ("bound" is what the tick asked for; "none" = not ticked). */}
+      {state.status === "done" && state.barcodeBound && state.barcodeBound !== "none" && state.barcodeBound !== "bound" && (
+        <Alert>
+          <span data-testid="barcode-bound" data-outcome={state.barcodeBound}>
+            {t(`barcodeBound.${state.barcodeBound}`)}
+          </span>
+        </Alert>
+      )}
       <input type="hidden" name="id" value={id} />
       <input type="hidden" name="mode" value={mode} />
       {seenItemId && <input type="hidden" name="seenItemId" value={seenItemId} />}
@@ -136,6 +144,16 @@ function ApproveForm({ id, prefill, prefillKey, mode, seenItemId }: { id: string
         <input type="checkbox" name="shareFavorite" value="yes" defaultChecked={v.shareFavorite ?? true} className="mt-1 size-4" />
         <span>{t("shareFavorite")}</span>
       </label>
+      {/* Barcode on the Elf Shop item (docs/plans/upc-match.md). Shown only for a first approval of a request that has a
+          checked barcode. NEVER pre-ticked: it is the admin's own statement that the number belongs to this exact
+          product. The number in the label is for reading only; the box sends "yes" and the server takes the number
+          from the stored request. */}
+      {upc && mode === "approve" && (
+        <label className="flex items-start gap-2 text-sm" data-testid="bind-barcode">
+          <input type="checkbox" name="bindBarcode" value="yes" defaultChecked={v.bindBarcode ?? false} className="mt-1 size-4" />
+          <span>{t("bindBarcode", { upc })}</span>
+        </label>
+      )}
       <fieldset className="flex flex-col gap-2 rounded border border-current/20 p-3" data-testid="attestations">
         <legend className="px-1 text-sm font-semibold">{t("checksTitle")}</legend>
         <label className="flex items-start gap-2 text-sm">

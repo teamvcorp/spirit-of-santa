@@ -28,7 +28,7 @@ import { Alert } from "@repo/ui/alert";
 import { Card } from "@repo/ui/card";
 import { adminPrivateWaiting, adminShopItems, type ShopRow } from "@repo/wishlists/favorites";
 import { authOptions } from "@/auth";
-import { AddOfferForm, AddToShopTools, CarryOverPanel, CheckNowButton, RemoveOfferButton, RepriceForm, ReviewPriceButtons, ShareButton } from "./forms";
+import { AddOfferForm, AddToShopTools, BarcodeForm, CarryOverPanel, CheckNowButton, RemoveOfferButton, RepriceForm, ReviewPriceButtons, ShareButton } from "./forms";
 import { ShopNav } from "./shop-nav";
 
 /** "Find it" can take a few minutes (web search, resumed up to 3 times): the Server Actions on this page need it. */
@@ -204,10 +204,17 @@ async function Content() {
                 <div className="flex flex-wrap items-start gap-6">
                   <ShareButton id={r.id} status={STATUS[r.share]} />
                   {r.share === "shared" && <CheckNowButton id={r.id} />}
-                  <details className="text-sm" open={r.share === "flagged" || r.priceCheckDue}>
+                  <details className="text-sm" data-testid="shop-reprice-details" open={r.share === "flagged" || r.priceCheckDue}>
                     <summary className="cursor-pointer font-semibold">{t("repriceTitle")}</summary>
                     <div className="mt-2">
                       <RepriceForm id={r.id} seenPriceCents={r.priceCents} today={today} />
+                    </div>
+                  </details>
+                  {/* Barcode (docs/plans/upc-match.md): closed by default; the summary already says whether one is saved. */}
+                  <details className="text-sm" data-testid="shop-barcode-details" data-has={r.upc ? "yes" : "no"}>
+                    <summary className="cursor-pointer font-semibold">{r.upc ? t("barcodeTitleSet") : t("barcodeTitle")}</summary>
+                    <div className="mt-2">
+                      <BarcodeForm id={r.id} upc={r.upc} />
                     </div>
                   </details>
                 </div>

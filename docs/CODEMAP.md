@@ -1212,6 +1212,43 @@ bottom of the spec. Charity on receipts = The Von Der Becke Academy Corp (EIN 46
     Site cap `UPC_LOOKUP_PER_DAY` 90 (`upclookup:all`; their free plan = 100/day, 2 numbers per call). The words are a third-party
     HINT: shown to the admin (`barcode-says`, row `ai-upc-title`) and used as the product words of the AI search for a barcode-only
     picture. Never sets price, link or approval. Dev/E2E: `fakeLookupUpc` under SOS_FAKE_VISION=1.
+- **BARCODE ON ELF SHOP ITEMS (Part A) (DONE, branch upc-match, owner 2026-12-25; plan docs/plans/upc-match.md):**
+  - What it is: an admin can save a product's barcode number on a PUBLIC Elf Shop item. Nothing a child or parent
+    sees reads it yet. Part B (a child's barcode snap matching a shop item and going straight onto the wish list:
+    `submitSnap`, child copy, Terms, TERMS_VERSION) is NOT built.
+  - Model: `Item.upc` (optional String, `PHOTO_AI_UPC_RE`; always a `checkedBarcode` result). PUBLIC house items
+    only; no child / request id; NO index (lookups filter storeId + seasonYear first). Jan 1 copy carries it:
+    `carryOverFields` AND the `.select(...)` in catalog-rollover.ts `copyElfShopCatalog` (both are explicit field
+    lists: a new Item field missing from either is silently dropped).
+  - Three writers, all admin acts, all in `@repo/families/elf-shop`:
+    1. Approve form tick `bindBarcode` (`approvePhotoGiftSchema`, boolean, default false). The NUMBER is read on the
+       server from `PhotoGiftRequest.ai.upc`, never from the form. Needs first approval + exactMatch + shareFavorite.
+       `shareApprovedInSession({ upc })` → `bindBarcodeInSession` (never overwrites, never throws). Result
+       `ApproveResult.barcodeBound`: none | skipped | unshared | bound | kept | taken (also in the approve audit row).
+    2. "Add to shop" box `addToShopSchema.upc` (optional; spaces/dashes allowed, stored as digits) → `addToShop`
+       error `barcodeTaken`; audit `shop.add` details `barcode: true|false`.
+    3. /shop per item: `setShopBarcode(adminId, { itemId, upc, seenUpc })` (`shopBarcodeSchema`: blank upc = clear;
+       `seenUpc` = what the page showed = compare-and-set → `changed`; `barcodeTaken`; `notFound`).
+  - One number on at most ONE public item per season: `barcodeHolder(session, { houseId, seasonYear, upc,
+    exceptItemId? })` (any status, un-shared included). In code, not a unique index: two admins binding the same number
+    to two items in the same instant can both succeed; a later reader must then require EXACTLY one holder.
+    `barcodeHolders(upcs)` = the admin queue's "already saved on an Elf Shop item: <name>" line (`barcode-held`).
+  - Audit: `shop.barcode` { op: set | clear, via: approve | shop, requestId?, replaced? }; `photo_gift.match` is in the
+    enum + labels but nothing writes it yet (Part B). NEVER the barcode number in audit details.
+  - Admin UI: photo-gifts/forms.tsx tick `bind-barcode` (only with `ai.upc`, approve mode, never pre-ticked) + note
+    `barcode-bound`; shop/forms.tsx Add form field `upc` + `BarcodeForm` (`barcode-tools`, `shop-barcode` data-upc,
+    `barcode-form`, `barcode-clear-form`, `barcode-error`); shop/page.tsx `<details data-testid="shop-barcode-details">`
+    (and the re-price one is now `shop-reprice-details`). `ShopRow.upc`. Copy EN+ES: PhotoGifts.bindBarcode /
+    barcodeHeld / barcodeBound.*, Shop.barcode* + rowErrors/errors.barcodeTaken|barcodeInvalid, Audit labels.
+    `BARCODE_INPUT_MAX` 20 (@repo/lib/photo-gifts).
+  - Gotchas: the approve form unmounts after a successful approval (the row leaves the list), so the `barcode-bound`
+    note is rarely seen: the queue line and /shop are what the admin relies on. The copy deliberately does NOT promise
+    "children get it at once" (Part B is not live). Clearing a barcode on /shop is the remedy for a wrong binding.
+  - Tests: packages/lib/test/photo-gifts-favorites.test.ts (addToShopSchema.upc, shopBarcodeSchema),
+    photo-gifts-admin.test.ts (bindBarcode default), packages/stores/test/elf-shop-carry.test.ts. E2E:
+    browser-snap-admin.ts (tick in the browser; unbinds the FIXED fake number 036000291452 at start and in finally),
+    browser-snap-favorites.ts section 8b (random valid numbers from scripts/e2e/lib.ts `mkUpc`),
+    browser-elf-shop-persist.ts (the Jan 1 copy keeps the number). Counts: docs/plans/upc-match.md "As built".
 - **EARLY SNAP A GIFT: opens Dec 26 for NEXT Christmas (DONE, branch snap-early-open, owner 2026-12-25; plan docs/plans/snap-early-open.md):**
   - Rule: in the closed week (phase "closed", Dec 26-31; follows an admin-moved first closed day) and while Jan 1 waits
     for the reset (phase "resetting") an opted-in child may snap. The request is stored for the season about to open

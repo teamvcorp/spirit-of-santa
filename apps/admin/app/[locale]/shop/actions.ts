@@ -12,13 +12,13 @@ import { randomUUID } from "node:crypto";
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { requireRole } from "@repo/auth";
-import { addToShop, findForShop, repriceFavorite, setFavoriteShared } from "@repo/families/elf-shop";
+import { addToShop, findForShop, repriceFavorite, setFavoriteShared, setShopBarcode } from "@repo/families/elf-shop";
 import { addOffer, checkPriceNow, removeOffer, reviewFlaggedPrice } from "@repo/families/soft-price";
 import { parseDollarsToCents } from "@repo/lib/format";
 import { copyElfShopCatalog } from "@repo/stores/catalog-rollover";
 import { formString } from "@repo/lib/form";
 import { OBJECT_ID_RE } from "@repo/lib/ids";
-import type { FindCandidate } from "@repo/lib/photo-gifts";
+import { BARCODE_INPUT_MAX, checkedBarcode, type FindCandidate } from "@repo/lib/photo-gifts";
 import { authOptions } from "@/auth";
 
 const idSchema = z.string().regex(OBJECT_ID_RE);
@@ -43,13 +43,15 @@ export type AddShopValues = {
   taxShip: string;
   imageUrl: string;
   ageGrade: string;
+  /** Optional barcode number from the box, as typed (the service stores the cleaned digits). */
+  upc: string;
   notBlocked: boolean;
   inStock: boolean;
   recallCheckedOn: string;
 };
 export type AddShopState = {
   status: "idle" | "done" | "error";
-  error?: "invalid" | "recallCheck" | "noHouseStore" | "image" | "exists";
+  error?: "invalid" | "recallCheck" | "noHouseStore" | "image" | "exists" | "barcodeTaken" | "barcodeInvalid";
   detail?: string;
   values?: AddShopValues;
   priceCents?: number;
@@ -67,6 +69,7 @@ export async function addToShopAction(_prev: AddShopState, fd: FormData): Promis
     taxShip: formString(fd, "taxShip").trim().slice(0, 20),
     imageUrl: formString(fd, "imageUrl").trim().slice(0, 1200),
     ageGrade: formString(fd, "ageGrade").slice(0, 20),
+    upc: formString(fd, "upc").trim().slice(0, BARCODE_INPUT_MAX),
     notBlocked: formString(fd, "notBlocked") === "yes",
     inStock: formString(fd, "inStock") === "yes",
     recallCheckedOn: formString(fd, "recallCheckedOn").trim().slice(0, 10),
@@ -75,6 +78,9 @@ export async function addToShopAction(_prev: AddShopState, fd: FormData): Promis
   const list = parseDollarsToCents(values.listPrice);
   const taxShip = values.taxShip === "" ? 0 : parseDollarsToCents(values.taxShip);
   if (list === null || taxShip === null) return err("invalid");
+  // A mistyped barcode gets its own message (the service would only answer "invalid" for the whole form). This is a
+  // convenience for the admin, not the check: addToShopSchema refuses the same number again inside the service.
+  if (values.upc && !checkedBarcode(values.upc)) return err("barcodeInvalid");
   // The service runs the Zod schema (addToShopSchema): retailer enum, link + picture on that retailer, age enum,
   // the ticks (an unticked box arrives as false → refused), whole cents, typo guard.
   const r = await addToShop(admin.id, {
@@ -86,6 +92,7 @@ export async function addToShopAction(_prev: AddShopState, fd: FormData): Promis
     taxShipCents: taxShip,
     imageUrl: values.imageUrl,
     ageGrade: values.ageGrade,
+    upc: values.upc,
     notBlocked: values.notBlocked,
     inStock: values.inStock,
     recallCheckedOn: values.recallCheckedOn,
@@ -148,6 +155,29 @@ export async function repriceAction(_prev: ShopRowState, fd: FormData): Promise<
     recallCheckedOn: formString(fd, "recallCheckedOn").trim().slice(0, 10),
   });
   if (!r.ok) return { status: "error", error: r.error, nonce: randomUUID() };
+  refresh();
+  return { status: "done", nonce: randomUUID() };
+}
+
+// ── Barcode of one item (docs/plans/upc-match.md Part A) ─────────────────────────────────────────────────────────────
+
+export type BarcodeState = { status: "idle" | "done" | "error"; error?: "notFound" | "changed" | "barcodeTaken" | "barcodeInvalid"; nonce?: string };
+
+/**
+ * Set, change or clear ONE Elf Shop item's barcode. Admin only (checked here: a Server Action is a public POST).
+ * The form sends the item id, the typed number (blank = clear) and `seenUpc` = the number the page showed, so the
+ * service can refuse a stale tab ("changed"). setShopBarcode runs the Zod schema (shopBarcodeSchema: id shape, length
+ * caps, GS1 check digit) and does the compare-and-set + audit; the caps below only keep junk short before it gets there.
+ */
+export async function setShopBarcodeAction(_prev: BarcodeState, fd: FormData): Promise<BarcodeState> {
+  const admin = await requireRole(authOptions, "admin");
+  const r = await setShopBarcode(admin.id, {
+    itemId: formString(fd, "id").slice(0, 40),
+    upc: formString(fd, "upc").trim().slice(0, BARCODE_INPUT_MAX),
+    seenUpc: formString(fd, "seenUpc").trim().slice(0, BARCODE_INPUT_MAX),
+  });
+  // "invalid" here is almost always a mistyped number: say that, rather than a generic form error.
+  if (!r.ok) return { status: "error", error: r.error === "invalid" ? "barcodeInvalid" : r.error, nonce: randomUUID() };
   refresh();
   return { status: "done", nonce: randomUUID() };
 }

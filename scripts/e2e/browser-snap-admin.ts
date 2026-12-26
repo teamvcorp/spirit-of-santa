@@ -30,7 +30,7 @@ import {
 } from "@repo/families/photo-gift-admin";
 import { kidSnapTiles, parentSnapView, setSnapOptIn } from "@repo/families/photo-gifts";
 import { PHOTO_GIFT_FIND_PER_ADMIN_HOUR } from "@repo/lib/limits";
-import { PHOTO_GIFTS_CONSENT_VERSION } from "@repo/lib/photo-gifts";
+import { PHOTO_GIFTS_CONSENT_VERSION, productKey } from "@repo/lib/photo-gifts";
 import { calendarDateIn, getSeasonYear, isoDay } from "@repo/lib/season";
 import { DAY_MS } from "@repo/lib/time";
 import { processImage } from "@repo/storage/images";
@@ -78,6 +78,13 @@ if ((await getSeasonState()).phase !== "open") {
 }
 
 const startedAt = new Date();
+// Barcode on Elf Shop items (docs/plans/upc-match.md): this script's requests carry the FIXED fake barcode number (the
+// fake barcode database only knows that one). Section 3 saves it on a public Elf Shop item, so no item may hold it
+// before we start, and none may keep it afterwards (also run in `finally`): browser-snap, browser-snap-early and
+// ux-snap-walk snap the same number on this shared dev database.
+const FIXED_UPC = "036000291452";
+const unbindFixedUpc = () => Item.collection.updateMany({ upc: FIXED_UPC }, { $unset: { upc: "" } });
+await unbindFixedUpc();
 // ── Fixtures ─────────────────────────────────────────────────────────────────────────────────────────────────────
 const houseBefore = await getHouseStoreId();
 const house = await ensureHouseStore();
@@ -105,7 +112,7 @@ const credit = async (kidId: string, cp: number) => {
   await Transaction.collection.insertOne({ kidId: new mongooseLib.Types.ObjectId(kidId), familyId: fam._id, seasonYear: year, type: "earn_tip", amountCentipoints: cp, cents, stripePaymentIntentId: pi, idempotencyKey: `stripe:pi:${pi}`, createdAt: at });
   await Kid.updateOne({ _id: kidId }, { $inc: { availableCentipoints: cp } });
 };
-const AI = { category: "toy", screenPhoto: false, brand: "LEGO", productName: "City Fire Station", visibleIdentifiers: ["60320"], upc: "036000291452", ageGrade: "6_8", confidence: "high" };
+const AI = { category: "toy", screenPhoto: false, brand: "LEGO", productName: "City Fire Station", visibleIdentifiers: ["60320"], upc: FIXED_UPC, ageGrade: "6_8", confidence: "high" };
 const mkRequest = async (kidId: string, extra: Record<string, unknown> = {}) => {
   const [r] = await PhotoGiftRequest.create([{ familyId: fam._id, kidId, seasonYear: year, status: "pending_admin", ai: AI, ...extra }]);
   return String(r!._id);
@@ -188,6 +195,7 @@ try {
   check("row shows the barcode number from the child's picture", (await row.locator('[data-testid="ai-upc"]').getAttribute("data-upc")) === "036000291452" && (await row.locator('[data-testid="ai-upc"]').innerText()).includes("Barcode (UPC): 036000291452"));
   check("row shows the child's age and NO first name or family name", (await row.locator('[data-testid="who"]').innerText()).includes(`Age ${age}`) && !rowText.includes(`Ava${tag}`) && !rowText.includes(`Elf${tag}`), rowText.slice(0, 200));
   check("row shows the child's backed Christmas Magic (150)", (await row.locator('[data-testid="backed"]').innerText()).includes("150"));
+  check("no Elf Shop item holds this barcode yet: the row has no 'already saved' line", (await row.locator('[data-testid="barcode-held"]').count()) === 0);
 
   // ── 2. Find it (fake: pauses once, then 5 rows of which 3 are dropped) ─────────────────────────────────────────
   await row.getByRole("button", { name: "Find it" }).click();
@@ -213,6 +221,15 @@ try {
   check("the 3 required checks start unticked / empty", !(await form.locator('[name="ageSuitable"]').isChecked()) && !(await form.locator('[name="notBlocked"]').isChecked()) && (await form.locator('[name="recallCheckedOn"]').inputValue()) === "");
   check("the form says what it was rendered for (approve)", (await form.locator('input[name="mode"]').inputValue()) === "approve");
   check("Share as a Kids' favorite is on by default", await form.locator('[name="shareFavorite"]').isChecked());
+  // Barcode on the Elf Shop item: an explicit tick, never pre-ticked. The box sends "yes"; the number is only in the label.
+  const bind = form.locator('input[name="bindBarcode"]');
+  check("the approve form offers 'Save barcode … on the Elf Shop item', UNTICKED, showing the number", (await bind.count()) === 1 && !(await bind.isChecked()) && (await form.locator('[data-testid="bind-barcode"]').innerText()).includes(`Save barcode ${FIXED_UPC}`));
+  check("the tick sends only 'yes': no form field carries the barcode number", (await bind.getAttribute("value")) === "yes" && (await form.locator("input, select, textarea").evaluateAll((els, n) => els.every((e) => !String((e as HTMLInputElement).value).includes(n)), FIXED_UPC)));
+  const pubFilter = { storeId: new mongooseLib.Types.ObjectId(houseId), seasonYear: year, productKey: productKey(FAKE_FIND.good[0].url), privateForKidId: null, "favorite.source": { $exists: true } };
+  // An older run may have left this product's public listing behind; if an admin un-shared it, an approval leaves it alone.
+  const pubBefore = await Item.collection.findOne(pubFilter, { projection: { status: 1 } });
+  const expectBound = pubBefore?.status === "archived" ? "unshared" : "bound";
+  await bind.check();
   // No Blob token locally: approve without the picture here (the picture path is tested below with a fake upload).
   await form.locator('[name="imageUrl"]').fill("");
   await form.locator('[name="listPrice"]').fill("99.99");
@@ -233,6 +250,25 @@ try {
   const wish = await WishListItem.findById(String(after?.wishListItemId)).lean<{ _id: unknown; kidId: unknown; familyId: unknown; seasonYear: number; status: string; fundedCentipoints: number; costCentipoints: number; photoRequestId?: unknown }>();
   check("the wish is fully funded at once and remembers its request", wish?.status === "fully_funded" && wish.fundedCentipoints === PRICE && String(wish.photoRequestId) === rExact);
   check("approve + add audited", (await audits(rExact, "photo_gift.approve")) === 1 && (await audits(rExact, "photo_gift.add")) === 1);
+  // ── 3b. The barcode tick (docs/plans/upc-match.md Part A) ─────────────────────────────────────────────────────
+  const pubItem = await Item.collection.findOne(pubFilter, { projection: { upc: 1, status: 1 } });
+  const pubId = String(pubItem?._id ?? "");
+  const bindAudit = await AuditLog.findOne({ action: "photo_gift.approve", targetId: rExact }).lean<{ details: Record<string, unknown> }>();
+  check(`the approve audit row records the barcode outcome (${expectBound}) and never the number`, bindAudit?.details.barcodeBound === expectBound && !JSON.stringify(bindAudit?.details).includes(FIXED_UPC), JSON.stringify(bindAudit?.details.barcodeBound));
+  if (expectBound === "bound") {
+    check("ticked + exact + shared → the PUBLIC Elf Shop item carries the request's barcode number", pubItem?.upc === FIXED_UPC, JSON.stringify(pubItem));
+    const setAudit = await AuditLog.findOne({ action: "shop.barcode", targetId: pubId }).lean<{ actorUserId: unknown; details: Record<string, unknown> }>();
+    check("shop.barcode audited by the admin: op set, via approve, the request id, and NO number", !!setAudit && String(setAudit.actorUserId) === admin.id && setAudit.details.op === "set" && setAudit.details.via === "approve" && setAudit.details.requestId === rExact && !JSON.stringify(setAudit.details).includes(FIXED_UPC), JSON.stringify(setAudit?.details));
+  } else {
+    check("an un-shared public listing is left alone by the approval: no barcode on it", !pubItem?.upc, JSON.stringify(pubItem));
+  }
+  check("the child's PRIVATE item never carries a barcode", !(await Item.collection.findOne({ _id: new mongooseLib.Types.ObjectId(String(after?.itemId)) }, { projection: { upc: 1 } }))?.upc && (await Item.collection.countDocuments({ privateForKidId: { $in: kids }, upc: { $exists: true } })) === 0);
+  if (expectBound === "bound") {
+    // The other waiting request carries the same barcode: its row now says the number is already on a shop item.
+    const heldLine = rowOf(rReject).locator('[data-testid="barcode-held"]');
+    await heldLine.waitFor({ timeout: 60_000 }).catch(() => {});
+    check("a waiting request with the same barcode now says it is already saved on an Elf Shop item", (await heldLine.count()) === 1 && (await heldLine.getAttribute("data-item")) === pubId && (await heldLine.innerText()).includes("already saved on an Elf Shop item"));
+  }
   const apAudit = await AuditLog.findOne({ targetId: rExact, action: "photo_gift.approve" }).lean<{ details: { ageSuitable?: boolean; notBlocked?: boolean; recallCheckedOn?: string } }>();
   check("the approve audit row + listing record the 3 checks", apAudit?.details.ageSuitable === true && apAudit.details.notBlocked === true && apAudit.details.recallCheckedOn === TODAY && after?.listing?.recallCheckedOn === TODAY, JSON.stringify(apAudit?.details));
   check("recent list says Added", (await page.locator(`main:visible [data-testid="recent-row"][data-id="${rExact}"]`).getAttribute("data-status")) === "added");
@@ -257,6 +293,7 @@ try {
   const rNeeds = await mkRequest(kNeeds);
   const a1 = await approvePhotoGift(admin.id, rNeeds, input());
   check("exact match, not enough backed Magic → waits (needsMagic)", a1.ok && a1.outcome === "needsMagic", JSON.stringify(a1));
+  check("no barcode tick → nothing about barcodes happens (none)", a1.ok && a1.barcodeBound === "none");
   check("request is ready_needs_magic", (await req(rNeeds))?.status === "ready_needs_magic");
   const tiles = await kidSnapTiles(parent, kNeeds);
   check("the child's tile says how much Christmas Magic is still needed", tiles.length === 1 && tiles[0]!.kind === "needsMagic" && tiles[0]!.needCentipoints === PRICE - 5000, JSON.stringify(tiles));
@@ -277,8 +314,11 @@ try {
 
   // ── 6. Close match → the parent's Yes ─────────────────────────────────────────────────────────────────────────
   const rYes = await mkRequest(kYes);
-  const a2 = await approvePhotoGift(admin.id, rYes, input({ exactMatch: false }));
+  const upcsBefore = await Item.collection.countDocuments({ upc: FIXED_UPC });
+  const a2 = await approvePhotoGift(admin.id, rYes, input({ exactMatch: false, bindBarcode: true }));
   check("close match → asks the parent", a2.ok && a2.outcome === "askParent" && (await req(rYes))?.status === "pending_parent");
+  // A close match is, by definition, not the product the barcode names: the tick is ignored and nothing is bound.
+  check("barcode tick on a CLOSE match → skipped, no item gains the number", a2.ok && a2.barcodeBound === "skipped" && (await Item.collection.countDocuments({ upc: FIXED_UPC })) === upcsBefore, JSON.stringify(a2));
   check("the parent area lists it for Yes/No with the admin's name + price", (await parentSnapView(parent)).confirm.some((c) => c.id === rYes && c.priceCents === PRICE && c.titleEs === "Estación de bomberos LEGO City"));
   check("the child's tile says a grown-up needs to say yes", (await kidSnapTiles(parent, kYes)).some((t) => t.kind === "grownUp"));
   const other = await parentConfirmPhotoGift({ id: admin.id, familyId: String(oid()) }, rYes, true);
@@ -327,7 +367,9 @@ try {
 
   // ── 8. Over the parent's highest price → rejected ─────────────────────────────────────────────────────────────
   const rMax = await mkRequest(kMax);
-  const a3 = await approvePhotoGift(admin.id, rMax, input());
+  // (Also ticks the barcode box: the shop item got its number in section 3, and an approval never overwrites one.)
+  const a3 = await approvePhotoGift(admin.id, rMax, input({ bindBarcode: true }));
+  if (expectBound === "bound") check("barcode tick when the shop item already has a number → kept (never overwritten), still exactly one holder", a3.ok && a3.barcodeBound === "kept" && (await Item.collection.countDocuments({ upc: FIXED_UPC })) === 1, JSON.stringify(a3));
   const rm = await req(rMax);
   check("over the parent's max → rejected (over_parent_max), nothing on the list", a3.ok && a3.outcome === "rejected" && rm?.status === "rejected" && rm.rejectReason === "over_parent_max" && !(await WishListItem.exists({ kidId: kMax })));
 
@@ -434,6 +476,7 @@ try {
   check("ran to the end", false, e instanceof Error ? e.message.split("\n")[0] : String(e));
 } finally {
   await browser.close();
+  await unbindFixedUpc(); // never leave the fixed fake barcode on a shop item of the shared dev database
   const reqIds = (await PhotoGiftRequest.collection.find({ familyId: fam._id }).project({ _id: 1 }).toArray()).map((r) => r._id);
   await WishListItem.collection.deleteMany({ kidId: { $in: kids } });
   await Transaction.collection.deleteMany({ kidId: { $in: kids } });

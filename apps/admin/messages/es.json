@@ -540,6 +540,7 @@
     "photo_gift_optout": "Foto de un regalo desactivada para un niño (padre o madre)",
     "photo_gift_max_price": "Precio máximo de Foto de un regalo cambiado (padre o madre)",
     "photo_gift_submit": "Foto de un regalo enviada a los duendes",
+    "photo_gift_match": "Foto de un regalo: el código de barras coincidió con un regalo de la Tienda de los duendes",
     "photo_gift_ai_reject": "Foto de un regalo rechazada (no se guardó nada)",
     "photo_gift_find": "Foto de un regalo: búsqueda con \"Buscar\"",
     "photo_gift_approve": "Solicitud de Foto de un regalo aprobada y con precio",
@@ -577,6 +578,7 @@
     "donation_receipts_retry": "Recibos de impuestos fallidos reintentados",
     "shop_offer": "Tienda de los duendes: oferta de una tienda agregada o quitada",
     "shop_review": "Tienda de los duendes: precio marcado aceptado o mantenido",
+    "shop_barcode": "Tienda de los duendes: código de barras guardado o quitado",
     "family_gift_wrap": "Envoltura de regalos activada o desactivada"
   },
   "Moderation": {
@@ -1039,7 +1041,15 @@
     "notBlocked": "No es una categoría bloqueada (nada de armas o réplicas, vapeo o tabaco, alcohol, cannabis, artículos para adultos, medicinas, tarjetas de regalo o dinero, cripto, productos digitales, animales vivos, artículos usados ni nada peligroso)",
     "recallCheckedOn": "Revisé cpsc.gov/Recalls el (sin retiros del mercado)",
     "recallHint": "El día en que lo revisaste. Debe ser de los últimos 7 días.",
-    "needsWrap": "Incluye {magic} por la envoltura."
+    "needsWrap": "Incluye {magic} por la envoltura.",
+    "bindBarcode": "Guardar el código de barras {upc} en el artículo de la Tienda de los duendes. Márcalo solo si comparaste el número con la página del producto y es exactamente este producto (mismo tamaño y edición): servirá para reconocer este juguete en una foto de su código de barras. Necesita las dos casillas de arriba.",
+    "barcodeHeld": "Este código de barras ya está guardado en un artículo de la Tienda de los duendes: {name}.",
+    "barcodeBound": {
+      "skipped": "El código de barras no se guardó: para eso hacen falta las dos casillas, \"exactamente lo que muestra la foto\" y \"Compartir como favorito de los niños\".",
+      "unshared": "El código de barras no se guardó: este producto no está compartido en la Tienda de los duendes. Vuelve a compartirlo en la página Tienda de los duendes y guarda allí el código de barras.",
+      "kept": "El artículo de la Tienda de los duendes ya tiene un código de barras. No se cambió.",
+      "taken": "Este código de barras ya está en otro artículo de la Tienda de los duendes. No se guardó."
+    }
   },
   "Shop": {
     "title": "Tienda de los duendes",
@@ -1067,6 +1077,15 @@
     "addTitle": "Nuevo regalo de la Tienda de los duendes",
     "ageGrade": "Edades (según la tienda)",
     "ageGradeHint": "Las familias pueden filtrar por edad.",
+    "barcode": "Código de barras (UPC)",
+    "barcodeHint": "Opcional. Los 12 o 13 dígitos que están debajo de las rayas de la caja. Solo si es exactamente este producto (mismo tamaño y edición).",
+    "barcodeRowHint": "Los 12 o 13 dígitos que están debajo de las rayas de la caja. Solo para exactamente este producto (mismo tamaño y edición).",
+    "barcodeNow": "Código de barras: {upc}",
+    "barcodeNone": "No hay ningún código de barras guardado.",
+    "barcodeSet": "Guardar código de barras",
+    "barcodeClear": "Quitar código de barras",
+    "barcodeTitle": "Código de barras: ninguno",
+    "barcodeTitleSet": "Código de barras: guardado",
     "ages": {
       "0_2": "De 0 a 2 años",
       "3_5": "De 3 a 5 años",
@@ -1111,7 +1130,9 @@
       "limit": "Demasiadas revisiones de precio hoy. Inténtalo mañana.",
       "noPending": "Ya no hay ningún precio esperando revisión. Vuelve a cargar la página.",
       "off": "Foto de un regalo está desactivada (Ajustes).",
-      "childrenWaiting": "El regalo de un niño con este artículo todavía espera su precio o está juntando Magia Navideña. Resuelve primero el precio (aceptar o mantener) y luego deja de compartir."
+      "childrenWaiting": "El regalo de un niño con este artículo todavía espera su precio o está juntando Magia Navideña. Resuelve primero el precio (aceptar o mantener) y luego deja de compartir.",
+      "barcodeTaken": "Este código de barras ya está en otro artículo de la Tienda de los duendes. Quítalo allí primero.",
+      "barcodeInvalid": "Ese no es un número de código de barras válido. Escribe los 12 o 13 dígitos tal como están impresos."
     },
     "errors": {
       "invalid": "Revisa los campos: el enlace debe ser de la tienda, montos en dólares, una edad y las dos casillas marcadas.",
@@ -1121,7 +1142,9 @@
       "exists": "Este producto ya está en la tienda esta temporada.",
       "limit": "Demasiadas búsquedas. Inténtalo más tarde.",
       "busy": "El asistente de búsqueda está ocupado. Inténtalo en un minuto o escríbelo tú mismo.",
-      "refused": "El asistente de búsqueda no aceptó esta búsqueda. Escríbelo tú mismo."
+      "refused": "El asistente de búsqueda no aceptó esta búsqueda. Escríbelo tú mismo.",
+      "barcodeTaken": "Este código de barras ya está en otro artículo de la Tienda de los duendes. Quítalo allí primero.",
+      "barcodeInvalid": "Ese no es un número de código de barras válido. Escribe los 12 o 13 dígitos tal como están impresos."
     },
     "mostWishedTitle": "Los más deseados",
     "mostWishedIntro": "Productos ordenados por cuántos niños los quieren esta temporada (en una lista de deseos o aprobados desde una foto). Solo totales. Las familias ven un total solo a partir de {min} niños.",

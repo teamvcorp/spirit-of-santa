@@ -15,7 +15,7 @@
  */
 import "server-only";
 import { connectDb, Item, toObjectId, trusted, WishListItem } from "@repo/db";
-import { ageGradesFor, isRetailerId, isRetailerProductUrl, type FavoriteFlagReason, type FavoriteSource, type RetailerId } from "@repo/lib/photo-gifts";
+import { ageGradesFor, checkedBarcode, isRetailerId, isRetailerProductUrl, type FavoriteFlagReason, type FavoriteSource, type RetailerId } from "@repo/lib/photo-gifts";
 import { FAVORITE_RECHECK_DAYS } from "@repo/lib/limits";
 import { offersOfItem, softPrice, type OfferIgnoredReason, type OfferVerdict } from "@repo/lib/soft-price";
 import { DAY_MS } from "@repo/lib/time";
@@ -194,6 +194,8 @@ export type ShopRow = {
   ageGrade: string | null;
   photoUrl: string | null;
   kids: number;
+  /** The barcode number an admin bound to this item, or null (ADMIN page only; docs/plans/upc-match.md). */
+  upc: string | null;
   /** Soft prices: every retailer offer of the item (an old one-link item shows its one link as one offer). */
   offers: ShopOffer[];
   /** The last price an admin confirmed (the 20% automatic limit is measured from it). */
@@ -286,7 +288,7 @@ export async function adminShopItems(now = new Date()): Promise<ShopRow[]> {
   const items = await Item.find({ storeId: houseId, seasonYear: year, privateForKidId: null, "favorite.source": trusted({ $type: "string" }) })
     .sort({ createdAt: -1 })
     .limit(1000)
-    .select("name nameEs priceCents retailer productUrl productKey status favorite ageGrade photo.url offers soft")
+    .select("name nameEs priceCents retailer productUrl productKey upc status favorite ageGrade photo.url offers soft")
     .lean<
       {
         _id: unknown;
@@ -296,6 +298,7 @@ export async function adminShopItems(now = new Date()): Promise<ShopRow[]> {
         retailer?: string;
         productUrl?: string;
         productKey?: string;
+        upc?: string;
         status: string;
         ageGrade?: string;
         photo?: { url?: string } | null;
@@ -352,6 +355,8 @@ export async function adminShopItems(now = new Date()): Promise<ShopRow[]> {
         ageGrade: i.ageGrade ?? null,
         photoUrl: i.photo?.url ?? null,
         kids: i.productKey ? (counts.get(i.productKey) ?? 0) : 0,
+        // Re-checked on the way out: hand-made data that is not a real barcode never reaches the page (or its form).
+        upc: checkedBarcode(i.upc),
       };
     })
     .sort((a, b) => order(a) - order(b));

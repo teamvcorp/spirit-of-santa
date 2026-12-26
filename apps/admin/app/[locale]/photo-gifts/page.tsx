@@ -15,6 +15,7 @@ import { connection } from "next/server";
 import { getLocale, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { requireRole } from "@repo/auth";
+import { barcodeHolders } from "@repo/families/elf-shop";
 import { adminPhotoGiftQueue, type AdminQueueRow } from "@repo/families/photo-gift-admin";
 import { formatCents, formatPoints } from "@repo/lib/format";
 import { intlLocale } from "@repo/lib/locales";
@@ -43,6 +44,9 @@ async function Content() {
   const pending = q.rows.filter((r) => r.status === "pending_admin");
   const parent = q.rows.filter((r) => r.status === "pending_parent");
   const ready = q.rows.filter((r) => r.status === "ready_needs_magic");
+  // Barcode on Elf Shop items (docs/plans/upc-match.md): which waiting barcodes are ALREADY on a shop item? Told on the
+  // row before the admin decides (a note after approving would be lost: the row leaves this list). One read for all rows.
+  const held = await barcodeHolders(pending.map((r) => r.ai.upc));
   const empty = <p className="text-muted">{t("none")}</p>;
 
   /** The facts every row shows. AI words are plain text (React escapes them); admin + parent only. */
@@ -55,6 +59,12 @@ async function Content() {
       {r.ai.upc && (
         <p className="font-semibold" data-testid="ai-upc" data-upc={r.ai.upc}>
           {t("barcode", { upc: r.ai.upc })}
+        </p>
+      )}
+      {r.status === "pending_admin" && r.ai.upc && held.get(r.ai.upc) && (
+        // The shop item's name is admin-typed text (React escapes it). Admin page only.
+        <p className="font-semibold" data-testid="barcode-held" data-item={held.get(r.ai.upc)!.id}>
+          {t("barcodeHeld", { name: held.get(r.ai.upc)!.name })}
         </p>
       )}
       {r.ai.upcTitle && (
@@ -96,7 +106,7 @@ async function Content() {
               {pending.map((r) => (
                 <li key={r.id} className="flex flex-col gap-3 border-t border-current/20 pt-4 first:border-0 first:pt-0" data-testid="photo-request" data-id={r.id}>
                   {facts(r)}
-                  <RequestTools id={r.id} mode="approve" canFind={q.switchOn} />
+                  <RequestTools id={r.id} mode="approve" canFind={q.switchOn} upc={r.ai.upc} />
                   <RejectForm id={r.id} />
                 </li>
               ))}

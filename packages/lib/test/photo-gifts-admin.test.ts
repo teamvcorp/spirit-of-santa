@@ -75,6 +75,13 @@ test("approve input: link must match the retailer; picture on its hosts; typo gu
   const p = approvePhotoGiftSchema.safeParse(ok);
   assert.equal(p.success, true);
   assert.equal(p.success && p.data.titleEs, undefined); // blank Spanish name = none
+  // Barcode tick (docs/plans/upc-match.md): left out = false, so an old tab or another caller never binds a barcode.
+  assert.equal(p.success && p.data.bindBarcode, false);
+  const ticked = approvePhotoGiftSchema.safeParse({ ...ok, bindBarcode: true });
+  assert.equal(ticked.success && ticked.data.bindBarcode, true);
+  // Only a boolean is accepted: the form can never smuggle a barcode NUMBER in through this field.
+  assert.equal(approvePhotoGiftSchema.safeParse({ ...ok, bindBarcode: "036000291452" }).success, false);
+  assert.equal(approvePhotoGiftSchema.safeParse({ ...ok, bindBarcode: "yes" }).success, false);
   const bad = (patch: Record<string, unknown>) => approvePhotoGiftSchema.safeParse({ ...ok, ...patch }).success;
   assert.equal(bad({ retailer: "target" }), false); // LEGO link under Target
   assert.equal(bad({ productUrl: "https://www.lego.com.evil.example/p" }), false);

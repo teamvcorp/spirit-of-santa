@@ -26,6 +26,9 @@ export const AUDIT_ACTIONS = [
   "photo_gift.optout",
   "photo_gift.max_price",
   "photo_gift.submit",
+  // Reserved for the barcode match (docs/plans/upc-match.md Part B, not built yet): a snapped barcode matched an Elf
+  // Shop item. Details = ids, enums and booleans only, NEVER the barcode number.
+  "photo_gift.match",
   "photo_gift.ai_reject",
   "photo_gift.find",
   "photo_gift.approve",
@@ -40,6 +43,7 @@ export const AUDIT_ACTIONS = [
   "shop.reprice",
   "shop.recheck",
   "shop.offer", // soft prices: an admin added / removed a retailer offer (cents + retailer, never the link)
+  "shop.barcode", // an admin set / cleared an Elf Shop item's barcode (op + via + request id; NEVER the number itself)
   "shop.review", // soft prices: an admin accepted / kept the price of an item flagged beyond the automatic limit
   "shop.carry_over", // Jan 1 (system): last season's public Elf Shop items copied into the new season (counts only)
   "payout.record",

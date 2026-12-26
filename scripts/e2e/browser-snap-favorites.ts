@@ -12,7 +12,11 @@
  *  - filters: retailer, age (+ "all ages"), "Most wished" sort;
  *  - the daily re-check (fake): over price / out of stock / 2 failed fetches → hidden + flagged on /shop, price never
  *    changed, wish rows untouched; a good read only moves the check date; admin re-price shows it again;
- *  - un-share hides it at once (wish rows untouched); /shop/most-wished totals; Spanish; the kill switch closes it all.
+ *  - un-share hides it at once (wish rows untouched); /shop/most-wished totals; Spanish; the kill switch closes it all;
+ *  - BARCODES on Elf Shop items (docs/plans/upc-match.md Part A, section 8b): the approve tick (number from the stored
+ *    request, never the form; none / skipped / kept / taken / unshared), the "Add to shop" box, Set / change / Remove
+ *    on /shop in the browser with compare-and-set, one number on one public item, audit rows without the number,
+ *    and no barcode number on any family page.
  *
  *   family dev server on :3010 + admin on :3002, BOTH started with SOS_FAKE_VISION=1 (restart after model changes):
  *   node --conditions=react-server --env-file=apps/family/.env.local --env-file=apps/admin/.env.local \
@@ -28,10 +32,10 @@ import mongooseLib from "mongoose";
 import { chromium, type Page } from "playwright-core";
 import { hashSecret } from "@repo/auth/password";
 import { AuditLog, connectDb, Family, Item, Kid, Payment, PhotoGiftRequest, PlatformSettings, RateLimit, Season, Store, Transaction, trusted, User, WishListItem } from "@repo/db";
-import { addToShop, favoriteGate, setFavoriteShared } from "@repo/families/elf-shop";
+import { addToShop, favoriteGate, setFavoriteShared, setShopBarcode } from "@repo/families/elf-shop";
 import { runPriceChecks } from "@repo/families/soft-price";
 import { approvePhotoGift } from "@repo/families/photo-gift-admin";
-import { PHOTO_GIFTS_CONSENT_VERSION } from "@repo/lib/photo-gifts";
+import { PHOTO_GIFTS_CONSENT_VERSION, productKey } from "@repo/lib/photo-gifts";
 import { calendarDateIn, getSeasonYear, isoDay } from "@repo/lib/season";
 import { DAY_MS } from "@repo/lib/time";
 import { HOUSE_STORE_NAME } from "@repo/lib/store";
@@ -41,8 +45,8 @@ import { getSeasonState } from "@repo/stores/season";
 import { FAKE_RECHECK, fakeVisionClient } from "@repo/vision";
 import { browseGifts, giftDetail, parseGiftQuery } from "@repo/wishlists/catalog";
 import { addSurprise, addToList } from "@repo/wishlists/engine";
-import { kidsFavorites, mostWished } from "@repo/wishlists/favorites";
-import { createMfaAdmin, makeChecks, noGiftWrap } from "./lib.ts";
+import { adminShopItems, kidsFavorites, mostWished } from "@repo/wishlists/favorites";
+import { createMfaAdmin, makeChecks, mkUpc, noGiftWrap } from "./lib.ts";
 
 const [familyBase, adminBase] = process.argv.slice(2);
 if (!familyBase || !adminBase) throw new Error("usage: browser-snap-favorites.ts <familyUrl> <adminUrl>");
@@ -400,6 +404,119 @@ try {
   check("/shop/most-wished shows no child or family name", noNames(await adm.content()));
   check("kidsFavorites (service) shows a total only from 5 up", (await kidsFavorites(parseGiftQuery({ q: tag }))).every((c) => c.wishedBy === undefined || c.wishedBy >= 5));
 
+  // ── 8b. BARCODES on Elf Shop items (docs/plans/upc-match.md Part A): three admin-only ways to save one ─────────
+  // Made-up valid numbers, random per run (lib.ts mkUpc), on this run's own products: nothing to clean up by number.
+  const [U1, U2, U3, U4, U5, U6, U7, USMUGGLED] = await Promise.all(Array.from({ length: 8 }, () => mkUpc()));
+  const kBea = await mkKid(A.fam._id, "Bea", { photoGifts: { enabledAt: new Date(), consentVersion: PHOTO_GIFTS_CONSENT_VERSION, byUserId: A.user._id } });
+  const upcOf = async (id: string) => (await Item.collection.findOne({ _id: oid(id) }, { projection: { upc: 1 } }))?.upc as string | undefined;
+  const publicOf = async (slug: string) => String((await Item.collection.findOne({ productKey: productKey(lego(slug)), privateForKidId: null, "favorite.source": { $exists: true } }, { projection: { _id: 1 } }))?._id ?? "");
+  const barcodeAudits = (id: string) => AuditLog.find({ action: "shop.barcode", targetId: id }).sort({ createdAt: 1 }).lean<{ actorUserId: unknown; details: Record<string, unknown> }[]>();
+  const noNumbers = (v: unknown) => [U1, U2, U3, U4, U5, U6, U7, USMUGGLED].every((u) => !JSON.stringify(v).includes(u));
+  /** A waiting request of Bea's whose picture showed barcode `upc` (or none), approved by the service like the form would. */
+  const approveWith = async (upc: string | null, slug: string, over: Record<string, unknown>) => {
+    const [r] = await PhotoGiftRequest.create([{ familyId: A.fam._id, kidId: kBea, seasonYear: year, status: "pending_admin", ai: { category: "toy", screenPhoto: false, brand: "Acme", productName: "Barcode toy", visibleIdentifiers: [], ageGrade: "6_8", confidence: "high", ...(upc ? { upc } : {}) } }]);
+    const res = await approvePhotoGift(admin.id, String(r!._id), { mode: "approve", ageSuitable: true, notBlocked: true, recallCheckedOn: TODAY, retailer: "lego", productUrl: lego(slug), title: `Barcode ${slug} ${tag}`, listPriceCents: 1200, taxShipCents: 0, imageUrl: "", exactMatch: true, shareFavorite: true, ...over });
+    return { res, reqId: String(r!._id) };
+  };
+
+  // Way 1: the tick on the approve form. The form sends a boolean; a smuggled number in the input is ignored (Zod drops it).
+  const b1 = await approveWith(U1, "bcode-a", { bindBarcode: true, upc: USMUGGLED, barcode: USMUGGLED });
+  const BA = await publicOf("bcode-a");
+  check("approve + tick (exact, shared): the PUBLIC item carries the number from the STORED request, not one from the form", b1.res.ok && b1.res.barcodeBound === "bound" && b1.res.favorite?.outcome === "created" && (await upcOf(BA)) === U1 && (await Item.collection.countDocuments({ upc: USMUGGLED })) === 0, JSON.stringify(b1.res));
+  check("…the child's private copy of that product has NO barcode", (await Item.collection.countDocuments({ privateForKidId: oid(kBea), upc: { $exists: true } })) === 0);
+  const ba1 = await barcodeAudits(BA);
+  check("…shop.barcode audited: op set, via approve, the request id, never the number", ba1.length === 1 && String(ba1[0]!.actorUserId) === admin.id && ba1[0]!.details.op === "set" && ba1[0]!.details.via === "approve" && ba1[0]!.details.requestId === b1.reqId && noNumbers(ba1[0]!.details), JSON.stringify(ba1));
+  const apAudit = await AuditLog.findOne({ action: "photo_gift.approve", targetId: b1.reqId }).lean<{ details: Record<string, unknown> }>();
+  check("…the approve audit row says barcodeBound: bound, never the number", apAudit?.details.barcodeBound === "bound" && noNumbers(apAudit?.details));
+  check("…the public item still names no child or request", ((i) => !!i && i.privateForKidId == null && i.photoRequestId == null)(await Item.collection.findOne({ _id: oid(BA) })));
+
+  const b2 = await approveWith(U2, "bcode-b", {});
+  const BB = await publicOf("bcode-b");
+  check("approve WITHOUT the tick → none: the public item has no barcode", b2.res.ok && b2.res.barcodeBound === "none" && !!BB && (await upcOf(BB)) === undefined, JSON.stringify(b2.res));
+  const b2b = await approveWith(U2, "bcode-c", { bindBarcode: true, exactMatch: false });
+  check("tick on a CLOSE match → skipped: nothing saved", b2b.res.ok && b2b.res.barcodeBound === "skipped" && (await upcOf(await publicOf("bcode-c"))) === undefined, JSON.stringify(b2b.res));
+  const b2c = await approveWith(U2, "bcode-d", { bindBarcode: true, shareFavorite: false });
+  check("tick WITHOUT sharing → skipped: no public item at all", b2c.res.ok && b2c.res.barcodeBound === "skipped" && (await publicOf("bcode-d")) === "", JSON.stringify(b2c.res));
+  const b2d = await approveWith(null, "bcode-e", { bindBarcode: true });
+  check("tick on a request whose picture had NO barcode → skipped", b2d.res.ok && b2d.res.barcodeBound === "skipped" && (await upcOf(await publicOf("bcode-e"))) === undefined, JSON.stringify(b2d.res));
+  check("…so that number is on no item anywhere", (await Item.collection.countDocuments({ upc: U2 })) === 0);
+
+  const b3 = await approveWith(U3, "bcode-a", { bindBarcode: true });
+  check("an item that already HAS a number keeps it (kept): an approval never overwrites a barcode", b3.res.ok && b3.res.barcodeBound === "kept" && b3.res.favorite?.outcome === "refreshed" && (await upcOf(BA)) === U1 && (await Item.collection.countDocuments({ upc: U3 })) === 0, JSON.stringify(b3.res));
+  const b3b = await approveWith(U1, "bcode-b", { bindBarcode: true });
+  check("a number ANOTHER public item holds is not saved twice (taken); the approval itself still goes through", b3b.res.ok && b3b.res.barcodeBound === "taken" && (await upcOf(BB)) === undefined && (await Item.collection.countDocuments({ upc: U1 })) === 1 && (await PhotoGiftRequest.findById(b3b.reqId).lean<{ status: string }>())?.status !== "pending_admin", JSON.stringify(b3b.res));
+  check("…kept / taken wrote no extra shop.barcode row", (await barcodeAudits(BA)).length === 1 && (await barcodeAudits(BB)).length === 0);
+  // P1 was un-shared in section 7: an approval leaves an un-shared listing alone, barcode included.
+  const b3c = await approveWith(U5, "robot", { bindBarcode: true, title: `Robot Pal ${tag}` });
+  check("tick on a product whose listing is UN-SHARED → unshared: nothing saved on it", b3c.res.ok && b3c.res.favorite?.outcome === "kept_unshared" && b3c.res.barcodeBound === "unshared" && (await upcOf(P1)) === undefined, JSON.stringify(b3c.res));
+
+  // Way 2: the optional box on "Add to shop".
+  const s1 = await addToShop(admin.id, shopInput({ productUrl: lego("bcode-f"), title: `Barcode F ${tag}`, listPriceCents: 900, ageGrade: "6_8", upc: U1 }));
+  check("Add to shop with a number another item holds → barcodeTaken, nothing created", !s1.ok && s1.error === "barcodeTaken" && (await publicOf("bcode-f")) === "", JSON.stringify(s1));
+  const s2 = await addToShop(admin.id, shopInput({ productUrl: lego("bcode-f"), title: `Barcode F ${tag}`, listPriceCents: 900, ageGrade: "6_8", upc: `${U4.slice(0, 12)}${(Number(U4[12]) + 1) % 10}` }));
+  check("Add to shop with a wrong check digit → invalid, nothing created", !s2.ok && s2.error === "invalid" && (await publicOf("bcode-f")) === "", JSON.stringify(s2));
+  const s3 = await addToShop(admin.id, shopInput({ productUrl: lego("bcode-f"), title: `Barcode F ${tag}`, listPriceCents: 900, ageGrade: "6_8", upc: ` ${U4.slice(0, 1)} ${U4.slice(1, 7)}-${U4.slice(7)} ` }));
+  const BF = s3.ok ? s3.itemId : "";
+  check("Add to shop with a number typed with spaces and a dash → stored as digits only", s3.ok && (await upcOf(BF)) === U4, JSON.stringify(s3));
+  const addAudit = await AuditLog.findOne({ action: "shop.add", targetId: BF }).lean<{ details: Record<string, unknown> }>();
+  check("…shop.add audited with barcode: true, never the number", addAudit?.details.barcode === true && noNumbers(addAudit?.details), JSON.stringify(addAudit?.details));
+  check("…an item added without the box has no barcode, and its audit says barcode: false", (await upcOf(P2)) === undefined && (await AuditLog.findOne({ action: "shop.add", targetId: P3 }).lean<{ details: { barcode?: boolean } }>())?.details.barcode === false);
+
+  // Way 3: Set / change / Remove per item on /shop, in the browser. P3 (the Fire Station added in section 1) has none.
+  await adm.goto(`${adminBase}/shop`);
+  await shopRow(P3).waitFor({ timeout: 60_000 });
+  await hydrated(adm);
+  const shown = (id: string) => shopRow(id).locator('[data-testid="shop-barcode"]');
+  const waitShown = (id: string, upc: string) => adm.waitForFunction(([i, u]) => document.querySelector(`main li[data-testid="shop-row"][data-id="${i}"] [data-testid="shop-barcode"]`)?.getAttribute("data-upc") === u, [id, upc] as const, { timeout: 60_000 });
+  check("/shop shows the saved barcode on its item and 'none' on the others", (await shown(BA).getAttribute("data-upc")) === U1 && (await shown(P3).getAttribute("data-upc")) === "" && (await shopRow(BA).locator('[data-testid="shop-barcode-details"]').getAttribute("data-has")) === "yes");
+  check("adminShopItems carries the number for the admin page", (await adminShopItems()).find((r) => r.id === BA)?.upc === U1 && (await adminShopItems()).find((r) => r.id === P3)?.upc === null);
+  await shopRow(P3).locator('[data-testid="shop-barcode-details"] summary').click();
+  const bform = shopRow(P3).locator('[data-testid="barcode-form"]');
+  const bError = shopRow(P3).locator('[data-testid="barcode-error"]');
+  check("the barcode form remembers what the page showed (seenUpc = none) and offers no Remove button yet", (await bform.locator('input[name="seenUpc"]').inputValue()) === "" && (await shopRow(P3).locator('[data-testid="barcode-clear-form"]').count()) === 0);
+  await bform.locator('[name="upc"]').fill(`${U6.slice(0, 12)}${(Number(U6[12]) + 1) % 10}`);
+  await bform.getByRole("button", { name: "Save barcode" }).click();
+  await bError.waitFor({ timeout: 60_000 });
+  check("/shop: a mistyped number (wrong check digit) is refused with its own message, nothing saved", (await bError.getAttribute("data-error")) === "barcodeInvalid" && (await bError.innerText()).includes("not a valid barcode number") && (await upcOf(P3)) === undefined);
+  await bform.locator('[name="upc"]').fill(U1);
+  await bform.getByRole("button", { name: "Save barcode" }).click();
+  await adm.waitForFunction((id) => document.querySelector(`main li[data-testid="shop-row"][data-id="${id}"] [data-testid="barcode-error"]`)?.getAttribute("data-error") === "barcodeTaken", P3, { timeout: 60_000 });
+  check("/shop: a number another item holds is refused (barcodeTaken), nothing saved", (await bError.innerText()).includes("already on another Elf Shop item") && (await upcOf(P3)) === undefined && (await Item.collection.countDocuments({ upc: U1 })) === 1);
+  await bform.locator('[name="upc"]').fill(`${U6.slice(0, 1)} ${U6.slice(1, 7)} ${U6.slice(7)}`);
+  await bform.getByRole("button", { name: "Save barcode" }).click();
+  await waitShown(P3, U6);
+  const p3Audits = await barcodeAudits(P3);
+  check("/shop: Save barcode (typed with spaces) → stored as digits, shown on the row", (await upcOf(P3)) === U6 && (await shown(P3).innerText()).includes(`Barcode: ${U6}`));
+  check("…audited: op set, via shop, not a replacement, never the number", p3Audits.length === 1 && String(p3Audits[0]!.actorUserId) === admin.id && p3Audits[0]!.details.op === "set" && p3Audits[0]!.details.via === "shop" && p3Audits[0]!.details.replaced === false && noNumbers(p3Audits[0]!.details), JSON.stringify(p3Audits));
+  // Nothing a family sees changed: the number is on no family page of that item (grid, gift page, raw HTML).
+  await openGifts(kKai);
+  const gridHtml = await fam.content();
+  await fam.goto(`${familyBase}/kids/${kKai}/gifts/${P3}`);
+  await fam.locator('main:visible [data-testid="gift-cost"]').waitFor({ timeout: 60_000 });
+  check("a family never sees a barcode number: not in the gift browser, not on the gift page", [U1, U4, U6].every((u) => !gridHtml.includes(u)) && !(await fam.content()).includes(U6));
+  // Compare-and-set (service: two admins, two tabs).
+  const stale = await setShopBarcode(admin.id, { itemId: P3, upc: U7, seenUpc: "" });
+  check("a stale tab (it showed 'none') can't overwrite the number → changed", !stale.ok && stale.error === "changed" && (await upcOf(P3)) === U6, JSON.stringify(stale));
+  const change = await setShopBarcode(admin.id, { itemId: P3, upc: U7, seenUpc: U6 });
+  check("changing it with the number the page showed works, audited as a replacement", change.ok && change.upc === U7 && (await upcOf(P3)) === U7 && ((a) => a.length === 2 && a[1]!.details.op === "set" && a[1]!.details.replaced === true && noNumbers(a[1]!.details))(await barcodeAudits(P3)), JSON.stringify(change));
+  check("saving the number it already has changes nothing and writes no audit row", (await setShopBarcode(admin.id, { itemId: P3, upc: U7, seenUpc: U7 })).ok && (await barcodeAudits(P3)).length === 2);
+  check("the freed number can now go on another item; a taken one cannot (service)", (await setShopBarcode(admin.id, { itemId: BB, upc: U6, seenUpc: "" })).ok && ((r) => !r.ok && r.error === "barcodeTaken")(await setShopBarcode(admin.id, { itemId: BB, upc: U7, seenUpc: U6 })) && (await upcOf(BB)) === U6);
+  check("an UN-SHARED item still counts as the holder of its number (clear it there first)", (await setShopBarcode(admin.id, { itemId: P1, upc: U5, seenUpc: "" })).ok && ((r) => !r.ok && r.error === "barcodeTaken")(await setShopBarcode(admin.id, { itemId: P2, upc: U5, seenUpc: "" })));
+  const privId = String((await Item.collection.findOne({ privateForKidId: oid(kBea) }, { projection: { _id: 1 } }))?._id ?? "");
+  check("a child's PRIVATE item, an unknown id, a junk id and a non-admin shape are all refused, nothing written", !!privId && ((r) => !r.ok && r.error === "notFound")(await setShopBarcode(admin.id, { itemId: privId, upc: U3, seenUpc: "" })) && ((r) => !r.ok && r.error === "notFound")(await setShopBarcode(admin.id, { itemId: String(oid()), upc: U3, seenUpc: "" })) && ((r) => !r.ok && r.error === "invalid")(await setShopBarcode(admin.id, { itemId: { $ne: null }, upc: U3, seenUpc: "" })) && ((r) => !r.ok && r.error === "invalid")(await setShopBarcode("not-an-id", { itemId: P3, upc: U3, seenUpc: U7 })) && (await Item.collection.countDocuments({ upc: U3 })) === 0);
+  // Remove in the browser (the page must show the current number first: reload).
+  await adm.goto(`${adminBase}/shop`);
+  await shopRow(P3).waitFor({ timeout: 60_000 });
+  await hydrated(adm);
+  await shopRow(P3).locator('[data-testid="shop-barcode-details"] summary').click();
+  check("/shop shows the changed number and now offers Remove", (await shown(P3).getAttribute("data-upc")) === U7 && (await shopRow(P3).locator('[data-testid="barcode-clear-form"] input[name="seenUpc"]').inputValue()) === U7);
+  await shopRow(P3).getByRole("button", { name: "Remove barcode" }).click();
+  await waitShown(P3, "");
+  const p3Doc = await Item.collection.findOne({ _id: oid(P3) });
+  check("/shop: Remove barcode → the field is gone from the item (not an empty string), audited as clear", !!p3Doc && !("upc" in p3Doc) && ((a) => a.length === 3 && a[2]!.details.op === "clear" && a[2]!.details.via === "shop" && noNumbers(a[2]!.details))(await barcodeAudits(P3)));
+  check("a stale Remove (the number is already gone) → changed", ((r) => !r.ok && r.error === "changed")(await setShopBarcode(admin.id, { itemId: P3, upc: "", seenUpc: U7 })));
+  check("after all of that each number sits on at most ONE public item", (await Promise.all([U1, U4, U5, U6, U7].map((u) => Item.collection.countDocuments({ upc: u })))).every((n) => n <= 1));
+
   // ── 9. Kill switch off closes the Elf Shop everywhere ────────────────────────────────────────────────────────
   await switchTo(false);
   await openGifts(kKai);
@@ -417,6 +534,7 @@ try {
   check("Spanish: section title, badge, Spanish name, total", esText.includes("Favoritos de los niños") && esText.includes("Elegido por los duendes") && esText.includes(`Caja rompecabezas ${tag}`) && esText.includes("Lo desean 5 niños"));
   await adm.goto(`${adminBase}/es/shop`);
   await adm.locator('main:visible [data-testid="shop-items"]').waitFor({ timeout: 60_000 });
+  check("Spanish admin page: the barcode tools", ((x) => x.includes("Código de barras: ninguno") && x.includes("Guardar código de barras"))((await adm.locator('main:visible [data-testid="shop-items"]').textContent()) ?? ""));
   check("Spanish admin page + nav", (await adm.locator("main:visible h1").innerText()).includes("Tienda de los duendes") && (await adm.locator('nav a[href$="/shop"]').allTextContents()).some((x) => x.includes("Tienda de los duendes")));
   check("no page errors in the browser", errors.length === 0, errors.join(" | "));
 } catch (e) {

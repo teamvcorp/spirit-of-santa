@@ -23,6 +23,9 @@ import { DAY_MS } from "./time.ts";
  * `imageHosts` (S5) = the retailer's OWN picture servers (CDNs) a seller picture may be downloaded from, in addition to
  * `hosts`. Our server fetches those pictures, so this list is also the SSRF fence: no other host is ever contacted
  * (see isRetailerImageUrl + @repo/storage/remote-image). Add a host here only after checking it belongs to the retailer.
+ * `imagePrefixes` = for a picture host shared by many companies: only links that START with one of these are allowed.
+ * Every store here is also searched by "Find it" (retailerSearchDomains): test a new one there first (one store that
+ * blocks Anthropic's search makes EVERY search fail).
  */
 export const PHOTO_GIFT_RETAILERS = [
   { id: "amazon", name: "Amazon", hosts: ["www.amazon.com", "amazon.com"], imageHosts: ["m.media-amazon.com", "images-na.ssl-images-amazon.com"] },
@@ -31,6 +34,14 @@ export const PHOTO_GIFT_RETAILERS = [
   { id: "bestbuy", name: "Best Buy", hosts: ["www.bestbuy.com", "bestbuy.com"], imageHosts: ["pisces.bbystatic.com"] },
   { id: "lego", name: "LEGO", hosts: ["www.lego.com", "lego.com"], imageHosts: [] },
   { id: "barnesnoble", name: "Barnes & Noble", hosts: ["www.barnesandnoble.com", "barnesandnoble.com"], imageHosts: ["prodimage.images-bn.com"] },
+  // Owner 2026-12-26 (docs/plans/toy-list.md): "we will just expand our stores".
+  { id: "macys", name: "Macy's", hosts: ["www.macys.com", "macys.com"], imageHosts: ["slimages.macysassets.com"] },
+  { id: "nordstrom", name: "Nordstrom", hosts: ["www.nordstrom.com", "nordstrom.com"], imageHosts: ["n.nordstrommedia.com"] },
+  { id: "belk", name: "Belk", hosts: ["www.belk.com", "belk.com"], imageHosts: ["belk.scene7.com"] },
+  // FAO's pictures are on Shopify's SHARED host: any shop can put files there, so only FAO's own folder is allowed.
+  { id: "fao", name: "FAO Schwarz", hosts: ["faoschwarz.com", "www.faoschwarz.com"], imageHosts: [], imagePrefixes: ["https://cdn.shopify.com/s/files/1/2284/6393/"] },
+  { id: "kohls", name: "Kohl's", hosts: ["www.kohls.com", "kohls.com"], imageHosts: ["media.kohlsimg.com"] },
+  { id: "disneystore", name: "Disney Store", hosts: ["www.disneystore.com", "disneystore.com"], imageHosts: ["cdn-ssl.s7.shopdisney.com"] },
 ] as const;
 
 export const RETAILER_IDS = PHOTO_GIFT_RETAILERS.map((r) => r.id) as [RetailerId, ...RetailerId[]];
@@ -469,6 +480,8 @@ export function isRetailerImageUrl(raw: unknown, retailer: RetailerId): boolean 
   const r = PHOTO_GIFT_RETAILERS.find((x) => x.id === retailer);
   if (!r) return false;
   const host = u.hostname.toLowerCase();
+  // `u.href` is the PARSED link ("/../" already resolved); an encoded slash (%2f, %5c) is NOT resolved, so it is refused.
+  if ("imagePrefixes" in r && !/%2f|%5c/i.test(u.pathname) && r.imagePrefixes.some((p) => u.href.startsWith(p))) return true;
   return ([...r.hosts, ...r.imageHosts] as readonly string[]).includes(host);
 }
 
@@ -604,6 +617,12 @@ export type FindCandidate = {
  *      Best Buy "/site/<slug>/<sku>.p", "/product/<slug>/<code>" → "/sku/<sku>", "/product/<code>"
  *      LEGO     "/<xx-yy>/product/<slug>-<set number>"          → "/product/<set number>" (locale + slug dropped)
  *      B&N      "/w/<slug>/<id>" (+ ?ean=<13 digits>)            → "/ean/<ean>", else "/w/<id>" (the EAN = one edition)
+ *      Macy's   "/shop/product/<slug>?ID=<id>"                  → "/id/<id>"
+ *      Nordstrom "/s/<slug>/<id>"                               → "/s/<id>"
+ *      Belk     "/p/<slug>/<code>.html"                         → "/p/<code>"
+ *      FAO      "/collections/<name>/products/<handle>"         → "/products/<handle>"
+ *      Kohl's   "/product/prd-<id>/<slug>.jsp"                  → "/prd/<id>"
+ *      Disney   "/<slug>-<12 digits>.html"                      → "/<12 digits>"
  *    A link that doesn't match its retailer's pattern keeps the whole path (still a valid, if less merged, key).
  */
 export function productKey(raw: unknown): string | null {
@@ -646,6 +665,36 @@ export function productKey(raw: unknown): string | null {
       const work = id(/^\/w\/(?:[^/]+\/)?(\d{6,15})$/);
       if (ean && /^\d{13}$/.test(ean)) path = `/ean/${ean}`;
       else if (work) path = `/w/${work}`;
+      break;
+    }
+    case "macys": {
+      const item = url.searchParams.get("ID") ?? url.searchParams.get("id");
+      if (item && /^\d{4,12}$/.test(item)) path = `/id/${item}`;
+      break;
+    }
+    case "nordstrom": {
+      const item = id(/^\/s\/(?:[^/]+\/)?(\d{5,12})$/);
+      if (item) path = `/s/${item}`;
+      break;
+    }
+    case "belk": {
+      const code = id(/^\/p\/(?:[^/]+\/)?([a-z0-9]{6,30})\.html$/);
+      if (code) path = `/p/${code}`;
+      break;
+    }
+    case "fao": {
+      const handle = id(/\/products\/([^/]+)$/);
+      if (handle) path = `/products/${handle}`;
+      break;
+    }
+    case "kohls": {
+      const prd = id(/^\/product\/prd-(\d{4,12})(?:\/|$)/);
+      if (prd) path = `/prd/${prd}`;
+      break;
+    }
+    case "disneystore": {
+      const item = id(/-(\d{10,14})\.html$/);
+      if (item) path = `/${item}`;
       break;
     }
   }

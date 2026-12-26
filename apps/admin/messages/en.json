@@ -579,7 +579,8 @@
     "shop_offer": "Elf Shop: retailer offer added or removed",
     "shop_review": "Elf Shop: flagged price accepted or kept",
     "shop_barcode": "Elf Shop: barcode saved or removed",
-    "family_gift_wrap": "Gift wrapping switched on or off"
+    "family_gift_wrap": "Gift wrapping switched on or off",
+    "shop_list_import": "Elf Shop: toy list uploaded to \"Toys to check\""
   },
   "Moderation": {
     "title": "Deed text review",
@@ -1228,6 +1229,65 @@
     "childWaiting": "{count, plural, one {A child is waiting: # gift has all its Christmas Magic and cannot be secured until this price is settled.} other {Children are waiting: # gifts have all their Christmas Magic and cannot be secured until this price is settled.}} In the December freeze such gifts are secured anyway, at the amount shown; if the item can't be bought they are marked as needing a substitute.",
     "childCollecting": "{count, plural, one {# child's gift of this item needs a little more Christmas Magic (the price went up).} other {# children's gifts of this item need a little more Christmas Magic (the price went up).}}",
     "privateTitle": "One-child photo gifts: price to settle",
-    "privateIntro": "Photo gifts made for one child are not listed below. These have a gift that is waiting for its price or still collecting. Product names and prices only: nothing about the child."
+    "privateIntro": "Photo gifts made for one child are not listed below. These have a gift that is waiting for its price or still collecting. Product names and prices only: nothing about the child.",
+    "navToCheck": "Toys to check"
+  },
+  "ToyList": {
+    "title": "Toys to check",
+    "intro": "A private list. Families see a toy only after you check it and add it to the Elf Shop.",
+    "uploadTitle": "Upload a toy list",
+    "uploadIntro": "Uploading a list again refreshes the names, prices and stock here and adds new toys. It never undoes your choice to add a toy or set it aside, and never changes the Elf Shop.",
+    "file": "Toy list file (.csv)",
+    "fileHint": "Needs the columns Store, Product, Price and Buy link.",
+    "upload": "Upload the list",
+    "uploadDone": "Done: {added} new, {updated} refreshed.",
+    "uploadSkipped": "These lines of the file could not be used (unknown store, no name, or the same product twice): {lines}.",
+    "uploadErrors": {
+      "noFile": "Choose a file first.",
+      "tooBig": "The file is too big.",
+      "columns": "The file needs the columns Store, Product, Price and Buy link.",
+      "tooMany": "The file has too many rows (2,000 at most).",
+      "empty": "The file has no toys in it.",
+      "noHouseStore": "The Spirit of Santa store doesn't exist yet (run the seed script)."
+    },
+    "show": "Show",
+    "status": {
+      "new": "To check ({count})",
+      "added": "Added ({count})",
+      "skipped": "Set aside ({count})"
+    },
+    "store": "Store",
+    "allStores": "All stores",
+    "search": "Name, brand or trend",
+    "strongOnly": "Strong for 2027 only",
+    "apply": "Show",
+    "total": "{count, plural, =0 {No toys here.} one {# toy} other {# toys}}",
+    "noPrice": "no price",
+    "regular": "regular {price}",
+    "ageSays": "age: {age}",
+    "asOf": "checked {day}",
+    "outlook": "2027 outlook: {text}",
+    "thirdParty": "Sold by {seller}, not by {store} itself. We only buy from the store itself.",
+    "inShop": "Already in the Elf Shop.",
+    "checkAndAdd": "Check and add",
+    "link": "Link to this toy at {store}",
+    "linkHint": "The list had no usable link. Open the toy on the store's website and paste the address here.",
+    "name": "Name families will see",
+    "age": "Starts at age",
+    "usePicture": "Show {store}'s picture (only if we have permission to use it)",
+    "oneCheck": "I checked the page at {store} today: it is this toy at this price, in stock and sold by {store} itself, it is allowed (no weapons or replicas, vaping or tobacco, alcohol, cannabis, adult items, medicine, gift cards or cash, crypto, digital goods, live animals, used items or anything unsafe), and cpsc.gov/Recalls shows no recall.",
+    "pictureFailed": "The store's picture could not be used, so it was added without one.",
+    "errors": {
+      "changed": "This toy was just changed by someone else. Reload the page.",
+      "invalid": "Check the fields: a name, the price in dollars, the store's own link, and the tick."
+    },
+    "setAside": "Set aside",
+    "bringBack": "Bring back",
+    "setAsideDone": "Set aside.",
+    "broughtBack": "Back on the list to check.",
+    "pagesLabel": "Pages",
+    "next": "Next toys",
+    "inShopUnshared": "In the Elf Shop, but not shared. You can share it again under \"In the shop\".",
+    "fromStart": "Back to the start"
   }
 }

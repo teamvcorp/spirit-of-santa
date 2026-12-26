@@ -2548,6 +2548,17 @@ dollars per gift, but let that amount be set and changed in admin".
 - **Tests:** E2E `scripts/e2e/browser-gift-wrap.ts <familyUrl> <adminUrl>`. Every OTHER E2E that touches gifts calls
   `noGiftWrap()` (`scripts/e2e/lib.ts`) so its amounts stay plain prices; it puts the stored fee back in `finally`.
 
+## Toys to check: private toy list (owner 2026-12-26, plan docs/plans/toy-list.md)
+- Admin → Elf Shop → Toys to check (/shop/to-check): upload a .csv → one private row per product → "Check and add" (one tick) → Elf Shop.
+- @repo/lib/toy-list (pure): `parseCsv`, `parseToyList`, `ageGradeFromText` (youngest number wins; no number = unknown, never guessed).
+- Model ShopCandidate: `_id` = productKey, so no extra index is needed on production. Status new | added | skipped.
+- @repo/families/shop-candidates: `importToyList` (repeatable: facts refreshed, choices kept), `listToys`, `publishToy` (goes through
+  `addToShop`; store + picture come from the saved row), `setToyAside`. Audit shop.list_import (counts) + shop.add.
+- Six more stores in PHOTO_GIFT_RETAILERS: macys, nordstrom, belk, fao, kohls, disneystore. `imagePrefixes` = allowed folder on a shared
+  picture host (FAO on Shopify). BEFORE adding a store: test Anthropic web search with it (a blocked site fails every search).
+- Fixed: remote-image.ts asked stores for AVIF pictures, which sniffImageType refuses → Walmart/Target pictures went missing.
+- Test: scripts/e2e/browser-toy-list.ts <adminUrl> [real list.csv] [screenshots] (any season).
+
 ## Open items / TODO
 
 - **No DB integration test yet.** `connectDb()` and auth flows are untested against a real MongoDB.

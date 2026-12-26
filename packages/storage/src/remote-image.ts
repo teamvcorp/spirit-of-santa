@@ -16,6 +16,7 @@
  * No cookies or credentials are ever sent (plain fetch on the server has none) and the response is never shown as is.
  */
 import "server-only";
+import { ACCEPTED_IMAGE_TYPES } from "./image-rules.ts";
 
 export type RemoteImageErrorCode = "not_allowed" | "redirect_not_allowed" | "too_many_redirects" | "http_error" | "too_large" | "timeout" | "network";
 
@@ -93,7 +94,9 @@ export async function fetchRemoteImage(url: string, opts: RemoteImageOptions): P
         redirect: "manual", // we check every hop ourselves
         signal,
         credentials: "omit",
-        headers: { accept: "image/avif,image/webp,image/png,image/jpeg;q=0.9" },
+        // Ask ONLY for types sniffImageType accepts. Asking for AVIF too made Walmart, Target and FAO send AVIF, which
+        // we then refused: their pictures silently went missing (found 2026-12-26).
+        headers: { accept: ACCEPTED_IMAGE_TYPES.join(",") },
       });
       if (res.status >= 300 && res.status < 400) {
         const loc = res.headers.get("location");

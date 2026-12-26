@@ -48,7 +48,7 @@ test("seller pictures: https on THIS retailer's own hosts only (SSRF fence)", ()
 });
 
 test("search domains: bare retailer domains (subdomains covered by the API), no duplicates", () => {
-  assert.deepEqual(retailerSearchDomains(), ["amazon.com", "target.com", "walmart.com", "bestbuy.com", "lego.com", "barnesandnoble.com"]);
+  assert.deepEqual(retailerSearchDomains(), ["amazon.com", "target.com", "walmart.com", "bestbuy.com", "lego.com", "barnesandnoble.com", "macys.com", "nordstrom.com", "belk.com", "faoschwarz.com", "kohls.com", "disneystore.com"]);
 });
 
 test("reject reasons: admin choices are a subset of all reasons", () => {

@@ -579,7 +579,8 @@
     "shop_offer": "Tienda de los duendes: oferta de una tienda agregada o quitada",
     "shop_review": "Tienda de los duendes: precio marcado aceptado o mantenido",
     "shop_barcode": "Tienda de los duendes: código de barras guardado o quitado",
-    "family_gift_wrap": "Envoltura de regalos activada o desactivada"
+    "family_gift_wrap": "Envoltura de regalos activada o desactivada",
+    "shop_list_import": "Tienda de los duendes: lista de juguetes subida a \"Juguetes por revisar\""
   },
   "Moderation": {
     "title": "Revisión de textos de buenas acciones",
@@ -1228,6 +1229,65 @@
     "childWaiting": "{count, plural, one {Un niño está esperando: # regalo tiene toda su Magia Navideña y no se puede asegurar hasta que se resuelva este precio.} other {Hay niños esperando: # regalos tienen toda su Magia Navideña y no se pueden asegurar hasta que se resuelva este precio.}} En la congelación de diciembre esos regalos se aseguran de todos modos, con la cantidad mostrada; si el artículo no se puede comprar, quedan marcados como que necesitan un sustituto.",
     "childCollecting": "{count, plural, one {El regalo de # niño con este artículo necesita un poco más de Magia Navideña (el precio subió).} other {Los regalos de # niños con este artículo necesitan un poco más de Magia Navideña (el precio subió).}}",
     "privateTitle": "Regalos de foto de un solo niño: precio por resolver",
-    "privateIntro": "Los regalos de foto hechos para un solo niño no aparecen en la lista de abajo. Estos tienen un regalo que espera su precio o que todavía está juntando Magia. Solo nombres de productos y precios: nada sobre el niño."
+    "privateIntro": "Los regalos de foto hechos para un solo niño no aparecen en la lista de abajo. Estos tienen un regalo que espera su precio o que todavía está juntando Magia. Solo nombres de productos y precios: nada sobre el niño.",
+    "navToCheck": "Juguetes por revisar"
+  },
+  "ToyList": {
+    "title": "Juguetes por revisar",
+    "intro": "Una lista privada. Las familias ven un juguete solo después de que lo revises y lo agregues a la Tienda de los duendes.",
+    "uploadTitle": "Subir una lista de juguetes",
+    "uploadIntro": "Si subes una lista otra vez, aquí se actualizan los nombres, los precios y la disponibilidad, y se agregan los juguetes nuevos. Nunca deshace tu decisión de agregar o apartar un juguete, ni cambia la Tienda de los duendes.",
+    "file": "Archivo de la lista (.csv)",
+    "fileHint": "Necesita las columnas Store, Product, Price y Buy link.",
+    "upload": "Subir la lista",
+    "uploadDone": "Listo: {added} nuevos, {updated} actualizados.",
+    "uploadSkipped": "Estas líneas del archivo no se pudieron usar (tienda desconocida, sin nombre o el mismo producto dos veces): {lines}.",
+    "uploadErrors": {
+      "noFile": "Primero elige un archivo.",
+      "tooBig": "El archivo es demasiado grande.",
+      "columns": "El archivo necesita las columnas Store, Product, Price y Buy link.",
+      "tooMany": "El archivo tiene demasiadas filas (2,000 como máximo).",
+      "empty": "El archivo no tiene juguetes.",
+      "noHouseStore": "La tienda de Spirit of Santa todavía no existe (corre el script de inicio)."
+    },
+    "show": "Mostrar",
+    "status": {
+      "new": "Por revisar ({count})",
+      "added": "Agregados ({count})",
+      "skipped": "Apartados ({count})"
+    },
+    "store": "Tienda",
+    "allStores": "Todas las tiendas",
+    "search": "Nombre, marca o tendencia",
+    "strongOnly": "Solo los más fuertes para 2027",
+    "apply": "Mostrar",
+    "total": "{count, plural, =0 {No hay juguetes aquí.} one {# juguete} other {# juguetes}}",
+    "noPrice": "sin precio",
+    "regular": "normal {price}",
+    "ageSays": "edad: {age}",
+    "asOf": "revisado el {day}",
+    "outlook": "perspectiva para 2027: {text}",
+    "thirdParty": "Lo vende {seller}, no {store} directamente. Solo compramos a la propia tienda.",
+    "inShop": "Ya está en la Tienda de los duendes.",
+    "checkAndAdd": "Revisar y agregar",
+    "link": "Enlace de este juguete en {store}",
+    "linkHint": "La lista no tenía un enlace que sirva. Abre el juguete en el sitio de la tienda y pega aquí la dirección.",
+    "name": "Nombre que verán las familias",
+    "age": "Desde la edad",
+    "usePicture": "Mostrar la foto de {store} (solo si tenemos permiso para usarla)",
+    "oneCheck": "Hoy revisé la página de {store}: es este juguete a este precio, está disponible y lo vende la propia tienda {store}, está permitido (nada de armas o réplicas, vapeo o tabaco, alcohol, cannabis, artículos para adultos, medicinas, tarjetas de regalo o dinero, cripto, productos digitales, animales vivos, artículos usados ni nada peligroso) y cpsc.gov/Recalls no muestra ningún retiro del mercado.",
+    "pictureFailed": "No se pudo usar la foto de la tienda, así que se agregó sin foto.",
+    "errors": {
+      "changed": "Otra persona acaba de cambiar este juguete. Vuelve a cargar la página.",
+      "invalid": "Revisa los campos: un nombre, el precio en dólares, el enlace de la propia tienda y la casilla marcada."
+    },
+    "setAside": "Apartar",
+    "bringBack": "Traer de vuelta",
+    "setAsideDone": "Apartado.",
+    "broughtBack": "De vuelta en la lista por revisar.",
+    "pagesLabel": "Páginas",
+    "next": "Más juguetes",
+    "inShopUnshared": "Está en la Tienda de los duendes, pero no se comparte. Puedes volver a compartirlo en \"En la tienda\".",
+    "fromStart": "Volver al inicio"
   }
 }

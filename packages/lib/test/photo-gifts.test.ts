@@ -16,7 +16,7 @@ import {
 } from "../src/photo-gifts.ts";
 
 test("retailers: the owner's six, by id", () => {
-  assert.deepEqual([...RETAILER_IDS], ["amazon", "target", "walmart", "bestbuy", "lego", "barnesnoble"]);
+  assert.deepEqual([...RETAILER_IDS], ["amazon", "target", "walmart", "bestbuy", "lego", "barnesnoble", "macys", "nordstrom", "belk", "fao", "kohls", "disneystore"]);
   assert.equal(isRetailerId("lego"), true);
   assert.equal(isRetailerId("ebay"), false);
   assert.equal(isRetailerId(undefined), false);

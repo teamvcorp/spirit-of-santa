@@ -20,6 +20,7 @@
     "./photo-gifts": "./src/photo-gifts.ts",
     "./snap-match": "./src/snap-match.ts",
     "./photo-gift-admin": "./src/photo-gift-admin.ts",
+    "./shop-candidates": "./src/shop-candidates.ts",
     "./elf-shop": "./src/elf-shop.ts",
     "./soft-price": "./src/soft-price.ts",
     "./photo-gift-cleanup": "./src/photo-gift-cleanup.ts"

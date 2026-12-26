@@ -28,6 +28,7 @@
     "./donor-ack": "./src/donor-ack.ts",
     "./partners": "./src/partners.ts",
     "./illustrations": "./src/illustrations.ts",
+    "./toy-list": "./src/toy-list.ts",
     "./photo-gifts": "./src/photo-gifts.ts",
     "./barcode-scan": "./src/barcode-scan.ts",
     "./soft-price": "./src/soft-price.ts",

@@ -391,7 +391,7 @@ How it works, in plain words:
    itself is never kept, as before.
 
 **New wording (EN + ES, source `Terms.sections.snap` in `apps/family/messages/*.json`), PENDING YOUR REVIEW:**
-- Replaced: "Our team checks every request." → "Our team checks every product before it goes in the Elf Shop or on a
+- Replaced: "Our team checks every request." → "Our team checks every product that Spirit of Santa buys (a snapped present or one from the Elf Shop) before it goes in the Elf Shop or on a
   wish list. A picture of a product that is already in the Elf Shop can put that present on the wish list without a
   new check."
 - Changed: "We check product recalls before we approve a present." → "We check product recalls before we approve a

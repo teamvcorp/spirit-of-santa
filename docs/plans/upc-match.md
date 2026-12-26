@@ -481,8 +481,8 @@ Outside production it is printed, not sent; the E2E counts exactly one.
 ### Spanish (written from docs/i18n/es-glossary.md; back-translation)
 | Key | Spanish | Back-translation |
 |---|---|---|
-| Snap.matchAdded | ¡Los duendes de Santa conocen este regalo! {name} ya está en tu lista de deseos. | Santa's elves know this present! {name} is already on your wish list. |
-| Snap.matchAddedPrice | ¡Los duendes de Santa conocen este regalo! {name} ya está en tu lista de deseos. Los duendes están revisando el precio. | …{name} is already on your wish list. The elves are checking the price. |
+| Snap.matchAdded | ¡Los duendes de Santa conocen este regalo! {name} acaba de entrar en tu lista de deseos. | Santa's elves know this present! {name} has just gone onto your wish list. |
+| Snap.matchAddedPrice | ¡Los duendes de Santa conocen este regalo! {name} acaba de entrar en tu lista de deseos. Los duendes están revisando el precio. | …{name} has just gn your wish list. The elves are checking the price. |
 | Snap.matchListed | Este regalo ya está en tu lista de deseos o viene en camino. | This present is already on your wish list or is on its way. |
 | Snap.matchInShop | ¡Los duendes de Santa conocen este regalo: {name}! Está en la Tienda de los duendes, pero por ahora no puede entrar en tu lista de deseos. | Santa's elves know this present: {name}! It is in the Elf Shop, but for now it cannot go into your wish list. |
 | Snap.matchSee | Ver el regalo y por qué | See the present and why |
@@ -538,3 +538,9 @@ before 01:00 Eastern were still "December 25" for the season, and the runs after
 - Decide whether admins type barcodes on existing Elf Shop toys before January 1 (same question as Part A).
 - Know the two things you accepted with this rule: no confirm tap, and no per-child age check for a matched toy.
 
+
+## Review fixes (Part B, 2026-12-26)
+- Terms sentence narrowed to what is checked: "every product that Spirit of Santa buys (a snapped present or one from the Elf Shop)". Partner stores' items were never checked per product by the team.
+- Spanish "added" line now says "acaba de entrar en tu lista de deseos" (was nearly the same as the "already listed" line).
+- A match that ends "list full" gives the child's daily try back, like the normal path (SnapMatch.listFull, server-side only).
+- Not changed: browser-snap-match.ts set-up runs before its try/finally (a failed set-up can leave dev fixtures).

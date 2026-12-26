@@ -48,7 +48,7 @@ import { emailParentGift } from "./photo-gift-admin.ts";
 export type SnapMatch =
   | { kind: "added"; itemId: string; name: string; nameEs: string | null; waitingForPrice: boolean }
   | { kind: "listed" }
-  | { kind: "inShop"; itemId: string; name: string; nameEs: string | null };
+  | { kind: "inShop"; itemId: string; name: string; nameEs: string | null; /** the list was full (server-side only: gives the daily try back) */ listFull?: boolean };
 
 /**
  * The gate for a matched add, run INSIDE the engine's add transaction (after the kid write, so a parent's opt-out or
@@ -139,7 +139,7 @@ export async function tryBarcodeMatch(parent: Parent, v: { kidId: string; mode: 
   const outcome = barcodeMatchOutcome(res);
   if (outcome === null) return null;
   if (outcome === "listed") return { kind: "listed" };
-  if (outcome === "inShop" || !res.ok) return { kind: "inShop", itemId: found.id, name: found.name, nameEs: found.nameEs };
+  if (outcome === "inShop" || !res.ok) return { kind: "inShop", itemId: found.id, name: found.name, nameEs: found.nameEs, ...(!res.ok && res.error === "cap" ? { listFull: true } : {}) };
 
   // ── B. The gift IS on the list. Nothing below may throw or return null. ──────────────────────────────────────────
   const waitingForPrice = res.waitingForPrice === true;

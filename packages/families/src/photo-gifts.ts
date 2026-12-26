@@ -472,10 +472,15 @@ export async function submitSnap(
   // sits on exactly ONE Elf Shop toy on sale → that toy is added like the child's own "Add" tap (the wish-list engine
   // decides, with every money and slot rule), and NO request is saved. A non-null answer ends the snap here.
   // null = no match, or anything went wrong before the add → step 5 below, exactly as before.
-  // The daily counters keep their hit either way: a real, paid AI call happened (same as a saved request).
+  // The daily counters keep their hit: a real, paid AI call happened (same as a saved request). One exception below.
   // Only the checked number travels on; the AI's words about the picture are dropped with `result` for a match.
   const match = await tryBarcodeMatch(parent, { kidId, mode, upc: result.fields.upc, now });
-  if (match) return { ok: true, match };
+  if (match) {
+    // Review 2026-12-26: the list filled up during the AI call. The normal path gives the child's daily try back for
+    // exactly this (see the end of step 5), so the match path does too.
+    if (match.kind === "inShop" && match.listFull) await undoAll([kidHit!]);
+    return { ok: true, match };
+  }
 
   // 5. Save the request, re-checking everything in ONE transaction (the switch, the opt-in or the slots may have
   // changed during the AI call). Writing the kid document makes a concurrent wish-list add (engine) conflict and

@@ -39,6 +39,8 @@ import {
   PHOTO_GIFT_RETENTION_DAYS,
 } from "@repo/lib/limits";
 import {
+  checkedBarcode,
+  barcodeOnlyUpc,
   hasCurrentSnapConsent,
   MAX_ONLINE_COST_CENTS,
   PHOTO_GIFT_OPEN_STATUSES,
@@ -56,7 +58,9 @@ import { DAY_MS } from "@repo/lib/time";
 import { photoGiftsSwitchOn } from "@repo/payments/settings";
 import { ImageUploadError, processVisionPhoto } from "@repo/storage/images";
 import { getSeasonState } from "@repo/stores/season";
-import { decideBarcode, identifyProduct, type VisionMessagesClient } from "@repo/vision";
+import { decideBarcode, fakeVisionAllowed, identifyProduct, type VisionMessagesClient } from "@repo/vision";
+import { identifyUpc, type KnownUpc } from "./upc-identify.ts";
+import { fakeLookupUpc, lookupUpc, type UpcLookup } from "./upc-lookup.ts";
 import type { SnapMode } from "@repo/lib/photo-gifts";
 import { tryBarcodeMatch, type SnapMatch } from "./snap-match.ts";
 import { backedAvailableCentipoints } from "@repo/wishlists/backing";
@@ -393,12 +397,13 @@ export async function setPhotoGiftMax(parent: Parent, rawKidId: string, rawCents
   });
 }
 
-export type SnapError = "notFound" | SnapBlock | "limit" | "badPhoto" | "busy" | "reject";
+/** needPicture = the barcode was read, but nobody knows what it is: ask for a picture of the present NOW. */
+export type SnapError = "notFound" | SnapBlock | "limit" | "badPhoto" | "busy" | "reject" | "needPicture";
 /**
  * ok without `match` = today's answer: a request was saved and the elves will check it.
  * ok WITH `match` = the barcode match: NO request was saved (see ./snap-match.ts `SnapMatch` for the three kinds).
  */
-export type SnapResult = { ok: true; match?: SnapMatch } | { ok: false; error: SnapError; reason?: SnapRejectReason; /** what to fix in the next picture */ hint?: SnapHint };
+export type SnapResult = { ok: true; match?: SnapMatch } | { ok: false; error: SnapError; reason?: SnapRejectReason; /** what to fix in the next picture */ hint?: SnapHint; /** needPicture: the number to send along with the picture */ upc?: string };
 export type { SnapMatch } from "./snap-match.ts";
 
 /**
@@ -410,12 +415,15 @@ export type { SnapMatch } from "./snap-match.ts";
  * can only choose the careful path, or gain nothing).
  * LIVE SCANNER (2026-12-26): instead of a picture the caller may pass `{ scanned: "<number>" }`, read on the phone. The
  * check digit is verified here, there is no picture and NO AI call; every other rule below is the same.
+ * UNKNOWN BARCODE (owner 2026-12-26): a number nobody can identify is NOT saved (we could never verify it later). The
+ * answer is "needPicture"; the caller sends a picture of the present with `upc` = that number, and the request then
+ * holds both. `upc` comes back from the browser, so it is checked again; a made-up one only misleads an admin hint.
  */
 export async function submitSnap(
   parent: Parent,
   rawKidId: string,
   photo: Blob | { scanned: string },
-  { ip, now = new Date(), client, mode = "product" }: { ip: string; now?: Date; client?: VisionMessagesClient; /** which camera button (audit row + the barcode match: only "barcode" may take the shortcut) */ mode?: SnapMode },
+  { ip, now = new Date(), client, mode = "product", upc: withUpc, lookup }: { upc?: string; lookup?: (upc: string) => Promise<UpcLookup>; ip: string; now?: Date; client?: VisionMessagesClient; /** which camera button (audit row + the barcode match: only "barcode" may take the shortcut) */ mode?: SnapMode },
 ): Promise<SnapResult> {
   // 1. Cheap checks first (nothing counted yet).
   const own = await ownKid(parent, rawKidId);
@@ -491,6 +499,25 @@ export async function submitSnap(
     return { ok: true, match };
   }
 
+  // 4c. Do we know what this barcode is? Asked now, while the child still has the box in front of them.
+  // (An injected AI client means a test: then the lookup is the test double too, never the real site.)
+  let ai: typeof result.fields & KnownUpc = result.fields;
+  const bare = mode === "barcode" ? barcodeOnlyUpc(ai.productName) : null;
+  if (bare) {
+    const known = await identifyUpc(bare, lookup ?? (client || fakeVisionAllowed() ? fakeLookupUpc : lookupUpc), now);
+    if (!known) {
+      await AuditLog.create({ actorUserId: parent.id, action: "photo_gift.ai_reject", targetType: "kid", targetId: kidId, details: { reason: "unknown_barcode" } });
+      // Not the child's mistake: their try comes back. The family's counter keeps it (a lookup was used).
+      await undoAll([kidHit!]);
+      return { ok: false, error: "needPicture", upc: bare };
+    }
+    ai = { ...ai, ...known };
+  } else if (!ai.upc) {
+    // The picture asked for in "needPicture". A number the AI read in the picture itself wins: it belongs to that name.
+    const scanned = checkedBarcode(withUpc);
+    if (scanned) ai = { ...ai, upc: scanned };
+  }
+
   // 5. Save the request, re-checking everything in ONE transaction (the switch, the opt-in or the slots may have
   // changed during the AI call). Writing the kid document makes a concurrent wish-list add (engine) conflict and
   // retry, so the slot count can't be passed twice.
@@ -512,10 +539,10 @@ export async function submitSnap(
       waiting,
     });
     if (block) return { ok: false, error: block };
-    const [req] = await PhotoGiftRequest.create([{ familyId: fid, kidId, seasonYear: win.seasonYear, status: "pending_admin", ai: result.fields }], { session });
+    const [req] = await PhotoGiftRequest.create([{ familyId: fid, kidId, seasonYear: win.seasonYear, status: "pending_admin", ai }], { session });
     // `early` + the year in the audit row: an admin can later see WHY a December request carries next year's number.
     await AuditLog.create(
-      [{ actorUserId: parent.id, action: "photo_gift.submit", targetType: "photo_gift_request", targetId: String(req!._id), details: { kidId, category: result.fields.category, seasonYear: win.seasonYear, mode, ...(read ? { scanned: true } : {}), barcode: Boolean(result.fields.upc), ...(win.early ? { early: true } : {}) } }],
+      [{ actorUserId: parent.id, action: "photo_gift.submit", targetType: "photo_gift_request", targetId: String(req!._id), details: { kidId, category: result.fields.category, seasonYear: win.seasonYear, mode, ...(read ? { scanned: true } : {}), barcode: Boolean(ai.upc), ...(win.early ? { early: true } : {}) } }],
       { session },
     );
     return { ok: true };

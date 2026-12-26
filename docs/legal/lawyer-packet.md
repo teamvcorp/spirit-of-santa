@@ -451,3 +451,5 @@ Also added 2026-12-26: a child may send a saved picture or a screenshot of a sho
 the shop's own pictures and an account name or delivery place on that page are ignored and never kept (not refused).
 Also added 2026-12-26: a live barcode scanner. The camera picture is read on the phone and never leaves it; only the
 barcode number is sent to us (no AI). The privacy notice says so.
+Also changed 2026-12-26: the barcode number now goes to UPCitemdb automatically when a child scans it (before: only when
+our team pressed "Find it"). Still only the number. The privacy notice says "we may send" instead of "our team may send".

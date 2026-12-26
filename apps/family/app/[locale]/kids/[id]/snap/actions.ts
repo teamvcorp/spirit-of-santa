@@ -28,10 +28,10 @@ import { requireParent } from "@/lib/parent";
  * action: it throws). The form is a client component on that route, so it knows (`useLocale`).
  */
 export type SnapMatchView = { kind: SnapMatchKind; name?: string; nameEs?: string | null; itemId?: string; waitingForPrice?: boolean };
-export type SnapState = { status: "idle" | "done" | "error"; error?: SnapError; reason?: SnapRejectReason; hint?: SnapHint; match?: SnapMatchView; nonce?: string };
+export type SnapState = { status: "idle" | "done" | "error"; error?: SnapError; reason?: SnapRejectReason; hint?: SnapHint; /** the child must now send a picture of the present for this barcode number */ upc?: string; match?: SnapMatchView; nonce?: string };
 
 // mode = which camera button (barcode first, owner 2026-12-25). Anything unknown counts as a picture of the present.
-const schema = z.object({ kidId: z.string().regex(OBJECT_ID_RE), photo: z.instanceof(Blob), mode: z.enum(SNAP_MODES).catch("product") });
+const schema = z.object({ kidId: z.string().regex(OBJECT_ID_RE), photo: z.instanceof(Blob), mode: z.enum(SNAP_MODES).catch("product"), upc: z.string().max(BARCODE_INPUT_MAX).optional().catch(undefined) });
 
 const scanSchema = z.object({ kidId: z.string().regex(OBJECT_ID_RE), upc: z.string().min(1).max(BARCODE_INPUT_MAX) });
 
@@ -39,18 +39,20 @@ export async function snapAction(_prev: SnapState, fd: FormData): Promise<SnapSt
   const parent = await requireParent();
   const ip = clientIp(await headers());
   let r: SnapResult;
-  if (fd.has("upc")) {
+  let upc: string | undefined; // the unknown barcode this picture belongs to (see "needPicture" in submitSnap)
+  if (!fd.has("photo")) {
     const scan = scanSchema.safeParse({ kidId: fd.get("kidId"), upc: fd.get("upc") });
     if (!scan.success) return { status: "error", error: "badPhoto", nonce: randomUUID() };
     r = await submitSnap(parent, scan.data.kidId, { scanned: scan.data.upc }, { ip, mode: "barcode" });
   } else {
-    const parsed = schema.safeParse({ kidId: fd.get("kidId"), photo: fd.get("photo"), mode: fd.get("mode") });
+    const parsed = schema.safeParse({ kidId: fd.get("kidId"), photo: fd.get("photo"), mode: fd.get("mode"), upc: fd.get("upc") ?? undefined });
     if (!parsed.success) return { status: "error", error: "badPhoto", nonce: randomUUID() };
-    r = await submitSnap(parent, parsed.data.kidId, parsed.data.photo, { ip, mode: parsed.data.mode });
+    r = await submitSnap(parent, parsed.data.kidId, parsed.data.photo, { ip, mode: parsed.data.mode, upc: parsed.data.upc });
+    upc = parsed.data.upc;
   }
   // Refresh on EVERY answer: a refused picture may also use one of today's tries, so "N more today" must update.
   refresh(); // + the wish list's "checking" tile + free slots
-  if (!r.ok) return { status: "error", error: r.error, reason: r.reason, hint: r.hint, nonce: randomUUID() };
+  if (!r.ok) return { status: "error", error: r.error, reason: r.reason, hint: r.hint, upc: r.upc ?? upc, nonce: randomUUID() };
   if (!r.match) return { status: "done", nonce: randomUUID() };
   // Copy field by field (never spread the service answer into the browser): only what the screen needs.
   const m = r.match;

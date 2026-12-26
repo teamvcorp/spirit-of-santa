@@ -410,3 +410,12 @@ check with made-up pictures: 2 shop pages accepted with the right name, 1 letter
   (`Snap.errors.hints`). A refused picture WITH a hint gives the child's daily try back; the family's 10 a day still counts.
 - Test: `scripts/e2e/browser-snap-scan.ts` (fake camera file with a real UPC; runs in the closed week). Not proven by
   tests: focus and light on a real phone.
+
+### Barcodes are identified while the child still holds the box (owner 2026-12-26)
+Owner: "the upc should be checked in real time ... if it is not found in the moment we should prompt for a picture".
+- `identifyUpc` (packages/families/src/upc-identify.ts): Elf Shop toy → an earlier request's answer → one UPCitemdb lookup
+  (shared limits 5 a minute, 90 a day). Found = saved with `ai.upcTitle` (the admin sees it at once).
+- Unknown, limit reached or their site down = NOTHING saved, answer "needPicture"; the child sends a picture of the
+  present, and the request holds the name AND the scanned number. So no request exists that nobody can identify.
+- The database's words are never shown to the child (third-party text, sometimes wrong): admin hint only.
+- If many children get "take a picture" for ordinary toys, the free 90 a day is used up: see docs/vendor/upcitemdb.md.

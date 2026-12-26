@@ -2577,3 +2577,4 @@ dollars per gift, but let that amount be set and changed in admin".
 - **Live barcode scanner (2026-12-26)**: `packages/lib/src/barcode-scan.ts` (pure reader, tests `barcode-scan.test.ts`),
   `kids/[id]/snap/barcode-scanner.tsx` (camera UI), `submitSnap(..., { scanned })`, `SNAP_HINTS` (what to fix), E2E
   `scripts/e2e/browser-snap-scan.ts <familyUrl> [shots]`. Details: docs/plans/photo-gifts.md end.
+- **Real-time barcode check (2026-12-26)**: `packages/families/src/upc-identify.ts`, `submitSnap` step 4c, error `needPicture`.

@@ -53,14 +53,14 @@ async function Content({ params }: { params: PageProps<"/[locale]/kids/[id]/snap
       ) : (
         <>
           <p className="mb-2 text-sm">{t("tip")}</p>
+          <SnapForm kidId={kidId} leftToday={status.leftToday} paused={status.block === "tooMany" || status.block === "full" ? status.block : status.leftToday === 0 ? "limit" : null} />
           {status.early ? (
-            <p className="mb-4 text-sm font-semibold" data-testid="snap-early-note">
+            <p className="mt-4 text-sm font-semibold" data-testid="snap-early-note">
               {t("early.note")}
             </p>
           ) : (
-            <p className="mb-4 text-sm text-muted">{t("lastDay", { date: formatLongDate(startOfDayInZone(status.lastDay), locale) })}</p>
+            <p className="mt-4 text-sm text-muted">{t("lastDay", { date: formatLongDate(startOfDayInZone(status.lastDay), locale) })}</p>
           )}
-          <SnapForm kidId={kidId} leftToday={status.leftToday} paused={status.block === "tooMany" || status.block === "full" ? status.block : status.leftToday === 0 ? "limit" : null} />
         </>
       )}
       {/* Owner wording (EN+ES), always on the snap screen. Small print UNDER the buttons since 2026-12-26: in bold at the

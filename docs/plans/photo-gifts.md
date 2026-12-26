@@ -393,3 +393,9 @@ Owner: a PC was refused ("can't be a present"): "that determination is for admin
 - VISION_MAX_TOKENS 600 → 2000 (a cut-off answer read as "unsure").
 - Privacy notice + opt-in notice reworded EN/ES to match; versions NOT bumped (a bump pauses the feature for every child).
 - Real AI check (4 made-up barcode pictures: close-up, tilted wordy PC box, small, upside down): 4 of 4 read correctly.
+
+### Gallery button (owner 2026-12-26: "kids want to access photo gallery ... using screen shots of things they found online")
+Third button `snap-input-gallery` = a file input WITHOUT `capture` (that attribute forces the camera). Mode "product".
+The prompt treats a shop-page screenshot as its ONE main product and ignores suggested products, people in the shop's
+own pictures and account / delivery names (never copied). A letter with a name and address is still refused. Real AI
+check with made-up pictures: 2 shop pages accepted with the right name, 1 letter refused. Notices reworded EN/ES.

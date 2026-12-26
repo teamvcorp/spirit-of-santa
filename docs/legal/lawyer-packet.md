@@ -447,3 +447,5 @@ The privacy and opt-in notices now say: from a barcode picture we keep only the 
 (before: every picture showing a person or personal writing was refused; that now applies to pictures of the present
 itself). The picture is still sent once and never stored by us. The AI no longer refuses a product as "not allowed": it
 warns our team, who decide. Question: does this wording change need a new notice version (parents confirm again)?
+Also added 2026-12-26: a child may send a saved picture or a screenshot of a shop's page. The notices say that people in
+the shop's own pictures and an account name or delivery place on that page are ignored and never kept (not refused).

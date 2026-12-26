@@ -137,14 +137,24 @@ export function SnapForm({ kidId, leftToday, paused }: { kidId: string; leftToda
             {t("chooseBarcode")}
             <input type="file" name="photo" accept="image/*" capture="environment" className="sr-only" disabled={busy} onChange={(e) => onPick(e, "barcode")} data-testid="snap-input-barcode" />
           </label>
-          <p className="text-sm" data-testid="snap-barcode-hint">
-            {t("barcodeHint")}
-          </p>
           {/* 2. No box, no barcode: a picture of the present itself still works. */}
           <label className={buttonClass("secondary", busy ? "pointer-events-none self-start opacity-60" : "self-start cursor-pointer")}>
             {t("choosePresent")}
             <input type="file" name="photo" accept="image/*" capture="environment" className="sr-only" disabled={busy} onChange={(e) => onPick(e, "product")} data-testid="snap-input" />
           </label>
+          {/* 3. A saved picture or a screenshot of something found online (owner 2026-12-26, kids' feedback). Same as 2, but
+              WITHOUT `capture`: that attribute is what forces the phone's camera open instead of the photo gallery. */}
+          <label className={buttonClass("secondary", busy ? "pointer-events-none self-start opacity-60" : "self-start cursor-pointer")}>
+            {t("chooseGallery")}
+            <input type="file" name="photo" accept="image/*" className="sr-only" disabled={busy} onChange={(e) => onPick(e, "product")} data-testid="snap-input-gallery" />
+          </label>
+          {/* The words come after ALL the buttons: on a phone the third button was hidden behind the bottom menu. */}
+          <p className="text-sm" data-testid="snap-barcode-hint">
+            {t("barcodeHint")}
+          </p>
+          <p className="text-sm" data-testid="snap-gallery-hint">
+            {t("galleryHint")}
+          </p>
           <p className="text-sm text-muted" data-testid="snap-left" data-left={leftToday}>
             {t("left", { count: leftToday })}
           </p>

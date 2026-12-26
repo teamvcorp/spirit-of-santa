@@ -26,8 +26,10 @@ export const AUDIT_ACTIONS = [
   "photo_gift.optout",
   "photo_gift.max_price",
   "photo_gift.submit",
-  // Reserved for the barcode match (docs/plans/upc-match.md Part B, not built yet): a snapped barcode matched an Elf
-  // Shop item. Details = ids, enums and booleans only, NEVER the barcode number.
+  // The barcode match (docs/plans/upc-match.md Part B; @repo/families/snap-match): a child's snapped barcode matched an
+  // Elf Shop item and that toy went on the wish list as an ordinary Kids' favorite (no request row). Target = the kid.
+  // Details = ids, enums and booleans only (outcome, itemId, wishListItemId, seasonYear, mode, barcode,
+  // waitingForPrice), NEVER the barcode number or the AI's words.
   "photo_gift.match",
   "photo_gift.ai_reject",
   "photo_gift.find",

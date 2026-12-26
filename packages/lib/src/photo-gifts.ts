@@ -186,7 +186,16 @@ export type SnapRejectReason = (typeof SNAP_REJECT_REASONS)[number];
 /**
  * Barcode first (owner 2026-12-25): which camera button the child used. "barcode" = the stripes with numbers on the
  * box (preferred: one number = one exact product, easy for the admin to verify), "product" = the present itself.
- * Recorded on the audit row only; the server treats both pictures by the same rules.
+ *
+ * NOT audit-only any more (docs/plans/upc-match.md Part B): the mode is recorded on the audit row AND it decides
+ * whether the barcode shortcut may run (`mayMatchBarcode` below). Only the "barcode" button can take the shortcut
+ * (a snapped barcode that is already on an Elf Shop toy puts that toy straight on the wish list). The "product" button
+ * ALWAYS skips it and goes to the admin queue as before.
+ * Teaching note: `mode` comes from the browser, and the house rule is "never trust client values". It is safe here
+ * because of which way a lie can push: saying "product" only ever picks the careful path (a person checks), and
+ * saying "barcode" gains nothing by itself: the number still has to be read from the picture by the server's AI call,
+ * pass the check digit, and equal a number an admin saved on exactly one Elf Shop item. The client never sends the
+ * number or an item id. Every other rule (limits, consent, slots, money) is the same for both buttons.
  */
 export const SNAP_MODES = ["barcode", "product"] as const;
 export type SnapMode = (typeof SNAP_MODES)[number];
@@ -301,6 +310,55 @@ export function snapSeason(state: Pick<SeasonState, "phase" | "dates" | "year">,
   // A reset stuck past the last snap day (should never happen) must not keep snapping open into the freeze.
   if (state.phase === "resetting") return { open: now.getTime() < win.closesAt.getTime(), early: true, seasonYear: state.year, lastDay: win.lastDay };
   return { open: win.open, early: false, seasonYear: state.year, lastDay: win.lastDay };
+}
+
+/**
+ * Barcode match (docs/plans/upc-match.md Part B, owner 2026-12-25: "when a toy is added to the gift shop it stays
+ * there, snap gift follow same rules as others"): MAY this snap try the shortcut "the barcode is already on an Elf
+ * Shop toy, so put that toy on the list like an ordinary Add tap"? → the checked barcode number to look up, or null.
+ *
+ * Pure, and deliberately narrow. ALL of these must hold:
+ *  - the child used the BARCODE button (`mode`, see SNAP_MODES for why trusting it is the careful side);
+ *  - the season phase is "open" (not the December freeze, the closed week or the Jan 1 reset);
+ *  - the snap window is open (`open`), and it is NOT an early snap (`early`: that picture is for NEXT Christmas and
+ *    nothing may go on a list or move Christmas Magic before that season opens);
+ *  - the number passes `checkedBarcode` again (12 or 13 digits + check digit; the ONE canonical spelling).
+ * null = no shortcut: the snap is saved as today's `pending_admin` request, unchanged. This function only says "may
+ * try": whether a toy holds the number, and every Christmas Magic / slot / parent-maximum rule, is decided later by
+ * the server (@repo/families/snap-match + the wish-list engine).
+ */
+export function mayMatchBarcode(s: { mode: SnapMode; phase: SeasonState["phase"]; open: boolean; early: boolean; upc: unknown }): string | null {
+  if (s.mode !== "barcode" || s.phase !== "open" || !s.open || s.early) return null;
+  return checkedBarcode(s.upc);
+}
+
+/** What a barcode match tells the child's snap screen (fixed kinds; see @repo/families/snap-match `SnapMatch`). */
+export const SNAP_MATCH_KINDS = ["added", "listed", "inShop"] as const;
+export type SnapMatchKind = (typeof SNAP_MATCH_KINDS)[number];
+
+/**
+ * PURE: what the wish-list engine's answer to the matched add means for the snap. null = "no shortcut": the snap is
+ * saved as the normal `pending_admin` request.
+ *  - ok                                   → "added"  (the toy is on the list; no request is saved)
+ *  - alreadyListed                        → "listed" (the toy, or the child's own copy of it, is already there)
+ *  - notEnoughMagic · overParentMax · cap → "inShop" (ordinary reasons a child's own Add tap would meet too: the toy's
+ *    gift page explains each one and has the Add button; nothing is stored)
+ *  - anything else (notFound, seasonNotOpen, itemUnavailable, soldOut, noPoints, or an engine answer added later
+ *    that this list does not know) → null. An unknown answer goes to a person: that is the careful side.
+ * It takes the error as a plain string on purpose, so this package does not depend on the engine's types.
+ */
+export function barcodeMatchOutcome(add: { ok: true } | { ok: false; error: string }): SnapMatchKind | null {
+  if (add.ok) return "added";
+  switch (add.error) {
+    case "alreadyListed":
+      return "listed";
+    case "notEnoughMagic":
+    case "overParentMax":
+    case "cap":
+      return "inShop";
+    default:
+      return null;
+  }
 }
 
 /**

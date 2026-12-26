@@ -161,3 +161,58 @@ test("barcode first: checkedBarcode keeps only 12/13 digits with the right GS1 c
   for (const n of ["036000291452", "4006381333931", "9780306406157"]) assert.equal(checkedBarcode(checkedBarcode(n)), n);
   assert.equal(barcodeOnlyName("036000291452"), "UPC 036000291452");
 });
+
+// ── Barcode match (docs/plans/upc-match.md Part B) ──────────────────────────────────────────────────────────────────
+
+test("barcode match: mayMatchBarcode gives the number ONLY for the barcode button, an open season, an open window, not early", async () => {
+  const { mayMatchBarcode } = await import("../src/photo-gifts.ts");
+  const ok = { mode: "barcode", phase: "open", open: true, early: false, upc: "036000291452" } as const;
+  assert.equal(mayMatchBarcode(ok), "036000291452");
+  // The ONE canonical spelling comes out, whatever spelling went in (EAN-13 "0" + UPC-A, gaps, dashes).
+  assert.equal(mayMatchBarcode({ ...ok, upc: "0036000291452" }), "036000291452");
+  assert.equal(mayMatchBarcode({ ...ok, upc: "0 36000 29145 2" }), "036000291452");
+  assert.equal(mayMatchBarcode({ ...ok, upc: "4006381333931" }), "4006381333931");
+  // The "picture of the present" button NEVER takes the shortcut, even with a perfect number.
+  assert.equal(mayMatchBarcode({ ...ok, mode: "product" }), null);
+  // Every phase but "open": the December freeze, the closed week, the Jan 1 reset.
+  for (const phase of ["frozen", "closed", "resetting"] as const) assert.equal(mayMatchBarcode({ ...ok, phase }), null, phase);
+  // Season open but the snap window is over (after the last snap day).
+  assert.equal(mayMatchBarcode({ ...ok, open: false }), null);
+  // An early snap (for NEXT Christmas) never matches, whatever else is true.
+  assert.equal(mayMatchBarcode({ ...ok, early: true }), null);
+  assert.equal(mayMatchBarcode({ ...ok, phase: "closed", early: true }), null);
+  // No number, or one that fails the check: no shortcut.
+  for (const upc of [undefined, null, "", "036000291453", "03600029145", "03600029145212", "000000000000", "03600029145a", 36000291452, { $ne: "" }])
+    assert.equal(mayMatchBarcode({ ...ok, upc }), null, String(upc));
+});
+
+test("barcode match: mayMatchBarcode agrees with snapSeason on real season states (never in the early window or the freeze)", async () => {
+  const { mayMatchBarcode, snapSeason } = await import("../src/photo-gifts.ts");
+  const { resolveSeason } = await import("../src/season.ts");
+  const at = (iso: string) => {
+    const now = new Date(iso);
+    const state = resolveSeason(now, { prevResetDone: true });
+    const win = snapSeason(state, now);
+    return mayMatchBarcode({ mode: "barcode", phase: state.phase, open: win.open, early: win.early, upc: "036000291452" });
+  };
+  assert.equal(at("2026-06-15T18:00:00Z"), "036000291452"); // open season, snap window open
+  assert.equal(at("2026-11-20T18:00:00Z"), null); // open season, but after the last snap day (Nov 15)
+  assert.equal(at("2026-12-10T18:00:00Z"), null); // December freeze
+  assert.equal(at("2026-12-27T18:00:00Z"), null); // closed week: early snaps, for next Christmas
+  const jan1 = new Date("2027-01-01T18:00:00Z");
+  const resetting = resolveSeason(jan1, { prevResetDone: false });
+  const win = snapSeason(resetting, jan1);
+  assert.equal(win.early, true);
+  assert.equal(mayMatchBarcode({ mode: "barcode", phase: resetting.phase, open: win.open, early: win.early, upc: "036000291452" }), null); // Jan 1 reset still running
+});
+
+test("barcode match: barcodeMatchOutcome maps the engine's answer (unknown answers go to a person)", async () => {
+  const { barcodeMatchOutcome, SNAP_MATCH_KINDS } = await import("../src/photo-gifts.ts");
+  assert.deepEqual([...SNAP_MATCH_KINDS], ["added", "listed", "inShop"]);
+  assert.equal(barcodeMatchOutcome({ ok: true }), "added");
+  assert.equal(barcodeMatchOutcome({ ok: false, error: "alreadyListed" }), "listed");
+  // Ordinary reasons a child's own Add tap meets too: nothing stored, the gift page explains.
+  for (const error of ["notEnoughMagic", "overParentMax", "cap"]) assert.equal(barcodeMatchOutcome({ ok: false, error }), "inShop", error);
+  // Everything else is "no shortcut": the snap is saved as a normal request.
+  for (const error of ["notFound", "seasonNotOpen", "itemUnavailable", "soldOut", "noPoints", "somethingNew", ""]) assert.equal(barcodeMatchOutcome({ ok: false, error }), null, error);
+});

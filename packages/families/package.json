@@ -18,6 +18,7 @@
     "./notifications": "./src/notifications.ts",
     "./digest": "./src/digest.ts",
     "./photo-gifts": "./src/photo-gifts.ts",
+    "./snap-match": "./src/snap-match.ts",
     "./photo-gift-admin": "./src/photo-gift-admin.ts",
     "./elf-shop": "./src/elf-shop.ts",
     "./soft-price": "./src/soft-price.ts",

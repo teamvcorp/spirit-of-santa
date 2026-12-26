@@ -10,8 +10,9 @@ Dates below are the defaults; an admin can move the freeze date (Nov 1 – Dec 3
 Current text versions (shown at the top of each page; bump after any change you request):
 - Privacy policy: `2026-12-05b` (spiritofsanta.com/privacy; + "Snap a Gift" section, PENDING your review, see 5c)
 - Parental consent + children's privacy notice: `2026-12-05b` (accepted at sign-up; the notice now includes "Snap a Gift")
-- Terms of service: `2026-12-25` (spiritofsanta.com/terms; + "Snap a Gift" section, PENDING your review; + the
-  "prices can change until fully funded" paragraph in that section, PENDING your review, see 5f)
+- Terms of service: `2026-12-25b` (spiritofsanta.com/terms; + "Snap a Gift" section, PENDING your review; + the
+  "prices can change until fully funded" paragraph in that section, PENDING your review, see 5f; + the "a picture of
+  a product already in the Elf Shop needs no new check" sentence, PENDING your review, see 5h)
 - Snap a Gift per-child opt-in notice (parent area, behind the PIN): `snap-2026-12-05b` (PENDING your review)
 - Store discount and guarantee agreement: `2026-11-07` (accepted by stores at sign-up)
 - Text-message consent: `sms-2026-11-06b` (registered with the carriers)
@@ -364,6 +365,56 @@ Points to note (please check):
 - The Terms version is now 2026-12-25 (one version for soft prices + gift wrapping + review fixes; set to the real release date at push time; display only, no forced re-accept), same question as 5f.4.
 
 No new personal data: the family's choice is one yes/no value on the family record; the audit record holds on/off only.
+
+## 5h. Snap a Gift: a barcode picture of a toy already in the Elf Shop is added without a new check (new 2026-12-26, built on a branch, NOT yet live; plan docs/plans/upc-match.md Part B)
+
+**What is new.** Until now every picture a child sent became a request that a person on our team checked. Now there
+is ONE exception, decided by the owner on 2026-12-25 ("when a toy is added to the gift shop it stays there; a
+snapped gift follows the same rules as the others").
+
+How it works, in plain words:
+1. Our team can save a product's barcode number on a toy in our own Elf Shop. Only an admin can do that, and only
+   for a toy the team already checked (banned categories, age, recall check, price) when it was put in the shop.
+2. When a child uses the "picture of the barcode" button and the number read from the picture is saved on exactly
+   ONE Elf Shop toy that is on sale and in stock, that toy goes on the child's wish list at once. No person looks at
+   that picture's result first, and the parent is not asked to confirm.
+3. It is the same as the child tapping "Add" on that toy in the gift browser, with the same rules: the child's
+   Christmas Magic must already cover the whole price (plus wrapping, if the family uses it) from payments at least
+   7 days old, never above the parent's highest price, within the gift limit. If a rule says no, nothing is added and
+   nothing is stored; the child is shown the toy's page.
+4. It still needs the parent's Snap a Gift opt-in for that child (current wording) and our on/off switch, checked at
+   the moment of the add. It never happens in the December freeze or for the early pictures sent from December 26
+   for next Christmas. The "picture of the present" button never uses it.
+5. The parent gets the same "a present is on the wish list" email as for a present our team approved.
+6. What we keep for such a picture is LESS than for a normal one: no request record, no barcode number and none of
+   the AI's product words; only the wish-list entry (like any gift) and one audit record with ids. The picture
+   itself is never kept, as before.
+
+**New wording (EN + ES, source `Terms.sections.snap` in `apps/family/messages/*.json`), PENDING YOUR REVIEW:**
+- Replaced: "Our team checks every request." → "Our team checks every product before it goes in the Elf Shop or on a
+  wish list. A picture of a product that is already in the Elf Shop can put that present on the wish list without a
+  new check."
+- Changed: "We check product recalls before we approve a present." → "We check product recalls before we approve a
+  present or add it to the Elf Shop."
+- Spanish: "Nuestro equipo revisa cada producto antes de que entre en la Tienda de los duendes o en una lista de
+  deseos. La foto de un producto que ya está en la Tienda de los duendes puede agregar ese regalo a la lista de deseos
+  sin una nueva revisión." and "… antes de aprobar un regalo o de agregarlo a la Tienda de los duendes."
+- The Terms version is now `2026-12-25b`. It is display only: the number is printed at the top of /terms and nobody
+  is asked to accept the Terms again.
+- NOT changed: the privacy policy, the parental consent notice and the per-child Snap a Gift opt-in notice
+  (`snap-2026-12-05b`). Changing the opt-in notice would pause Snap a Gift for every child until each parent
+  confirms again.
+
+Questions:
+1. Is the new Terms sentence accurate and enough, given that the recall check and the "right for this age" check for
+   such a toy were made when it entered the Elf Shop (and are repeated by our daily job for price and stock only),
+   not again for each child? The age check in particular is per PRODUCT here, not per CHILD.
+2. Must the parent's per-child opt-in notice say that a barcode picture can put a present on the list without a
+   person checking that picture (a new opt-in version, which pauses the feature until each parent confirms), or is
+   the Terms sentence plus the existing notice enough?
+3. A present added this way is normally fully funded and secured at once, and the Terms say a secured present is not
+   refunded as cash. Is the email to the parent after the fact enough, or should the parent approve first?
+4. Does the privacy policy need a sentence for this case, although less is stored than the policy describes?
 
 ## 6. Store agreement
 

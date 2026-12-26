@@ -4,6 +4,10 @@
  * session, NO PIN: owner 2026-12-05). A Server Action is a public POST endpoint, so EVERY rule is re-checked in
  * @repo/families/photo-gifts (ownership, kill switch, opt-in, season + last snap day, slots, daily limits, size/type).
  * Zod here only checks the shape. The photo is passed straight to the service and never stored.
+ *
+ * Barcode match (docs/plans/upc-match.md Part B): the answer may carry `match` = the snapped barcode is a toy already
+ * in the Elf Shop. The form sends NO barcode number and NO item id: the number is read from the picture on the server,
+ * and the item id in the answer comes from the server's own lookup.
  */
 import { randomUUID } from "node:crypto";
 import { headers } from "next/headers";
@@ -12,10 +16,19 @@ import { z } from "zod";
 import { clientIp } from "@repo/auth/rate-limit";
 import { submitSnap, type SnapError } from "@repo/families/photo-gifts";
 import { OBJECT_ID_RE } from "@repo/lib/ids";
-import { SNAP_MODES, type SnapRejectReason } from "@repo/lib/photo-gifts";
+import { SNAP_MODES, type SnapMatchKind, type SnapRejectReason } from "@repo/lib/photo-gifts";
 import { requireParent } from "@/lib/parent";
 
-export type SnapState = { status: "idle" | "done" | "error"; error?: SnapError; reason?: SnapRejectReason; nonce?: string };
+/**
+ * What the snap screen may show about a barcode match: the fixed kind, the Elf Shop item's own PUBLIC names
+ * (admin-typed; the gift browser shows them to every family), and the item id for the link to its gift page (only for
+ * "inShop"). Never the AI's words, never the barcode number.
+ * Both names are sent and the FORM picks one by the page's language. Teaching note: a Server Action cannot ask "which
+ * language is this page?" here (the locale comes from the route, and next/root-params refuses to be read inside an
+ * action: it throws). The form is a client component on that route, so it knows (`useLocale`).
+ */
+export type SnapMatchView = { kind: SnapMatchKind; name?: string; nameEs?: string | null; itemId?: string; waitingForPrice?: boolean };
+export type SnapState = { status: "idle" | "done" | "error"; error?: SnapError; reason?: SnapRejectReason; match?: SnapMatchView; nonce?: string };
 
 // mode = which camera button (barcode first, owner 2026-12-25). Anything unknown counts as a picture of the present.
 const schema = z.object({ kidId: z.string().regex(OBJECT_ID_RE), photo: z.instanceof(Blob), mode: z.enum(SNAP_MODES).catch("product") });
@@ -28,5 +41,10 @@ export async function snapAction(_prev: SnapState, fd: FormData): Promise<SnapSt
   // Refresh on EVERY answer: a refused picture also uses one of today's tries, so "N more today" must update.
   refresh(); // + the wish list's "checking" tile + free slots
   if (!r.ok) return { status: "error", error: r.error, reason: r.reason, nonce: randomUUID() };
-  return { status: "done", nonce: randomUUID() };
+  if (!r.match) return { status: "done", nonce: randomUUID() };
+  // Copy field by field (never spread the service answer into the browser): only what the screen needs.
+  const m = r.match;
+  if (m.kind === "listed") return { status: "done", match: { kind: "listed" }, nonce: randomUUID() };
+  if (m.kind === "inShop") return { status: "done", match: { kind: "inShop", name: m.name, nameEs: m.nameEs, itemId: m.itemId }, nonce: randomUUID() };
+  return { status: "done", match: { kind: "added", name: m.name, nameEs: m.nameEs, waitingForPrice: m.waitingForPrice }, nonce: randomUUID() };
 }

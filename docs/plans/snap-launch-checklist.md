@@ -42,6 +42,11 @@ Tick in order. The kill switch is the LAST step.
 ## 4. Lawyer (docs/legal/lawyer-packet.md §5c)
 - [ ] COPPA: child-taken photo, per-child parent opt-in, is a PARENT_CONSENT_VERSION re-consent needed.
 - [ ] Anthropic as service provider; retention vs ZDR; DPA.
+- [ ] **Barcode match (new 2026-12-26, lawyer-packet §5h; plan docs/plans/upc-match.md Part B):** the Terms no longer
+      say "Our team checks every request". New sentence: "Our team checks every product before it goes in the Elf Shop
+      or on a wish list. A picture of a product that is already in the Elf Shop can put that present on the wish list
+      without a new check." (Terms version `2026-12-25b`, display only). Lawyer to confirm the sentence, and whether
+      the parent's opt-in notice must say it too (that would be a new opt-in version = every parent confirms again).
 - [ ] Wording: Privacy "Snap a Gift" (2026-12-05), Terms "Snap a Gift" (2026-12-05), the parent's opt-in notice
       (`snap-2026-12-05b`), the snap page disclosure + "we never keep your picture" line. Any change = new version strings.
 - [ ] Buyer of record: sales tax, product liability, holding goods until December, retailer terms.

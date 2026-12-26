@@ -1230,9 +1230,8 @@ bottom of the spec. Charity on receipts = The Von Der Becke Academy Corp (EIN 46
     HINT: shown to the admin (`barcode-says`, row `ai-upc-title`) and used as the product words of the AI search for a barcode-only
     picture. Never sets price, link or approval. Dev/E2E: `fakeLookupUpc` under SOS_FAKE_VISION=1.
 - **BARCODE ON ELF SHOP ITEMS (Part A) (DONE, branch upc-match, owner 2026-12-25; plan docs/plans/upc-match.md):**
-  - What it is: an admin can save a product's barcode number on a PUBLIC Elf Shop item. Nothing a child or parent
-    sees reads it yet. Part B (a child's barcode snap matching a shop item and going straight onto the wish list:
-    `submitSnap`, child copy, Terms, TERMS_VERSION) is NOT built.
+  - What it is: an admin can save a product's barcode number on a PUBLIC Elf Shop item. Part B (BARCODE MATCH, the
+    next entry) is what reads it for a child.
   - Model: `Item.upc` (optional String, `PHOTO_AI_UPC_RE`; always a `checkedBarcode` result). PUBLIC house items
     only; no child / request id; NO index (lookups filter storeId + seasonYear first). Jan 1 copy carries it:
     `carryOverFields` AND the `.select(...)` in catalog-rollover.ts `copyElfShopCatalog` (both are explicit field
@@ -1259,8 +1258,10 @@ bottom of the spec. Charity on receipts = The Von Der Becke Academy Corp (EIN 46
     barcodeHeld / barcodeBound.*, Shop.barcode* + rowErrors/errors.barcodeTaken|barcodeInvalid, Audit labels.
     `BARCODE_INPUT_MAX` 20 (@repo/lib/photo-gifts).
   - Gotchas: the approve form unmounts after a successful approval (the row leaves the list), so the `barcode-bound`
-    note is rarely seen: the queue line and /shop are what the admin relies on. The copy deliberately does NOT promise
-    "children get it at once" (Part B is not live). Clearing a barcode on /shop is the remedy for a wrong binding.
+    note is rarely seen: the queue line and /shop are what the admin relies on. Since Part B the three admin texts
+    (PhotoGifts.bindBarcode, Shop.barcodeHint, Shop.barcodeRowHint) say exactly what a saved number does: a child who
+    sends a picture of this barcode gets this toy on the list without an admin check. Clearing a barcode on /shop is
+    the remedy for a wrong binding (it stops matches for that toy at once).
   - Tests: packages/lib/test/photo-gifts-favorites.test.ts (addToShopSchema.upc, shopBarcodeSchema),
     photo-gifts-admin.test.ts (bindBarcode default), packages/stores/test/elf-shop-carry.test.ts. E2E:
     browser-snap-admin.ts (tick in the browser; unbinds the FIXED fake number 036000291452 at start and in finally),
@@ -1281,6 +1282,68 @@ bottom of the spec. Charity on receipts = The Von Der Becke Academy Corp (EIN 46
       `shop.barcode` { op: set, via: carry_over }; counted in the result (`barcodes`) and in `shop.carry_over`
       (`lastRunBarcodesBackfilled`).
     - `mkUpc(12)` in scripts/e2e/lib.ts makes a 12-digit UPC-A for the canonical-form checks.
+- **BARCODE MATCH (Part B) (DONE, branch upc-match-b, owner 2026-12-25; plan docs/plans/upc-match.md "As built (Part B)"):**
+  - Owner's rule: "when a toy is added to the gift shop it stays there, snap gift follow same rules as others". A
+    snapped BARCODE that is already on a toy in the Elf Shop = that child tapping "Add" on that Kids' favorite: same
+    Christmas Magic / slot / parent-maximum / price / secure rules. No admin step, no confirm tap, NO request row, no
+    private item, no per-child safety check.
+  - Where: `submitSnap` step 4b (packages/families/src/photo-gifts.ts), after the AI answer and the reject branch,
+    before the request is saved → `tryBarcodeMatch(parent, { kidId, mode, upc, now })` in NEW
+    `packages/families/src/snap-match.ts` (export `@repo/families/snap-match`). Non-null = the snap ends there
+    (`SnapResult` ok + `match`); null = step 5 (today's `pending_admin` request), unchanged.
+  - Three layers:
+    1. `mayMatchBarcode({ mode, phase, open, early, upc })` (@repo/lib/photo-gifts, pure): the number ONLY for the
+       barcode button + phase "open" + snap window open + NOT early + `checkedBarcode` passes. So never in the
+       freeze, the closed week (early snaps) or the Jan 1 reset, never for the "picture of the present" button.
+    2. `findShopItemByBarcode(houseId, seasonYear, upc)` (@repo/families/elf-shop): reads up to 2 PUBLIC holders of
+       this season of ANY status; needs EXACTLY ONE, and it must be `active` + in stock. Two holders (even if one is
+       un-shared), none, hidden, archived, sold out → null. Returns id + the item's public `name` / `nameEs`.
+    3. The add = the engine's ordinary `addToList(parent, kidId, itemId, now, { favoriteGate: snapMatchGate(upc) })`.
+       ENGINE NOT EDITED. `snapMatchGate` (read-only, inside the engine's transaction) = `favoriteGate` (kill switch
+       on + active public listing) AND the item still carries this number AND `hasCurrentSnapConsent(Kid.photoGifts)`.
+  - Outcomes (`SnapMatch`; the pure table is `barcodeMatchOutcome` in @repo/lib/photo-gifts, `SNAP_MATCH_KINDS`):
+    - `added` (engine ok): wish row for the PUBLIC item (ordinary favorite row: `soft: true`, no `photoRequestId`);
+      audit `photo_gift.match` (target kid; details outcome/itemId/wishListItemId/seasonYear/mode/barcode/
+      waitingForPrice; NEVER the number or AI text); parent email = the existing `photoGiftAdded` template through
+      `emailParentGift` (split out of `notifyParent` in photo-gift-admin.ts; key `photoGiftAdded/match/<wish id>`).
+      `waitingForPrice` = soft prices rule 7 (old price check: holds all its Magic, not secured yet).
+    - `listed`: engine `alreadyListed`, OR `alreadyAsked` (the child has an OPEN request with the same `ai.upc` this
+      season, or an `added` one whose wish row is still in a list status). Nothing stored.
+    - `inShop`: engine `notEnoughMagic` | `overParentMax` | `cap`. Nothing stored (no audit row either); the answer
+      carries the item id for a link to the existing gift page `/kids/<id>/gifts/<itemId>` (it explains why).
+    - everything else (itemUnavailable, soldOut, seasonNotOpen, notFound, noPoints, unknown, any thrown error BEFORE
+      the add) → null → normal request.
+  - Daily limits: unchanged, reserved before the AI call; a matched snap keeps its hit (a paid AI call happened).
+    The photo is still never kept.
+  - Family UI: `snap/actions.ts` `SnapState.match` (`SnapMatchView`: kind, name, nameEs, itemId for inShop,
+    waitingForPrice; copied field by field), `snap/snap-form.tsx` `snap-sent` gets `data-match` ("" | added | listed |
+    inShop) + `snap-match-link`. Copy EN+ES `Snap.matchAdded` / `matchAddedPrice` / `matchListed` / `matchInShop` /
+    `matchSee`. The child sees the Elf Shop item's PUBLIC name (already in the gift browser), never AI text or the number.
+  - Terms: `Terms.sections.snap` "Our team checks every request" → "…checks every product before it goes in the Elf
+    Shop or on a wish list. A picture of a product that is already in the Elf Shop can put that present on the wish
+    list without a new check"; recalls "…or add it to the Elf Shop". `TERMS_VERSION` "2026-12-25b" (display-only:
+    printed on /terms, nobody re-accepts). PRIVACY / PARENT_CONSENT / PHOTO_GIFTS_CONSENT versions NOT changed.
+    Lawyer packet §5h (pending), snap-launch-checklist §4.
+  - Gotchas:
+    - `mode` is now LOAD-BEARING (was audit-only). It is a client value; safe because "product" only picks the
+      careful path and "barcode" gains nothing without a server-read, check-digit-valid, admin-bound number
+      (comment at `SNAP_MODES`). The form never sends a number or an item id.
+    - Nothing AFTER a successful add may return null or throw (that would ALSO save a request for the same toy): the
+      audit write and the email each have their own try/catch.
+    - The audit row is written right after the add, NOT in its transaction (the engine has no success hook for a
+      public item and is not edited here). The wish row is the record.
+    - A Server Action can NOT call next-intl `getLocale()` here (next/root-params throws inside an action, AFTER the
+      service already ran): the action returns both names and the client form picks with `useLocale()`.
+    - No new index: the lookup rides `{ storeId, seasonYear, status }`, `alreadyAsked` rides `{ kidId, seasonYear,
+      status }`. No unique index on `upc`, so two holders are possible and simply mean "no match".
+    - Never store a public itemId on a PhotoGiftRequest; a matched snap has no request at all, so export, erase and
+      the retention clean-up needed no change.
+    - Inert in production until Jan 1 (frozen / early window) and until an item carries a number; the kill switch
+      stops it; removing the number on /shop stops it for that toy.
+  - Tests: packages/lib/test/photo-gifts.test.ts (`mayMatchBarcode` x2, `barcodeMatchOutcome`). E2E NEW
+    scripts/e2e/browser-snap-match.ts <familyUrl> (48 checks; FIXED fake number 036000291452 unbound at start and in
+    finally; opens the season with freeze AND close date in the future, so it also runs in the closed week, where
+    the older snap scripts refuse because they only move the freeze date).
 - **EARLY SNAP A GIFT: opens Dec 26 for NEXT Christmas (DONE, branch snap-early-open, owner 2026-12-25; plan docs/plans/snap-early-open.md):**
   - Rule: in the closed week (phase "closed", Dec 26-31; follows an admin-moved first closed day) and while Jan 1 waits
     for the reset (phase "resetting") an opted-in child may snap. The request is stored for the season about to open

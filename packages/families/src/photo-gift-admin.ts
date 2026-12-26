@@ -885,29 +885,45 @@ export async function parentConfirmPhotoGift(parent: Parent, rawRequestId: strin
 /**
  * Email the family's owner about one request ("added" or "please check"). Never fails the caller: the state change is
  * already committed and the parent area shows the same thing. Same idempotency key = never sent twice.
+ * The key is unchanged from before the split below (`template/request id/item id`), so no email is sent twice or lost.
  */
 async function notifyParent(reqId: string, template: "photoGiftAdded" | "photoGiftCheck"): Promise<void> {
   try {
     const req = await PhotoGiftRequest.findById(reqId).select("familyId kidId itemId").lean<{ familyId: unknown; kidId: unknown; itemId?: unknown }>();
-    if (!req) return;
-    const [fam, kid, item] = await Promise.all([
-      Family.findOne({ _id: String(req.familyId), deletionRequestedAt: null }).select("ownerUserId").lean<{ ownerUserId: unknown }>(),
-      Kid.findById(String(req.kidId)).select("firstName").lean<{ firstName: string }>(),
-      req.itemId ? Item.findById(String(req.itemId)).select("name nameEs").lean<{ name: string; nameEs?: string }>() : null,
-    ]);
-    if (!fam || !kid || !item) return;
-    const user = await User.findOne({ _id: String(fam.ownerUserId), status: "active" }).select("email locale").lean<{ email: string; locale?: string }>();
-    if (!user) return;
-    const locale: Locale = isLocale(user.locale) ? user.locale : DEFAULT_LOCALE;
-    const path = template === "photoGiftAdded" ? `/kids/${String(req.kidId)}` : "/parent";
-    await sendEmail({
-      to: user.email,
-      locale,
-      template,
-      values: { link: `${familyAppOrigin()}${localizePath(path, locale)}`, kidName: kid.firstName, itemName: locale === "es" && item.nameEs ? item.nameEs : item.name },
-      idempotencyKey: `${template}/${reqId}/${String(req.itemId)}`,
-    });
+    if (!req || !req.itemId) return;
+    await emailParentGift({ familyId: String(req.familyId), kidId: String(req.kidId), itemId: String(req.itemId), template, idempotencyKey: `${template}/${reqId}/${String(req.itemId)}` });
   } catch (e) {
     console.error(`[photo-gifts] ${template} email failed:`, e instanceof Error ? e.name : "unknown");
   }
+}
+
+/**
+ * THE one place that writes a Snap a Gift email to a parent: who gets it (the family's owner, only while the account
+ * is active and not being deleted), in which language, with which gift name and link. Split out of `notifyParent`
+ * (docs/plans/upc-match.md Part B) so a barcode MATCH, which has no request row, sends the very same "gift added"
+ * email (./snap-match.ts) instead of a second copy of this code.
+ *
+ * The gift name is the ITEM's own name (typed by an admin), never the AI's words. `idempotencyKey` is the caller's:
+ * the same key is never sent twice (Resend keeps it for 24 hours).
+ * It THROWS when the send fails: every caller wraps it in its own try/catch, because an email must never undo or hide
+ * a change that is already saved. Outside production the email is printed, not sent (@repo/email).
+ */
+export async function emailParentGift(v: { familyId: string; kidId: string; itemId: string; template: "photoGiftAdded" | "photoGiftCheck"; idempotencyKey: string }): Promise<void> {
+  const [fam, kid, item] = await Promise.all([
+    Family.findOne({ _id: v.familyId, deletionRequestedAt: null }).select("ownerUserId").lean<{ ownerUserId: unknown }>(),
+    Kid.findById(v.kidId).select("firstName").lean<{ firstName: string }>(),
+    Item.findById(v.itemId).select("name nameEs").lean<{ name: string; nameEs?: string }>(),
+  ]);
+  if (!fam || !kid || !item) return;
+  const user = await User.findOne({ _id: String(fam.ownerUserId), status: "active" }).select("email locale").lean<{ email: string; locale?: string }>();
+  if (!user) return;
+  const locale: Locale = isLocale(user.locale) ? user.locale : DEFAULT_LOCALE;
+  const path = v.template === "photoGiftAdded" ? `/kids/${v.kidId}` : "/parent";
+  await sendEmail({
+    to: user.email,
+    locale,
+    template: v.template,
+    values: { link: `${familyAppOrigin()}${localizePath(path, locale)}`, kidName: kid.firstName, itemName: locale === "es" && item.nameEs ? item.nameEs : item.name },
+    idempotencyKey: v.idempotencyKey,
+  });
 }

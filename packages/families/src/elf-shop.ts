@@ -23,8 +23,9 @@
  * BARCODES (owner 2026-12-25, docs/plans/upc-match.md Part A): a public item may carry the product's barcode number
  * (`Item.upc`). It is written ONLY by an explicit admin act, three ways: the tick on the approve form
  * (shareApprovedInSession → bindBarcodeInSession), the optional box on "Add to shop" (addToShop), and Set / Clear on
- * /shop (setShopBarcode). One number sits on at most one public item per season (barcodeHolder). Nothing a child or a
- * parent sees reads the field yet.
+ * /shop (setShopBarcode). One number sits on at most one public item per season (barcodeHolder).
+ * Part B (2026-12-26): a child's BARCODE snap reads the field through `findShopItemByBarcode` (exactly one holder, and
+ * it must be on sale and in stock); ./snap-match.ts then adds that toy like an ordinary Kids' favorite tap.
  */
 import "server-only";
 import { z } from "zod";
@@ -206,6 +207,36 @@ export async function bindBarcodeInSession(
   if (r.modifiedCount !== 1) return "kept";
   await AuditLog.create([{ actorUserId: v.adminId, action: "shop.barcode", targetType: "item", targetId: v.itemId, details: { op: "set", via: v.via, ...(v.requestId ? { requestId: v.requestId } : {}) } }], { session });
   return "bound";
+}
+
+/**
+ * Barcode match (docs/plans/upc-match.md Part B): THE Elf Shop toy a child's snapped barcode stands for, or null.
+ * `upc` MUST be a `checkedBarcode` result (a plain digits string, used as an equality value, never as an operator).
+ *
+ * The rule is "exactly one, and on sale":
+ *  1. count every PUBLIC house item of this season that holds the number, whatever its status (the same set
+ *     `barcodeHolder` protects). Zero → null. TWO OR MORE → null, even if only one of them is on sale: two holders
+ *     mean one of the two bindings may be wrong, and a person must sort it out on /shop first;
+ *  2. the one holder must be "active" (not hidden by a flagged price, not un-shared/archived) and in stock.
+ * null always means "no shortcut": the snap goes to the admin queue as before, so nothing is lost.
+ *
+ * It returns the item's own public names too. They are the admin-typed listing names the gift browser already shows
+ * every family, so the child's snap screen may show them. They are NEVER the AI's words and never the number.
+ *
+ * No new index (owner rule for this slice): the filter starts with storeId + seasonYear, so it rides the existing
+ * `{ storeId, seasonYear, status }` index and scans only this season's house items. `limit(2)` is all "exactly one"
+ * needs. This is only a first look outside any transaction: the add itself re-checks the item inside the wish-list
+ * engine's transaction (still active, still public, still carries this number: ./snap-match.ts `snapMatchGate`).
+ */
+export async function findShopItemByBarcode(houseId: string, seasonYear: number, upc: string): Promise<{ id: string; name: string; nameEs: string | null } | null> {
+  const rows = await Item.find({ storeId: houseId, seasonYear, upc, ...PUBLIC() })
+    .limit(2)
+    .select("status inventory name nameEs")
+    .lean<{ _id: unknown; status: string; inventory?: number | null; name: string; nameEs?: string | null }[]>();
+  if (rows.length !== 1) return null;
+  const it = rows[0]!;
+  if (it.status !== "active" || (it.inventory ?? 0) <= 0) return null;
+  return { id: String(it._id), name: it.name, nameEs: it.nameEs || null };
 }
 
 // ── Sharing an approved photo gift (inside approvePhotoGift's transaction) ───────────────────────────────────────

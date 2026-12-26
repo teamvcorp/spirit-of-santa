@@ -8,7 +8,7 @@
  * Nothing is shown back (no preview): the picture is never kept, here or on the server.
  */
 import { startTransition, useActionState, useState } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { PHOTO_GIFT_MAX_EDGE_PX } from "@repo/lib/limits";
 import type { SnapMode } from "@repo/lib/photo-gifts";
 import { Alert } from "@repo/ui/alert";
@@ -45,7 +45,12 @@ async function shrinkToJpeg(file: File): Promise<Blob> {
  *
  * Barcode first (owner 2026-12-25): TWO camera buttons. The big one asks for the barcode on the box (one number = one
  * exact product, so the grown-ups at Spirit of Santa can verify the present); the smaller one is for a present with no
- * box. Both send the same kind of picture through the same action; `mode` only says which button was used.
+ * box. Both send the same kind of picture through the same action; `mode` says which button was used.
+ *
+ * Barcode match (docs/plans/upc-match.md Part B): the answer to a BARCODE picture may be `state.match` instead of
+ * "the elves are checking": the toy is already in the Elf Shop, so it went straight onto the wish list ("added"), was
+ * there already ("listed"), or can't go on right now ("inShop": a link to the toy's own gift page, which says why and
+ * has the Add button). Fixed words + the shop item's public name; `data-match` lets the tests tell the answers apart.
  */
 export function SnapForm({ kidId, leftToday, paused }: { kidId: string; leftToday: number; paused: "tooMany" | "full" | "limit" | null }) {
   const t = useTranslations("Snap");
@@ -79,16 +84,34 @@ export function SnapForm({ kidId, leftToday, paused }: { kidId: string; leftToda
     });
   }
 
+  const locale = useLocale();
+  const match = state.status === "done" ? state.match : undefined;
+  // The Elf Shop item's own public name, in this page's language (Spanish only if the admin typed one).
+  const matchName = (locale === "es" && match?.nameEs) || match?.name || "";
   const error = unreadable ? t("errors.badPhoto") : state.status === "error" && state.error ? (state.error === "reject" ? t(`errors.reject.${state.reason === "unsure" && lastMode === "barcode" ? "barcode" : (state.reason ?? "unsure")}` as never) : t(`errors.${state.error}` as never)) : null;
   return (
     // data-nonce changes with every answer (tests wait for a NEW answer instead of reading the previous one).
     <div className="flex flex-col gap-4" data-testid="snap-form" data-nonce={state.nonce ?? ""}>
       {state.status === "done" && !pending && (
         <Alert>
-          <span data-testid="snap-sent">{t("sent")}</span>{" "}
-          <Link href={`/kids/${kidId}#wishlist`} className="font-semibold underline underline-offset-4">
-            {t("back")}
-          </Link>
+          <span data-testid="snap-sent" data-match={match?.kind ?? ""}>
+            {!match
+              ? t("sent")
+              : match.kind === "listed"
+                ? t("matchListed")
+                : match.kind === "inShop"
+                  ? t("matchInShop", { name: matchName })
+                  : t(match.waitingForPrice ? "matchAddedPrice" : "matchAdded", { name: matchName })}
+          </span>{" "}
+          {match?.kind === "inShop" && match.itemId ? (
+            <Link href={`/kids/${kidId}/gifts/${match.itemId}`} className="font-semibold underline underline-offset-4" data-testid="snap-match-link">
+              {t("matchSee")}
+            </Link>
+          ) : (
+            <Link href={`/kids/${kidId}#wishlist`} className="font-semibold underline underline-offset-4">
+              {t("back")}
+            </Link>
+          )}
         </Alert>
       )}
       {/* A "tooMany" / "limit" answer is already said by the friendly `paused` line below: not twice, not in red. */}

@@ -384,4 +384,157 @@ niños", "agregar" (not used here, and "añadir" is not used either), tú forms 
 ### Owner checklist
 - Nothing to run on production for Part A (no new index, no migration).
 - Decide whether admins type barcodes on existing items on /shop before Jan 1, or let approvals fill them in.
-- When Part B ships: make the two admin texts of point 2 exact again.
+- When Part B ships: make the two admin texts of point 2 exact again. (Done in Part B, see below.)
+
+## As built (Part B) (2026-12-26, local branch upc-match-b, from 45930ba)
+
+Owner's rule (2026-12-25, verbatim): "whena toy is added to the gift shop it stays there, snap gift follow same rules
+as others if points are availit goes on there wish list when paids it get ordered and sent to santa warehouse."
+Built as: a snapped barcode that matches a toy already in the Elf Shop is an ORDINARY Elf Shop gift for that child.
+Same Christmas Magic, slot, parent-maximum, price and secure rules as the child tapping "Add" on that Kids' favorite.
+No confirm tap, no admin step, no new private item, no separate per-child safety check, no request row.
+
+### What was built
+- `@repo/lib/photo-gifts`: `mayMatchBarcode` (pure: barcode button + phase open + window open + not early + checked
+  number), `barcodeMatchOutcome` + `SNAP_MATCH_KINDS` (pure: engine answer → added | listed | inShop | null), and the
+  new `SNAP_MODES` comment (mode is no longer audit-only; "product" always skips the shortcut = the careful side).
+- `@repo/families/elf-shop` `findShopItemByBarcode(houseId, seasonYear, upc)`: exactly ONE public holder of the
+  season, and it must be active and in stock; returns the id and the item's public names.
+- NEW `packages/families/src/snap-match.ts` (export `@repo/families/snap-match`): `snapMatchGate(upc)` (the ordinary
+  `favoriteGate` + the item still carries the number + the child's CURRENT Snap a Gift opt-in, all read inside the
+  engine's transaction), `tryBarcodeMatch` (fail closed before the add; nothing after the add can undo the answer).
+- `@repo/families/photo-gift-admin`: `emailParentGift` split out of `notifyParent` (same idempotency key as before
+  for the old callers).
+- `submitSnap` step 4b + `SnapResult.match`; family `snap/actions.ts` (`SnapState.match`), `snap/snap-form.tsx`
+  (`data-match`, `snap-match-link`).
+- Copy: family `Snap.match*` (EN + ES), the Terms sentences (EN + ES), the three admin hints (EN + ES).
+- `TERMS_VERSION` "2026-12-25b"; lawyer packet §5h; snap-launch-checklist §4; audit-log comment.
+- The wish-list engine (`packages/wishlists/src/engine.ts`) was NOT edited. No new index, no new dependency, no
+  new collection, no new status, no migration.
+
+### Outcomes (as built)
+| Result | Stored | Child sees |
+|---|---|---|
+| added | the wish row (ordinary favorite row on the PUBLIC item) + ONE `photo_gift.match` audit row; the parent gets the existing `photoGiftAdded` email | "Santa's elves know this present! <toy> is on your wish list now." (+ "The elves are checking the price." when the price check is old) |
+| listed (already on the list, or a request with the same barcode is on its way) | nothing | "This present is already on your wish list or on its way." |
+| inShop (not enough backed Christmas Magic, over the parent's maximum, list full) | nothing | "Santa's elves know this present: <toy>. It is in the Elf Shop, but it can't go on your wish list right now." + link "See the present and why" to the existing gift page |
+| no match (none, two holders, hidden, un-shared, sold out, wrong button, early window, freeze, switch or consent, any error before the add) | today's `pending_admin` request, unchanged | today's "Santa's elves are checking your gift!" (or today's refusal) |
+
+Daily picture limits count exactly as before (reserved before the AI call; a matched snap keeps its hit). The photo
+is never kept.
+
+### Where the plan was wrong or was changed (the code was followed)
+1. **`getLocale()` cannot be used in the snap Server Action.** First build picked the item's name by language in the
+   action; next/root-params throws inside an action, and it threw AFTER the gift was already added (found by the new
+   E2E on its first run: the child would have seen an error for a successful add). Now the action returns both names
+   and the client form picks with `useLocale()`. The repo already had this rule noted in parent/actions.ts.
+2. **"Exactly one" is stricter than the plan's query.** The plan counted only active, in-stock holders (`limit(2)`).
+   As built, ALL public holders of the season are counted whatever their status, and the single one must be active
+   and in stock. So "one on sale + one un-shared item that still holds the number" = no match (the plan would have
+   matched). Reason: two holders mean one binding may be wrong; a person should sort it out on /shop first.
+3. **Audit row only for "added".** The plan wrote `photo_gift.match` for added, listed and inShop. The task says
+   "nothing stored" for listed and inShop, so those write no audit row.
+4. **The child sees the toy's name.** The plan said fixed words only. As built the line names the Elf Shop item
+   (its admin-typed public name, Spanish when the admin typed one), which every family already sees in the gift
+   browser. With no confirm tap, the name is how the child sees WHICH toy was added. Never AI text, never the number.
+5. **"Already asked" is a little narrower than the plan.** The plan answered "listed" for any request of the child
+   with the same barcode in status pending_admin / pending_parent / ready_needs_magic / added. As built an `added`
+   request counts only while its wish row is still on the list, so a gift the parent removed can be snapped again.
+6. **The pure decision lives in @repo/lib** (`barcodeMatchOutcome`) instead of inside snap-match.ts, so it has a
+   unit test without loading the database packages.
+7. **`tryBarcodeMatch` takes `mode` and the raw `upc` and reads the season itself**, so the season read is inside
+   the same fail-closed try/catch (the plan read it in `submitSnap`).
+8. **E2E placement.** A new script `scripts/e2e/browser-snap-match.ts` instead of extending browser-snap-favorites.ts
+   and browser-snap-early.ts. It opens the season with freeze AND close date in the future (the older scripts only
+   move the freeze date, which stops working on Dec 26, Central Time), and closes it on purpose for the early case.
+9. **Terms wording.** The task's wording was used ("checks every product before it goes in the Elf Shop or on a wish
+   list … without a new check"), not the plan's ("checks every present before it can go on a wish list …").
+10. Plan facts checked and found right: `addToList` has no success hook for a public item; `FavoriteGate` gets
+    `{ session, kidId, itemId, now }`; `favoriteGate` checks no consent; photo-gift-admin.ts does not import
+    photo-gifts.ts (no import cycle); `notifyParent` was module-private and needs a request row; origin/main ships
+    `TERMS_VERSION = "2026-12-25"`, and the constant is only printed on /terms (grep: one use in the apps).
+
+### TERMS_VERSION "2026-12-25b": what it does to users
+Nothing they have to do. The constant is used in exactly one place in the apps (`apps/family/app/[locale]/terms/page.tsx`,
+the "Version …" line at the top of /terms). No user record stores an accepted Terms version, so nobody is asked to
+accept again, nobody is signed out and no feature pauses. (That is different from `PHOTO_GIFTS_CONSENT_VERSION`,
+which WOULD pause Snap a Gift for every child until each parent confirms; it was NOT changed.) The bump is needed
+because main already shipped "2026-12-25" and the text under that number changed.
+
+### Parent email
+The plan's reuse works: a matched add sends the existing `photoGiftAdded` email ("Santa's elves found it: <toy> … on
+the wish list and fully covered with Christmas Magic") through `emailParentGift`, key `photoGiftAdded/match/<wish row id>`.
+Outside production it is printed, not sent; the E2E counts exactly one.
+
+### Known limits (accepted)
+- The audit row is written right after the add, not in its transaction (no engine edit). If that write fails, the
+  gift stays and the failure is logged.
+- If the database connection drops at the very moment the add commits, the service cannot know the gift was added
+  and saves a normal request too. If an admin then approves that request with the same product link, the engine's
+  "one product, one slot" rule (same product key) refuses the second add and the request is closed as already listed;
+  with a different link the admin would be pricing a second copy, as for any request today. No test covers this.
+- A match relies on the checks made when the toy was put in the shop (banned kinds, age, recall): no per-child
+  "right for this age" tick. Owner's decision; lawyer packet §5h asks about it.
+- `mode` is trusted from the browser (see `SNAP_MODES`): a forged "barcode" only helps if the picture really shows a
+  barcode an admin bound.
+
+### Spanish (written from docs/i18n/es-glossary.md; back-translation)
+| Key | Spanish | Back-translation |
+|---|---|---|
+| Snap.matchAdded | ¡Los duendes de Santa conocen este regalo! {name} ya está en tu lista de deseos. | Santa's elves know this present! {name} is already on your wish list. |
+| Snap.matchAddedPrice | ¡Los duendes de Santa conocen este regalo! {name} ya está en tu lista de deseos. Los duendes están revisando el precio. | …{name} is already on your wish list. The elves are checking the price. |
+| Snap.matchListed | Este regalo ya está en tu lista de deseos o viene en camino. | This present is already on your wish list or is on its way. |
+| Snap.matchInShop | ¡Los duendes de Santa conocen este regalo: {name}! Está en la Tienda de los duendes, pero por ahora no puede entrar en tu lista de deseos. | Santa's elves know this present: {name}! It is in the Elf Shop, but for now it cannot go into your wish list. |
+| Snap.matchSee | Ver el regalo y por qué | See the present and why |
+| Terms (sentence 1) | Nuestro equipo revisa cada producto antes de que entre en la Tienda de los duendes o en una lista de deseos. La foto de un producto que ya está en la Tienda de los duendes puede agregar ese regalo a la lista de deseos sin una nueva revisión. | Our team checks every product before it goes into the Elf Shop or onto a wish list. The picture of a product that is already in the Elf Shop can add that present to the wish list without a new check. |
+| Terms (recalls) | … antes de aprobar un regalo o de agregarlo a la Tienda de los duendes. | … before approving a present or adding it to the Elf Shop. |
+| admin PhotoGifts.bindBarcode (new part) | …desde ese momento, un niño que envíe una foto de este código de barras recibe este juguete en su lista de deseos de inmediato, sin revisión de un administrador (las reglas habituales de Magia Navideña y de la lista de deseos siguen aplicando). | …from that moment, a child who sends a picture of this barcode gets this toy on their wish list at once, with no check by an administrator (the usual Christmas Magic and wish-list rules still apply). |
+| admin Shop.barcodeHint (new part) | …una vez guardado el número, un niño que envíe una foto de este código de barras recibe este juguete en su lista de deseos sin revisión de un administrador. | …once the number is saved, a child who sends a picture of this barcode gets this toy on their wish list with no check by an administrator. |
+| admin Shop.barcodeRowHint (new part) | …mientras haya un número guardado, un niño que envíe una foto de este código de barras recibe este juguete en su lista de deseos sin revisión de un administrador. Quita el número para que eso deje de pasar. | …while a number is saved, a child who sends a picture of this barcode gets this toy on their wish list with no check by an administrator. Remove the number to make that stop. |
+
+Glossary terms used: "los duendes de Santa", "Tienda de los duendes", "lista de deseos", "Magia Navideña", "código de
+barras", "agregar" (never "añadir"), tú forms, child-friendly short sentences.
+
+### Verified
+All on the *_dev database, one script at a time, family dev server on :3010 and admin on :3002 with the fake vision
+client. Machine clock 2026-12-26 00:36 - 01:03 US Eastern. The season's calendar runs on US Central time, so the runs
+before 01:00 Eastern were still "December 25" for the season, and the runs after it were in the closed week.
+
+- `npx turbo run check-types lint test --output-logs=errors-only`: 51 of 51 tasks successful (run again after the
+  last code change).
+- `npx turbo run build --filter=family --filter=admin --filter=store --concurrency=1`: 3 of 3 successful, with no dev
+  server running.
+- `scripts/e2e/browser-snap-match.ts` (new): 48 pass, 0 fail, twice: once before and once after the season's
+  midnight (so also in the closed week). Its very first run found the `getLocale()` error of point 1 (3 pass, then
+  "ran to the end" failed); fixed, then the two clean runs.
+- Run before the season's midnight, with the final code, unchanged scripts: `browser-snap.ts` 71 pass / 0 fail;
+  `browser-snap-favorites.ts` 128 / 0; `browser-snap-admin.ts` 103 / 0; `browser-snap-early.ts` 119 / 0;
+  `browser-snap-privacy.ts` 68 / 0.
+- After the season's midnight (the closed week) `browser-snap.ts` was started once more, unchanged: it REFUSES at
+  set-up with "could not open the season + snap window in the dev DB today" (0 checks run). Why: it opens the season
+  by moving only the freeze date, and from December 26 the season is "closed" by its close date. The other older snap
+  scripts that open the season the same way (`browser-snap-favorites.ts`, `browser-snap-admin.ts`, and any other that
+  throws "could not open the season") will refuse for the same reason until January 1. No test was weakened; the
+  older scripts were not edited. That refused start left the dev gift-wrap fee switched off with its repair note
+  (the script's known behaviour on a refused start); it was put back with `healGiftWrap` right after.
+- After the runs the dev database held 0 items with a barcode, no Season document for 2026 (as before), the Snap a
+  Gift switch as before, and none of the test families.
+
+### Not done / not tested
+- Not pushed, main not touched, nothing run against production. No `db:sync-indexes` is needed for Part B.
+- `browser-snap-early.ts` did not get the plan's extra case; the early-window case is in the new script instead.
+- Not re-run: `browser-elf-shop-persist.ts`, `snap-money.ts`, `ux-snap-walk.ts`, `browser-page-audit` (the task named
+  five scripts; Part B does not touch the Jan 1 copy or the money engine).
+- The real AI was never called (fake client only), so "the AI reads a real barcode from a real photo" is untested here.
+- No test for: the audit write failing after a successful add; the lost-connection-at-commit case above; a forged
+  `mode` value sent by hand (the unit test covers the rule, the browser test covers both buttons).
+- The Spanish copy was written from the glossary and back-translated by the builder; no native speaker read it.
+- Auto-memory files (snap-a-gift.md, reuse-map.md, project-status.md) were NOT updated by this build step.
+
+### Owner checklist (Part B)
+- Nothing to run on production (no new index, no migration). The feature stays inert until the Snap a Gift switch
+  is on, the season is open (January 1) and an Elf Shop toy carries a barcode.
+- Lawyer: packet §5h (the new Terms sentence; whether the parent's opt-in notice must say it too).
+- Decide whether admins type barcodes on existing Elf Shop toys before January 1 (same question as Part A).
+- Know the two things you accepted with this rule: no confirm tap, and no per-child age check for a matched toy.
+

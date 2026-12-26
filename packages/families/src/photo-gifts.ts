@@ -13,6 +13,12 @@
  * than PHOTO_GIFT_MAX_OPEN_PER_KID waiting · daily limits (kid 3, family 10, IP 20, whole site 200 AI calls).
  * Backed Christmas Magic is NOT needed to snap (the tile says "Needs N more Christmas Magic" instead).
  *
+ * BARCODE MATCH (docs/plans/upc-match.md Part B, owner 2026-12-25): a snapped BARCODE that is already saved on a toy
+ * in the Elf Shop is not a request at all. That toy goes on the wish list like the child's own "Add" tap on a Kids'
+ * favorite (same Christmas Magic, slot, parent-maximum, price and secure rules; no admin step), or the child is told
+ * it is already there / shown the toy's page. See ./snap-match.ts. Only in an OPEN season, never for an early snap,
+ * never for the "picture of the present" button. No match, or any doubt → the request below, unchanged.
+ *
  * The photo: size check → server re-encode (sharp, in memory, EXIF gone) → ONE AI call → dropped. It is never written
  * anywhere. A reject or "busy" stores NOTHING about the photo (a reject leaves one anonymous audit row: kid id + reason).
  */
@@ -51,6 +57,7 @@ import { ImageUploadError, processVisionPhoto } from "@repo/storage/images";
 import { getSeasonState } from "@repo/stores/season";
 import { identifyProduct, type VisionMessagesClient } from "@repo/vision";
 import type { SnapMode } from "@repo/lib/photo-gifts";
+import { tryBarcodeMatch, type SnapMatch } from "./snap-match.ts";
 import { backedAvailableCentipoints } from "@repo/wishlists/backing";
 import { wrapForFamily } from "@repo/wishlists/wrap";
 import { slotUse } from "@repo/wishlists/slots";
@@ -386,18 +393,26 @@ export async function setPhotoGiftMax(parent: Parent, rawKidId: string, rawCents
 }
 
 export type SnapError = "notFound" | SnapBlock | "limit" | "badPhoto" | "busy" | "reject";
-export type SnapResult = { ok: true } | { ok: false; error: SnapError; reason?: SnapRejectReason };
+/**
+ * ok without `match` = today's answer: a request was saved and the elves will check it.
+ * ok WITH `match` = the barcode match: NO request was saved (see ./snap-match.ts `SnapMatch` for the three kinds).
+ */
+export type SnapResult = { ok: true; match?: SnapMatch } | { ok: false; error: SnapError; reason?: SnapRejectReason };
+export type { SnapMatch } from "./snap-match.ts";
 
 /**
  * The child's snap. `photo` = the upload (the browser already shrank it; we never trust that). `ip` = the request's
  * client IP (rate limit only; never stored or sent to the AI). `client` = injected vision client (tests); default =
  * @repo/vision's own choice (the real API, or the dev-only fake when SOS_FAKE_VISION=1 outside production).
+ * `mode` = which camera button. It is written to the audit row AND it gates the barcode match: only "barcode" may
+ * take the shortcut. It is a client value; @repo/lib/photo-gifts SNAP_MODES explains why trusting it is safe (a lie
+ * can only choose the careful path, or gain nothing).
  */
 export async function submitSnap(
   parent: Parent,
   rawKidId: string,
   photo: Blob,
-  { ip, now = new Date(), client, mode = "product" }: { ip: string; now?: Date; client?: VisionMessagesClient; /** which camera button (audit only; same rules for both) */ mode?: SnapMode },
+  { ip, now = new Date(), client, mode = "product" }: { ip: string; now?: Date; client?: VisionMessagesClient; /** which camera button (audit row + the barcode match: only "barcode" may take the shortcut) */ mode?: SnapMode },
 ): Promise<SnapResult> {
   // 1. Cheap checks first (nothing counted yet).
   const own = await ownKid(parent, rawKidId);
@@ -452,6 +467,15 @@ export async function submitSnap(
     await AuditLog.create({ actorUserId: parent.id, action: "photo_gift.ai_reject", targetType: "kid", targetId: kidId, details: { reason: result.reason } });
     return { ok: false, error: "reject", reason: result.reason };
   }
+
+  // 4b. BARCODE MATCH (docs/plans/upc-match.md Part B). The barcode button + an open season + a checked number that
+  // sits on exactly ONE Elf Shop toy on sale → that toy is added like the child's own "Add" tap (the wish-list engine
+  // decides, with every money and slot rule), and NO request is saved. A non-null answer ends the snap here.
+  // null = no match, or anything went wrong before the add → step 5 below, exactly as before.
+  // The daily counters keep their hit either way: a real, paid AI call happened (same as a saved request).
+  // Only the checked number travels on; the AI's words about the picture are dropped with `result` for a match.
+  const match = await tryBarcodeMatch(parent, { kidId, mode, upc: result.fields.upc, now });
+  if (match) return { ok: true, match };
 
   // 5. Save the request, re-checking everything in ONE transaction (the switch, the opt-in or the slots may have
   // changed during the AI call). Writing the kid document makes a concurrent wish-list add (engine) conflict and

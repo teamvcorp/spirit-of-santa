@@ -825,7 +825,7 @@
     "closingBy": "Account closing: send it by {date}, or Spirit of Santa keeps it.",
     "surprise": "Surprise: keep it wrapped",
     "buyTitle": "To buy online ({count})",
-    "buyIntro": "Gifts from the Spirit of Santa Elf Shop. Their Christmas Magic is spent, so buy each one now on Spirit of Santa's business account, shipped to our address, then mark it bought: it moves to \"In transit\". A secured gift keeps its price for ever, so buy soon: gifts whose retailer price rose since they were secured are listed first.",
+    "buyIntro": "Gifts from the Spirit of Santa Elf Shop. Their Christmas Magic is spent, so buy each one with the monthly order on Spirit of Santa's business account, shipped to our address, then mark it bought: it moves to \"In transit\". A secured gift keeps its price for ever, so don't skip a month: gifts whose retailer price rose since they were secured are listed first.",
     "buyRule": "Privacy rule: the retailer order carries ONLY the order note shown below (put it in the gift message or the second name line). Never the child's or the family's name.",
     "shipTo": "Ship to: {address}",
     "shipToMissing": "No shipping address saved yet: add Spirit of Santa's address in Settings before buying.",
@@ -851,7 +851,10 @@
     "priceNow": "Latest checked price: {now}.",
     "buyLate": "Secured more than {days} days ago and not bought yet.",
     "wrap": "WRAP",
-    "noWrap": "NO WRAP"
+    "noWrap": "NO WRAP",
+    "orderTitle": "Monthly order: {count, plural, one {# gift} other {# gifts}}, {total}",
+    "orderIntro": "Fully funded gifts that are not bought yet, by store. Every admin gets this list by email on the 1st of each month, and once more when the December pay-up ends. The amounts are what was funded, without wrapping.",
+    "orderStore": "{store}: {count, plural, one {# gift} other {# gifts}}, {total}"
   },
   "Payouts": {
     "title": "Store payouts",

@@ -20,6 +20,7 @@ import { formatCents } from "@repo/lib/format";
 import { LOCKED_NOT_BOUGHT_ALERT_DAYS } from "@repo/lib/limits";
 import { retailerName, retailerOrderNote } from "@repo/lib/photo-gifts";
 import { adminFulfilment, shippingAddress, type AdminFulfilmentRow } from "@repo/wishlists/fulfilment";
+import { orderList } from "@repo/wishlists/order-list";
 import { Alert } from "@repo/ui/alert";
 import { Card } from "@repo/ui/card";
 import { authOptions } from "@/auth";
@@ -34,7 +35,7 @@ export async function generateMetadata(): Promise<Metadata> {
 async function Content() {
   await connection();
   const admin = await requireRole(authOptions, "admin");
-  const [f, t, format, shipTo] = await Promise.all([adminFulfilment(admin.id), getTranslations("Fulfilment"), getFormatter(), shippingAddress()]);
+  const [f, order, t, format, shipTo] = await Promise.all([adminFulfilment(admin.id), orderList(), getTranslations("Fulfilment"), getFormatter(), shippingAddress()]);
   const day = (d: Date | null) => (d ? format.dateTime(new Date(d), { month: "short", day: "numeric" }) : "");
   /**
    * Gift wrapping (owner 2026-12-25): WRAP / NO WRAP from the SNAPSHOT taken when the gift became fully funded (never
@@ -75,6 +76,26 @@ async function Content() {
   const capped = (total: number) => (total > f.limit ? <p className="mb-3 text-sm font-semibold">{t("capped", { shown: f.limit, total })}</p> : null);
   return (
     <div className="flex flex-col gap-6">
+      {/* Monthly order (owner 2026-12-26): the same list the 1st-of-the-month email carries, always up to date. */}
+      <Card data-testid="order-list">
+        <h2 className="mb-1 text-lg font-semibold">{t("orderTitle", { count: order.gifts, total: formatCents(order.cents) })}</h2>
+        <p className="mb-3 text-sm text-muted">{t("orderIntro")}</p>
+        {order.gifts === 0
+          ? empty
+          : order.stores.map((s) => (
+              <details key={s.store} className="border-t border-foreground/10" data-testid="order-store">
+                <summary className="min-h-11 cursor-pointer py-3 font-semibold">{t("orderStore", { store: s.store || t("theRetailer"), count: s.gifts, total: formatCents(s.cents) })}</summary>
+                <ul className="mb-3 flex flex-col gap-1 text-sm">
+                  {s.products.map((p, i) => (
+                    <li key={i}>
+                      <span className="font-semibold">{p.quantity} ×</span> {p.name} ({formatCents(p.cents)})
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            ))}
+      </Card>
+
       <Card data-testid="to-buy-online">
         <div className="mb-1 flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-lg font-semibold">{t("buyTitle", { count: f.toBuyOnline.total })}</h2>

@@ -825,7 +825,7 @@
     "closingBy": "Cuenta en cierre: envíalo a más tardar el {date} o Spirit of Santa se lo queda.",
     "surprise": "Sorpresa: mantenerlo envuelto",
     "buyTitle": "Para comprar en línea ({count})",
-    "buyIntro": "Regalos de la Tienda de los duendes de Spirit of Santa. Su Magia Navideña ya se gastó, así que compra cada uno ahora con la cuenta de empresa de Spirit of Santa, con envío a nuestra dirección, y márcalo como comprado: pasa a \"En camino\". Un regalo asegurado mantiene su precio para siempre, así que compra pronto: primero aparecen los regalos cuyo precio en la tienda subió desde que se aseguraron.",
+    "buyIntro": "Regalos de la Tienda de los duendes de Spirit of Santa. Su Magia Navideña ya se gastó, así que compra cada uno en el pedido del mes con la cuenta de empresa de Spirit of Santa, con envío a nuestra dirección, y márcalo como comprado: pasa a \"En camino\". Un regalo asegurado mantiene su precio para siempre, así que no te saltes ningún mes: primero aparecen los regalos cuyo precio en la tienda subió desde que se aseguraron.",
     "buyRule": "Regla de privacidad: el pedido al comercio lleva SOLO la nota de pedido de abajo (ponla en el mensaje de regalo o en la segunda línea del nombre). Nunca el nombre del niño ni de la familia.",
     "shipTo": "Enviar a: {address}",
     "shipToMissing": "Todavía no hay dirección de envío: agrega la dirección de Spirit of Santa en Ajustes antes de comprar.",
@@ -851,7 +851,10 @@
     "priceNow": "Último precio revisado: {now}.",
     "buyLate": "Asegurado hace más de {days} días y todavía sin comprar.",
     "wrap": "ENVOLVER",
-    "noWrap": "SIN ENVOLTURA"
+    "noWrap": "SIN ENVOLTURA",
+    "orderTitle": "Pedido del mes: {count, plural, one {# regalo} other {# regalos}}, {total}",
+    "orderIntro": "Regalos completos que todavía no se han comprado, por tienda. Cada administrador recibe esta lista por correo el día 1 de cada mes, y una vez más cuando termina el período para completar regalos en diciembre. Los montos son lo que se reunió, sin la envoltura.",
+    "orderStore": "{store}: {count, plural, one {# regalo} other {# regalos}}, {total}"
   },
   "Payouts": {
     "title": "Pagos a tiendas",

@@ -14,6 +14,8 @@
  *     then retry failed "gift on its way" parent emails (needs FAMILY_APP_URL); finish "deliver, then delete"
  *     account deletions whose gifts arrived (Phase 8); delete addresses no gift needs;
  *     Phase 7: each parent's daily summary (magic + deeds) and the season reminders (email only).
+ *     Then, on the 1st of a month and once when the December pay-up ends: email admins the gifts to order (monthly order,
+ *     owner 2026-12-26, docs/plans/monthly-order.md).
  *  2b. Snap a Gift (S5), before the wish-list lock: close photo requests that waited too long (or everything once the
  *     season froze), then retry priced ones waiting for Christmas Magic (only while open). A gift added here is
  *     fully funded at once, so the lock step right after secures it the same day.
@@ -57,6 +59,7 @@ import { runDonationSplit } from "@repo/payments/split";
 import { recordFamilyAddressKeyCheck } from "@repo/payments/settings";
 import { copyElfShopCatalog, copyLastSeasonCatalog } from "@repo/stores/catalog-rollover";
 import { lockFundedItems, sweepAllocations } from "@repo/wishlists/engine";
+import { sendOrderReminder } from "@repo/wishlists/order-list";
 import { closeUnfunded } from "@repo/wishlists/payup";
 import { sendFamilyDigests, sendSeasonReminders } from "@repo/families/digest";
 import { syncPendingNews } from "@repo/auth/news";
@@ -106,6 +109,8 @@ export async function GET(request: Request): Promise<Response> {
   const wishLists = await settle(async () => ({ locked: await lockFundedItems(), sweep: await sweepAllocations(), closed: await closeUnfunded() }));
   // After locking, so gifts locked today are in today's "ready to ship" email.
   const storeOrders = await settle(() => sendStoreDigests());
+  // Monthly order: also after locking. The final December list waits until the drop-off is really finished.
+  const orders = await settle(() => sendOrderReminder(new Date(), { payUpSettled: wishLists.status === "fulfilled" && !wishLists.value.closed.waitingForSplit }));
   // "Your gift is on its way" emails that failed when the admin sent the gift (retry, 14 days).
   const familyNotices = await settle(() => sendFamilyNotices());
   // "Deliver, then delete" (Phase 8): AFTER the delivery emails (they need the closing family's contact), delete
@@ -157,6 +162,7 @@ export async function GET(request: Request): Promise<Response> {
     wishLists: wishLists.status === "fulfilled" ? wishLists.value : "failed",
     photoGifts: photoGifts.status === "fulfilled" ? photoGifts.value : "failed",
     storeOrders: storeOrders.status === "fulfilled" ? storeOrders.value : "failed",
+    orders: orders.status === "fulfilled" ? orders.value : "failed",
     catalog: catalog.status === "fulfilled" ? catalog.value : "failed",
     elfShop: elfShop.status === "fulfilled" ? elfShop.value : "failed",
     familyNotices: familyNotices.status === "fulfilled" ? familyNotices.value : "failed",
@@ -184,6 +190,7 @@ export async function GET(request: Request): Promise<Response> {
   if (notBought > 0 || heldForPrice > 0 || droppedWhileHeld > 0) console.error("[cron] MARGIN WATCH (Elf Shop)", JSON.stringify({ lockedNotBought: notBought, olderThanDays: lockedNotBought.status === "fulfilled" ? lockedNotBought.value.days : null, heldForPrice, droppedWhileHeld }));
   // A digest that ran but couldn't email some stores also counts as failed (it never throws per store).
   const digestFailed = storeOrders.status === "fulfilled" && storeOrders.value.failed > 0;
+  const ordersFailed = orders.status === "fulfilled" && typeof orders.value === "object" && orders.value.failed > 0;
   const noticesFailed = familyNotices.status === "fulfilled" && familyNotices.value.failed > 0;
   // waitingForSplit: pay-up is over by the calendar but the community share-out never landed (fee missing?). Loud daily.
   const closeFailed = wishLists.status === "fulfilled" && (wishLists.value.closed.failed > 0 || wishLists.value.closed.waitingForSplit);
@@ -218,9 +225,9 @@ export async function GET(request: Request): Promise<Response> {
   // (gaveUp) is loud that day so an admin looks (Stripe dashboard, or "Retry failed receipts"). Rows already at the
   // cap are reported every day in the JSON (`stopped`) and on admin /donations, but don't fail the job again.
   const donorLookupsFailed = donorLookups.status === "fulfilled" && (donorLookups.value.failed > 0 || donorLookups.value.gaveUp > 0);
-  const failed = donorLookupsFailed || releasedReceiptsFailed || offersFailed || newsStuck || digestFailed || noticesFailed || closeFailed || lockFailed || photoFailed || parked || closingFailed || resetStuck || parentEmailsFailed || [addressKey, split, seasonEnd, catalog, payLater, deedOffers, photoGifts, wishLists, storeOrders, familyNotices, closing, addresses, snapPurge, digests, reminders, donorLookups, releasedReceipts, receipts, news, elfShop, favorites].some((r) => r.status === "rejected");
+  const failed = donorLookupsFailed || releasedReceiptsFailed || offersFailed || newsStuck || digestFailed || ordersFailed || noticesFailed || closeFailed || lockFailed || photoFailed || parked || closingFailed || resetStuck || parentEmailsFailed || [addressKey, split, seasonEnd, catalog, payLater, deedOffers, photoGifts, wishLists, storeOrders, orders, familyNotices, closing, addresses, snapPurge, digests, reminders, donorLookups, releasedReceipts, receipts, news, elfShop, favorites].some((r) => r.status === "rejected");
   if (failed) {
-    console.error("[cron] money job partly failed", JSON.stringify({ addressKey: addressKey.status, split: split.status, seasonEnd: seasonEnd.status, catalog: catalog.status, elfShop: elfShop.status, payLater: payLater.status, deedOffers: deedOffers.status, photoGifts: photoGifts.status, wishLists: wishLists.status, storeOrders: storeOrders.status, familyNotices: familyNotices.status, closing: closing.status, addresses: addresses.status, snapPurge: snapPurge.status, digests: digests.status, reminders: reminders.status, donorLookups: donorLookups.status, releasedReceipts: releasedReceipts.status, receipts: receipts.status, news: news.status, favorites: favorites.status, offersFailed, newsStuck, digestFailed, noticesFailed, closeFailed, lockFailed, photoFailed, parked, closingFailed, resetStuck, parentEmailsFailed, releasedReceiptsFailed, donorLookupsFailed }));
+    console.error("[cron] money job partly failed", JSON.stringify({ addressKey: addressKey.status, split: split.status, seasonEnd: seasonEnd.status, catalog: catalog.status, elfShop: elfShop.status, payLater: payLater.status, deedOffers: deedOffers.status, photoGifts: photoGifts.status, wishLists: wishLists.status, storeOrders: storeOrders.status, orders: orders.status, ordersFailed, familyNotices: familyNotices.status, closing: closing.status, addresses: addresses.status, snapPurge: snapPurge.status, digests: digests.status, reminders: reminders.status, donorLookups: donorLookups.status, releasedReceipts: releasedReceipts.status, receipts: receipts.status, news: news.status, favorites: favorites.status, offersFailed, newsStuck, digestFailed, noticesFailed, closeFailed, lockFailed, photoFailed, parked, closingFailed, resetStuck, parentEmailsFailed, releasedReceiptsFailed, donorLookupsFailed }));
     return Response.json(result, { status: 500, headers: { "Cache-Control": "no-store" } });
   }
   console.info("[cron] donations", JSON.stringify(result)); // totals/counts only, no personal data

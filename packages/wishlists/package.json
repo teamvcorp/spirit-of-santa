@@ -9,6 +9,7 @@
     "./catalog": "./src/catalog.ts",
     "./rules": "./src/rules.ts",
     "./fulfilment": "./src/fulfilment.ts",
+    "./order-list": "./src/order-list.ts",
     "./payup": "./src/payup.ts",
     "./delivery": "./src/delivery.ts",
     "./payouts": "./src/payouts.ts",

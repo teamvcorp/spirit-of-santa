@@ -2559,6 +2559,13 @@ dollars per gift, but let that amount be set and changed in admin".
 - Fixed: remote-image.ts asked stores for AVIF pictures, which sniffImageType refuses → Walmart/Target pictures went missing.
 - Test: scripts/e2e/browser-toy-list.ts <adminUrl> [real list.csv] [screenshots] (any season).
 
+## Monthly order (owner 2026-12-26, plan docs/plans/monthly-order.md)
+- Daily money job → `sendOrderReminder` (@repo/wishlists/order-list): on the 1st (catch-up to the 7th) and once when the December
+  pay-up ends, every active admin is emailed the funded, not yet bought Elf Shop gifts by store (template ordersDue).
+- When: pure `orderPeriod` (@repo/lib/order-reminder). Sent mark: PlatformSettings.orderReminder. ONE filter `toBuyFilter` for the
+  email, admin Fulfilment (cards order-list, to-buy-online) and `lockedNotBoughtCount` (now 35 days, was 14).
+- Test: scripts/e2e/browser-monthly-order.ts <adminUrl> (any season; emails only printed).
+
 ## Open items / TODO
 
 - **No DB integration test yet.** `connectDb()` and auth flows are untested against a real MongoDB.

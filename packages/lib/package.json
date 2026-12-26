@@ -37,6 +37,7 @@
     "./regex": "./src/regex.ts",
     "./donations": "./src/donations.ts",
     "./gift-ref": "./src/gift-ref.ts",
+    "./order-reminder": "./src/order-reminder.ts",
     "./reminders": "./src/reminders.ts"
   },
   "scripts": {

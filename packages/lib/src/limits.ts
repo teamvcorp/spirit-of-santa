@@ -254,8 +254,9 @@ export const SOFT_PRICE_BUFFER_MAX_MIN_CENTS = 5000;
  * Margin watch: an Elf Shop gift locked this many days ago and still not bought is counted by the daily job (loud in
  * its log) and marked on the admin "to buy" list. The time between "locked" and "bought" is when a retailer's price
  * can move against us: a locked gift keeps its price, always.
+ * 35 since 2026-12-26 (was 14): we shop once a month, so only a gift that missed a monthly order is late.
  */
-export const LOCKED_NOT_BOUGHT_ALERT_DAYS = 14;
+export const LOCKED_NOT_BOUGHT_ALERT_DAYS = 35;
 
 /**
  * GIFT WRAPPING FEE (owner 2026-12-25): what one wrapped gift adds to the amount it needs, in cents, until an admin

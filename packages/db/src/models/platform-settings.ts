@@ -67,6 +67,11 @@ const platformSettingsSchema = new Schema(
      * @repo/lib/gift-cost giftWrapSetting (bounds). Changing it affects gifts that are not yet fully funded only.
      */
     giftWrapCents: { type: Number, min: 0, max: 100_000, validate: isSafeInt },
+    /** MONTHLY ORDER (docs/plans/monthly-order.md): the last period whose order list was emailed. Written by the daily job. */
+    orderReminder: {
+      period: { type: String, match: /^\d{4}-(\d{2}|final)$/ },
+      at: { type: Date },
+    },
     updatedByUserId: objectId("User", false),
   },
   { timestamps: true, versionKey: false },

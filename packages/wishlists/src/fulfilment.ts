@@ -48,6 +48,7 @@ import { giftRef, legacyOrderRef } from "@repo/lib/gift-ref";
 import { compareSortLabels } from "./label-sort.ts";
 import { hitRateLimit, overRateLimit } from "@repo/auth/rate-limit";
 import { ADDRESS_KEY, clearAddress, deletionContactAad, familyAwaitingDelivery, type DeletionContact } from "./delivery.ts";
+import { toBuyFilter } from "./order-list.ts";
 import { owedForGift } from "./payout-amount.ts";
 
 /**
@@ -536,7 +537,7 @@ export async function adminFulfilment(adminId: string, now = new Date()): Promis
     // locked in March is bought and kept at the warehouse until the December send-out. A gift waiting for a
     // substitute is in "substitutes" instead. S3 review: NOT a deleted family's gift: unlike a partner gift (already
     // set aside by its store), nothing has been bought yet, so buying it would spend new money on a gift nobody gets.
-    toBuyOnline: { storeId: trusted({ $in: house }), status: "locked", needsSubstitute: trusted({ $ne: true }), familyDeletedAt: null },
+    toBuyOnline: toBuyFilter(house),
     substitutes: { needsSubstitute: true, status: trusted({ $in: ["fully_funded", "locked"] }) },
     inTransit: { status: "shipped", receivedAt: null },
     // S3 review: only what may go out NOW. Early house gifts are "held" instead, so they never show a family's
@@ -651,7 +652,7 @@ export async function lockedNotBoughtCount(now = new Date()): Promise<{ count: n
   const count =
     house.length === 0
       ? 0
-      : await WishListItem.countDocuments({ storeId: trusted({ $in: house }), status: "locked", needsSubstitute: trusted({ $ne: true }), familyDeletedAt: null, lockedAt: trusted({ $lt: new Date(now.getTime() - LOCKED_NOT_BOUGHT_ALERT_DAYS * DAY_MS) }) });
+      : await WishListItem.countDocuments({ ...toBuyFilter(house), lockedAt: trusted({ $lt: new Date(now.getTime() - LOCKED_NOT_BOUGHT_ALERT_DAYS * DAY_MS) }) });
   return { count, days: LOCKED_NOT_BOUGHT_ALERT_DAYS };
 }
 

@@ -19,5 +19,8 @@ function origin(name: "STORE_APP_URL" | "FAMILY_APP_URL", devDefault: string): s
   return devDefault;
 }
 
+/** The admin site (links in emails to admins). Its address is fixed, so no env name is needed. */
+export const adminAppOrigin = (): string => (process.env.NODE_ENV === "production" ? "https://admin.spiritofsanta.com" : "http://localhost:3002");
+
 export const storeAppOrigin = (): string => origin("STORE_APP_URL", "http://localhost:3001");
 export const familyAppOrigin = (): string => origin("FAMILY_APP_URL", "http://localhost:3000");

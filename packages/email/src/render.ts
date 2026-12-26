@@ -71,6 +71,11 @@ export type EmailTemplates = {
    */
   storeOrders: { link: string; storeName: string; setAside: string; readyToShip: string; address: string };
   /**
+   * Monthly order (owner 2026-12-26), to every ADMIN: funded gifts to buy, grouped by store. Products and amounts only,
+   * never a child or family. kind = month (that month closed) | final (pay-up ended: must ship by {shipBy}).
+   */
+  ordersDue: { link: string; kind: string; month: string; shipBy: string; count: string; total: string; lines: string };
+  /**
    * To the PARENT when Spirit of Santa sends a gift on to the family (Phase 6 slice 3b). kidName =
    * the child's first name as the parent typed it; itemName typed by the store. Link = the kid's page.
    */
@@ -130,7 +135,7 @@ export type EmailTemplates = {
 };
 
 /** Security alerts and "you already have an account": "ignore this email" would be wrong advice. */
-const NO_IGNORE_LINE: ReadonlySet<EmailTemplateName> = new Set(["accountExists", "mfaEnabled", "passwordChanged", "accountDeleted", "accountDeletionStarted", "giftOnItsWayClosing", "donationReceipt", "storeOrders", "giftOnItsWay", "surpriseOnItsWay", "photoGiftAdded", "photoGiftCheck", "familyDigest", "cutoffReminder", "payUpReminder", "partnerFeeInvoice", "partnerFeePaid", "deedOfferWaiting", "deedRequestYes", "deedRequestNo", "deedOfferDone"]);
+const NO_IGNORE_LINE: ReadonlySet<EmailTemplateName> = new Set(["accountExists", "mfaEnabled", "passwordChanged", "accountDeleted", "accountDeletionStarted", "giftOnItsWayClosing", "donationReceipt", "storeOrders", "ordersDue", "giftOnItsWay", "surpriseOnItsWay", "photoGiftAdded", "photoGiftCheck", "familyDigest", "cutoffReminder", "payUpReminder", "partnerFeeInvoice", "partnerFeePaid", "deedOfferWaiting", "deedRequestYes", "deedRequestNo", "deedOfferDone"]);
 
 /**
  * Winter Night look for emails (Phase 8.5.4). Same values as the site palette in

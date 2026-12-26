@@ -229,6 +229,12 @@
       "heading": "¡Tu buena acción está hecha!",
       "body": "La buena acción que pediste en Spirit of Santa está hecha. Puedes dar las gracias en su página y dejar una propina si quieres. Las propinas nunca son obligatorias y dar las gracias es gratis.\n\nLa página funciona una sola vez: si alguien ya le dio las gracias al niño por esta acción, lo dirá.",
       "button": "Dar las gracias"
+    },
+    "ordersDue": {
+      "subject": "Regalos para comprar: {count} ({total})",
+      "heading": "Es hora de comprar los regalos",
+      "body": "{kind, select, final {Terminó el período para completar regalos. Este es el último pedido para esta Navidad: haz el pedido hoy, porque los regalos se envían a más tardar el {shipBy}.} other {Ya cerró {month}. Estos regalos están completos y todavía no se han comprado.}}\n\nPara comprar: {count} regalos, {total} reunidos.\n\n{lines}\n\nMarca cada regalo como comprado en el panel de administración para que salga de esta lista.",
+      "button": "Abrir la lista de compras"
     }
   }
 }

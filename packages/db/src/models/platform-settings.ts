@@ -42,6 +42,11 @@ const platformSettingsSchema = new Schema(
      */
     photoGiftsEnabled: { type: Boolean, default: false },
     /**
+     * "Request from Santa" (browser extension + pasted links) KILL SWITCH: off by default, separate from Snap a Gift.
+     * Owner 2026-12-26: stays off until the lawyer has answered (docs/legal/coppa-notes.md).
+     */
+    pageRequestsEnabled: { type: Boolean, default: false },
+    /**
      * ADDRESS KEY CHECK (owner 2026-12-15): the family site's one-way code for its ADDRESS_ENCRYPTION_KEY
      * (sealKeyFingerprint), written by its daily job. Admin Settings compares it with its own code: different codes =
      * the two projects hold different keys and admin can't read the addresses families saved. Never the key itself.

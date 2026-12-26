@@ -144,6 +144,8 @@ export const AUDIT_ACTIONS = [
    */
   "push_device.add",
   "push_device.remove",
+  // "Request from Santa" (docs/plans/browser-extension.md). Ids and statuses only: never the link, title or code.
+  "page_request.expire",
   "settings.update",
   "donations.split",
   /**
@@ -164,7 +166,7 @@ const auditLogSchema = new Schema(
     /** Who did it. Absent = the system (e.g. the daily job deleting addresses no gift needs). */
     actorUserId: objectId("User", false),
     action: { type: String, enum: AUDIT_ACTIONS, required: true },
-    targetType: { type: String, enum: ["store", "user", "item", "season", "deed_type", "kid", "family", "deed", "settings", "donation_split", "wish_list_item", "photo_gift_request", "deed_offer", "family_helper", "payment", "push_device"], required: true },
+    targetType: { type: String, enum: ["store", "user", "item", "season", "deed_type", "kid", "family", "deed", "settings", "donation_split", "wish_list_item", "photo_gift_request", "deed_offer", "family_helper", "payment", "push_device", "page_request"], required: true },
     targetId: { type: Schema.Types.ObjectId, required: true },
     /** Small JSON of what changed, e.g. { from: "pending", to: "approved", discountBps: 2000 }. */
     details: { type: Schema.Types.Mixed },

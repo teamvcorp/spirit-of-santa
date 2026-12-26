@@ -523,6 +523,7 @@
     "helper_purge": "Ayudante desactivado borrado (limpieza de privacidad)",
     "push_device_add": "Recordatorios activados en un teléfono (o niños cambiados)",
     "push_device_remove": "Recordatorios quitados de un teléfono",
+    "page_request_expire": "Pedido desde una página web cerrado (sin respuesta de los padres)",
     "kid_add": "Niño agregado",
     "kid_update": "Niño editado",
     "kid_delete": "Niño eliminado",

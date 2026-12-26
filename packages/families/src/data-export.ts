@@ -15,7 +15,7 @@
 import "server-only";
 import { ownFamilyId, type Parent } from "@repo/auth/family-owner";
 import { unsealJson } from "@repo/auth/sealed";
-import { Deed, DeedOffer, DeedType, Family, FamilyHelper, Item, Kid, KidVote, NewsSubscription, Payment, PhotoGiftRequest, PushDevice, Transaction, trusted, User, WishListItem } from "@repo/db";
+import { Deed, DeedOffer, DeedType, ExtensionDevice, Family, FamilyHelper, Item, Kid, KidVote, NewsSubscription, PageRequest, Payment, PhotoGiftRequest, PushDevice, Transaction, trusted, User, WishListItem } from "@repo/db";
 import { publicAsksOn } from "@repo/lib/deed-offers";
 import { FAMILY_HELPER_PURGE_DAYS } from "@repo/lib/limits";
 import { DAY_MS } from "@repo/lib/time";
@@ -86,6 +86,12 @@ export type KidExport = {
       deleteOn: Date | null;
     }[];
   };
+  /** "Request from Santa": the parent's switch for this child and every stored web page request, with all we kept. */
+  webRequests: {
+    switchedOnAt: Date | null;
+    noticeVersion: string | null;
+    requests: { sentAt: Date; sentFrom: string; status: string; link: string; title: string; pagePriceCents: number | null; barcodeNumber: string | null; pictureLink: string | null; closedAt: Date | null; deleteOn: Date | null }[];
+  };
   /**
    * Deed helpers (H5): may people holding this child's donation link ask for a good deed (Kid.publicAsks; missing = on).
    */
@@ -144,6 +150,8 @@ export type FamilyExport = {
    * (the privacy policy says what is stored; this lists what it is FOR).
    */
   reminderPhones: PhoneExport[];
+  /** Browsers linked to "Request from Santa". NOT the keys or token codes (they mean nothing to a person). */
+  linkedBrowsers: { name: string; children: string[]; linkedAt: Date | null; lastUsedOn: string | null; unlinksOn: Date | null }[];
 };
 
 export type PhoneExport = {
@@ -259,7 +267,7 @@ export async function familyDataExport(parent: Parent, locale = "en"): Promise<F
   if (!user || !fam) return null;
   const news = await NewsSubscription.findOne({ email: user.email }).select("status source consentAt confirmedAt consentVersion unsubscribedAt").lean();
   const kidIds = kids.map((k) => k._id);
-  const [gifts, deeds, votes, ledger, payments, snaps] = await Promise.all([
+  const [gifts, deeds, votes, ledger, payments, snaps, pageRows] = await Promise.all([
     WishListItem.find({ kidId: trusted({ $in: kidIds }) })
       .select("kidId itemId status costCentipoints fundedCentipoints createdAt fullyFundedAt lockedAt shippedAt trackingNote receivedAt deliveredAt substituteNote forfeitedAt forfeitedCentipoints surprise photoRequestId orderedOnline.at")
       .sort({ createdAt: 1 })
@@ -278,6 +286,7 @@ export async function familyDataExport(parent: Parent, locale = "en"): Promise<F
       .select("kidId status ai listing.retailer listing.priceCents listing.exactMatch listing.displayName listing.displayNameEs rejectReason closedAt purgeAt createdAt")
       .sort({ createdAt: 1 })
       .lean(),
+    PageRequest.find({ familyId: fid, kidId: trusted({ $in: kidIds }) }).select("kidId source status page closedAt purgeAt createdAt").sort({ createdAt: 1 }).lean(),
   ]);
   // Deed helpers (H5): the family's helpers and every stored offer/request that REACHED the parent (closed ones too,
   // until purged). The parent-only fields are named on purpose (+where +requester: select:false in the model).
@@ -285,7 +294,7 @@ export async function familyDataExport(parent: Parent, locale = "en"): Promise<F
   // a child's link can create those (no per-child cap until the confirm click), so loading them here would let a
   // stranger swell this page's memory and output, and would read unproven strangers' details for nothing. The filter
   // is offerReachedParent's rule as a query (sanitizeFilter walks into $or: every operator is wrapped in trusted()).
-  const [helperRows, offerRows, unconfirmedRequests, phoneRows] = await Promise.all([
+  const [helperRows, offerRows, unconfirmedRequests, phoneRows, browserRows] = await Promise.all([
     FamilyHelper.find({ familyId: fid })
       .select("displayName email status invitedBy kidIds createdAt acceptedAt offAt")
       .sort({ createdAt: 1 })
@@ -301,6 +310,10 @@ export async function familyDataExport(parent: Parent, locale = "en"): Promise<F
       .select("kind locale kidIds createdAt lastSentAt")
       .sort({ createdAt: 1 })
       .lean<{ kind: string; locale?: string; kidIds?: unknown[]; createdAt?: Date; lastSentAt?: Date | null }[]>(),
+    ExtensionDevice.find({ familyId: fid })
+      .select("label kidIds createdAt lastUsedOn expiresAt")
+      .sort({ createdAt: 1 })
+      .lean<{ label: string; kidIds?: unknown[]; createdAt?: Date; lastUsedOn?: string | null; expiresAt?: Date }[]>(),
   ]);
   // Belt and braces: the same rule in code (pure, unit-tested), in case the query above is ever loosened.
   const shownOffers = offerRows.filter(offerReachedParent);
@@ -405,6 +418,22 @@ export async function familyDataExport(parent: Parent, locale = "en"): Promise<F
           deleteOn: r.purgeAt ?? null,
         })),
       },
+      webRequests: {
+        switchedOnAt: k.pageRequests?.enabledAt ?? null,
+        noticeVersion: k.pageRequests?.consentVersion ?? null,
+        requests: of(pageRows, k._id).map((r) => ({
+          sentAt: r.createdAt,
+          sentFrom: r.source,
+          status: r.status,
+          link: r.page.url,
+          title: r.page.title ?? "",
+          pagePriceCents: r.page.priceCents ?? null,
+          barcodeNumber: r.page.upc ?? null,
+          pictureLink: r.page.imageUrl ?? null,
+          closedAt: r.closedAt ?? null,
+          deleteOn: r.purgeAt ?? null,
+        })),
+      },
       goodDeeds: of(deeds, k._id).map((d) => ({
         deed: (d.deedTypeId && deedTitle.get(String(d.deedTypeId))) || "",
         ownWords: d.customDescription ?? null,
@@ -443,6 +472,13 @@ export async function familyDataExport(parent: Parent, locale = "en"): Promise<F
       children: (d.kidIds ?? []).map((id) => nameOf.get(String(id)) ?? "").filter(Boolean),
       addedAt: d.createdAt ?? null,
       lastNotifiedAt: d.lastSentAt ?? null,
+    })),
+    linkedBrowsers: browserRows.map((d) => ({
+      name: d.label,
+      children: (d.kidIds ?? []).map((id) => nameOf.get(String(id)) ?? "").filter(Boolean),
+      linkedAt: d.createdAt ?? null,
+      lastUsedOn: d.lastUsedOn ?? null,
+      unlinksOn: d.expiresAt ?? null,
     })),
   };
 }

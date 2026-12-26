@@ -23,7 +23,8 @@
     "./shop-candidates": "./src/shop-candidates.ts",
     "./elf-shop": "./src/elf-shop.ts",
     "./soft-price": "./src/soft-price.ts",
-    "./photo-gift-cleanup": "./src/photo-gift-cleanup.ts"
+    "./photo-gift-cleanup": "./src/photo-gift-cleanup.ts",
+    "./page-request-cleanup": "./src/page-request-cleanup.ts"
   },
   "scripts": {
     "lint": "eslint . --max-warnings 0",

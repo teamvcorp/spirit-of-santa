@@ -9,7 +9,7 @@ import { Suspense } from "react";
 import { publicFamilyAlias } from "@repo/deeds/other-text";
 import { familyDataExport } from "@repo/families/data-export";
 import { formatPoints } from "@repo/lib/format";
-import { DEED_OFFER_PURGE_DAYS, FAMILY_HELPER_PURGE_DAYS, PHOTO_GIFT_RETENTION_DAYS } from "@repo/lib/limits";
+import { DEED_OFFER_PURGE_DAYS, FAMILY_HELPER_PURGE_DAYS, PAGE_REQUEST_RETENTION_DAYS, PHOTO_GIFT_RETENTION_DAYS } from "@repo/lib/limits";
 import { intlLocale } from "@repo/lib/locales";
 import { startOfDayInZone } from "@repo/lib/season";
 import { localizePath } from "@repo/i18n/paths";
@@ -181,6 +181,17 @@ async function Content() {
           <p className="mt-2 text-sm text-muted">{t("phonesNote")}</p>
         </Card>
       )}
+      {/* Browsers linked to "Request from Santa". Never the keys (data-export.ts). */}
+      {data.linkedBrowsers.length > 0 && (
+        <Card data-testid="browsers-data">
+          <h2 className="mb-2 text-lg font-semibold">{t("browsersTitle", { count: data.linkedBrowsers.length })}</h2>
+          <ul className="list-disc pl-5 text-sm">
+            {data.linkedBrowsers.map((d, i) => (
+              <li key={i}>{t("browserLine", { name: t(`browserName.${d.name}` as never), children: d.children.join(", ") || "—", date: day(d.linkedAt) })}</li>
+            ))}
+          </ul>
+        </Card>
+      )}
       {data.children.map((k) => (
         <Card key={k.firstName + k.birthYear} data-testid="child-data">
           <h2 className="mb-2 text-lg font-semibold">{k.firstName}</h2>
@@ -215,6 +226,23 @@ async function Content() {
                 ))}
               </ul>
               <p className="mt-1 text-sm text-muted">{t("snapNote", { days: PHOTO_GIFT_RETENTION_DAYS })}</p>
+            </div>
+          )}
+          {/* "Request from Santa": shown only once it was ever used for this child. The link is plain text on purpose. */}
+          {(k.webRequests.switchedOnAt || k.webRequests.requests.length > 0) && (
+            <div data-testid="web-requests-data">
+              <h3 className="mb-1 mt-4 font-semibold">{t("webTitle", { count: k.webRequests.requests.length })}</h3>
+              <dl>
+                <Row label={t("snapSwitch")} value={k.webRequests.switchedOnAt ? t("snapOn", { version: k.webRequests.noticeVersion ?? "—", date: day(k.webRequests.switchedOnAt) }) : t("snapOff")} />
+              </dl>
+              <ul className="list-disc pl-5 text-sm">
+                {k.webRequests.requests.map((r, i) => (
+                  <li key={i} className="break-words">
+                    {t("webLine", { date: day(r.sentAt), product: r.title || t("webNoTitle"), link: r.link, status: t(`webStatus.${r.status}` as never) })}
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-1 text-sm text-muted">{t("webNote", { days: PAGE_REQUEST_RETENTION_DAYS })}</p>
             </div>
           )}
           <h3 className="mb-1 mt-4 font-semibold">{t("deeds", { count: k.goodDeeds.length })}</h3>

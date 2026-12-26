@@ -55,3 +55,12 @@ Jan 1 like we planned."
   E2E now 118 checks.
 - **Not tested**: a literal Dec 27 server clock in the browser (the closed week is simulated with the Season
   document; services get an injected date), the real Anthropic call, a production build, the cron HTTP route.
+
+## Owner change 2026-12-26 (live): whole child page in the closed week
+Owner: "snap a gift should just be a button below the wish list component, everything should be visible". The reduced
+early page (name + one card) is gone. An opted-in child now sees the NORMAL page in the closed week (Christmas Magic,
+wish list, donation link, good deeds), and the Snap button sits right under the wish list card all year
+(`data-testid="snap-block"`, with one "for next Christmas" line while early). The page only shows things: services
+still refuse while closed, and the pages behind the other buttons (record a deed, gifts) keep the closed card.
+A child without the opt-in still gets the closed card. `browser-snap-early.ts` updated (it cannot run in the real
+closed week); checked on 2026-12-26 with a one-off browser run on the dev database (7 checks, phone screenshot).

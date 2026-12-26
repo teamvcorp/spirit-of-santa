@@ -6,7 +6,7 @@
  * swappable wrapped-gift illustration and "A surprise!" instead, and no link to the gift page.
  * SNAP A GIFT (S4): waiting photo requests show as fixed tiles ("Santa's elves are checking your gift", "Needs N more
  * Christmas Magic"): never the AI's words. Each takes a slot (counted in "N of 5"). Closed requests show nothing.
- * The "Snap a gift I found" link shows only when the kill switch is on, a parent opted this child in and the window is open.
+ * The "Snap a gift I found" button is NOT in this card: it sits right under it on the kid page (owner 2026-12-26).
  */
 import Image from "next/image";
 import { getTranslations } from "next-intl/server";
@@ -38,9 +38,8 @@ export async function SnapTileRows({ tiles }: { tiles: SnapTile[] }) {
   ));
 }
 
-export async function WishListCard({ kidId, registered, cap, list, snap }: { kidId: string; registered: boolean; cap: number; list: KidWishList; snap: { linkVisible: boolean; tiles: SnapTile[] } }) {
+export async function WishListCard({ kidId, registered, cap, list, tiles }: { kidId: string; registered: boolean; cap: number; list: KidWishList; tiles: SnapTile[] }) {
   const t = await getTranslations("Gifts");
-  const s = await getTranslations("Snap");
   return (
     <Card className="mb-6">
       <div id="wishlist" className="mb-3 flex flex-wrap items-center justify-between gap-3 scroll-mt-6">
@@ -54,15 +53,8 @@ export async function WishListCard({ kidId, registered, cap, list, snap }: { kid
           </Link>
         )}
       </div>
-      {/* The snap button sits at the TOP of the card, right under the title row (UX test 2026-12-25: under the list
-          it was off the first screen of a phone, and lower than this the floating menu bar covers it). */}
-      {registered && snap.linkVisible && (
-        <Link href={`/kids/${kidId}/snap`} className={buttonClass("festive", "mb-3")} data-testid="snap-link">
-          {s("link")}
-        </Link>
-      )}
       {!list.seasonOpen && list.rows.length > 0 && <p className="mb-3 text-sm">{t("frozen")}</p>}
-      {list.rows.length === 0 && snap.tiles.length === 0 ? (
+      {list.rows.length === 0 && tiles.length === 0 ? (
         // Empty list: a friendly picture (Firefly 2026-12-05, decorative) beside the same text as before.
         <div className="flex items-center gap-4">
           <div className="w-28 shrink-0 sm:w-32">
@@ -115,7 +107,7 @@ export async function WishListCard({ kidId, registered, cap, list, snap }: { kid
             </li>
           ))}
           {/* Waiting photo requests: a generic picture + fixed words only (the AI's text never reaches the child). */}
-          <SnapTileRows tiles={snap.tiles} />
+          <SnapTileRows tiles={tiles} />
         </ul>
       )}
       {registered && list.seasonOpen && <p className="mt-3 text-sm text-muted">{t("shareHint")}</p>}

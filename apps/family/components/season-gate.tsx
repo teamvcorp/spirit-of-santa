@@ -21,7 +21,7 @@
  * EARLY SNAP A GIFT (owner 2026-12-25, docs/plans/snap-early-open.md): from Dec 26 children may already snap gifts
  * for NEXT Christmas; everything else still waits for January 1. The gate stays shut by default. It is an ALLOW-LIST:
  * a page is let through only if it passes the `earlySnap` prop (today exactly two pages: the child's page, which
- * then renders a REDUCED page, and the snap page), and only when the server says THIS signed-in family's child may
+ * shows its normal content since 2026-12-26, and the snap page), and only when the server says THIS signed-in family's child may
  * snap right now (earlySnapOpen below = snapStatus: kill switch on + the parent's current opt-in + the early window).
  * A page that doesn't pass the prop can't be opened by any flag, cookie or URL. Signed out, another family's child,
  * switch off or no opt-in → the same closed card as before.
@@ -44,7 +44,7 @@ import { Illustration } from "./illustration";
  * How a page asks to stay reachable in the early Snap a Gift window. `params` = the page's own route params (the
  * untouched promise: it is awaited only inside the gate's Suspense hole, so the page frame still prerenders); its
  * `id` is the child in the URL. `page` = what to render INSTEAD of the normal content while the site is closed (the child's
- * page passes its reduced early page); left out, the normal content is rendered (the snap page: it has nothing else).
+ * page passed a reduced early page until 2026-12-26); left out, the normal content is rendered (the snap page: it has nothing else).
  */
 export type EarlySnapPass = { params: Promise<{ id: string }>; page?: ReactNode };
 

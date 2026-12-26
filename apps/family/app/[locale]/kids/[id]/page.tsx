@@ -5,11 +5,11 @@
  * Deed helpers H4: "Good deeds you can do" = offers the parent APPROVED (deed, who from, when; NEVER the place, a
  * contact or a requester's name: listKidBoard reads a fixed field list), and a Share button for the donation link
  * while the parent leaves "people may ask for good deeds" on (Kid.publicAsks).
- * EARLY SNAP A GIFT (owner 2026-12-25): in the closed week (Dec 26 - 31, and Jan 1 until the reset is done) a child
- * with the parent's Snap a Gift opt-in gets a REDUCED page instead of the closed card (EarlyContent below): the name,
- * the "Snap a gift" button and the pictures already sent for next Christmas. Nothing else of the normal page is even
- * loaded: no Christmas Magic, no wish list, no deeds, no QR codes. They belong to the season that just ended and
- * would look "live" (the magic resets on January 1). The gate decides (season-gate.tsx, allow-list).
+ * EARLY SNAP A GIFT: in the closed week (Dec 26 - 31, and Jan 1 until the reset is done) a child with the parent's
+ * Snap a Gift opt-in is let through the gate (season-gate.tsx, allow-list) and sees this WHOLE page, with the Snap
+ * button under the wish list (owner 2026-12-26, live: "snap a gift should just be a button below the wish list
+ * component, everything should be visible"; the reduced page of 2026-12-25 looked broken). The page only SHOWS things
+ * then: every service still refuses on its own while closed, and the pages behind the buttons keep the closed card.
  */
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
@@ -27,11 +27,11 @@ import { formatLongDate } from "@repo/lib/format";
 import { ShareLinkButton } from "@/components/share-link-button";
 import { donationLink, qrImage } from "@repo/deeds/donate";
 import { ResetLinkForm } from "./donation-card";
-import { SnapTileRows, WishListCard } from "./wish-list-card";
+import { WishListCard } from "./wish-list-card";
 import { NIGHT_SCOPE } from "@repo/ui/site-header";
 import { Celebration } from "../../../../components/celebration";
 import { kidWishList } from "@repo/wishlists/catalog";
-import { earlySnapKids, kidSnapTiles, snapStatus } from "@repo/families/photo-gifts";
+import { kidSnapTiles, snapStatus } from "@repo/families/photo-gifts";
 import { formatPoints } from "@repo/lib/format";
 import { Alert } from "@repo/ui/alert";
 import { Card } from "@repo/ui/card";
@@ -61,6 +61,7 @@ async function Content({ params }: { params: PageProps<"/[locale]/kids/[id]">["p
   const day = (d?: Date) => (d ? format.dateTime(new Date(d), { month: "short", day: "numeric" }) : "");
   const notes = await getTranslations("Qr.notes");
   const gifts = await getTranslations("Gifts");
+  const sn = await getTranslations("Snap");
   const title = (d: (typeof deeds)[number]) => d.custom || localized(d.title, locale) || t("aDeed");
   const lang = locale === "es" ? "es" : "en";
   const board = (await listKidBoard(parent, id, lang)) ?? [];
@@ -83,7 +84,18 @@ async function Content({ params }: { params: PageProps<"/[locale]/kids/[id]">["p
       {/* A surprise is never named here (its row is masked): "Your surprise gift is all yours". */}
       <Celebration funded={wishes.rows.filter((w) => ["fully_funded", "locked", "shipped", "delivered"].includes(w.status)).map((w) => ({ id: w.id, name: w.surprise ? gifts("surpriseName") : w.name }))} />
       {!kid.registered && <Alert className="mb-6">{t("notRegistered")}</Alert>}
-      <WishListCard kidId={kid.id} registered={kid.registered} cap={kid.itemCap} list={wishes} snap={{ linkVisible: snap?.linkVisible ?? false, tiles }} />
+      <WishListCard kidId={kid.id} registered={kid.registered} cap={kid.itemCap} list={wishes} tiles={tiles} />
+      {/* Snap a Gift: one button right under the wish list (owner 2026-12-26). Shown only while a snap may be sent
+          (kill switch on + parent's opt-in + window open: snapStatus decides on the server). In the closed week one
+          line says the picture is for next Christmas. */}
+      {kid.registered && snap?.linkVisible && (
+        <div className="mb-6" data-testid="snap-block" data-early={snap.early ? "1" : "0"}>
+          <Link href={`/kids/${kid.id}/snap`} className={buttonClass("festive", "w-full")} data-testid="snap-link">
+            {sn("link")}
+          </Link>
+          {snap.early && <p className="mt-2 text-sm text-muted" data-testid="snap-block-early-note">{sn("early.note")}</p>}
+        </div>
+      )}
       {/* H4: hidden when empty. A neighbor who asked is always "a neighbor" here, never their name. */}
       {board.length > 0 && (
         <Card className="mb-6">
@@ -160,49 +172,6 @@ async function Content({ params }: { params: PageProps<"/[locale]/kids/[id]">["p
   );
 }
 
-/**
- * The closed-week page of a child who may snap early (rendered by <SeasonGate earlySnap>, which has already checked
- * the signed-in family, the kill switch, the opt-in and the window; everything is read again here from the server).
- * It reads ONLY the child's first name, the snap status and the waiting pictures of NEXT Christmas (fixed words).
- */
-async function EarlyContent({ params }: { params: PageProps<"/[locale]/kids/[id]">["params"] }) {
-  await connection();
-  const parent = await requireParent();
-  const { id } = await params;
-  // Narrow read (review fix 2026-12-25): earlySnapKids selects the first name + the opt-in only, for this family's
-  // children who may snap right now. Not getKid: that loads the whole child (magic, birth year, ...) and this page
-  // must not even hold last season's figures.
-  const [kids, snap, tiles, s] = [await earlySnapKids(parent), await snapStatus(parent, id), await kidSnapTiles(parent, id), await getTranslations("Snap")];
-  const kid = kids.find((k) => k.id === id.toLowerCase());
-  if (!kid || !snap) notFound(); // other families' kids look the same as missing ones
-  return (
-    <>
-      <div style={NIGHT_SCOPE} className="mb-6 rounded-3xl bg-[var(--t-band)] p-5 text-foreground shadow-card">
-        <h1 className="text-4xl font-bold">{kid.firstName}</h1>
-      </div>
-      <Card data-testid="early-snap-page">
-        <h2 className="mb-2 text-lg font-semibold">{s("early.title")}</h2>
-        {/* The button comes right under the title (UX test 2026-12-25: under the text and the tiles it was off the
-            first screen of a phone). Same rule as the normal page's link (and the gate): only while a snap may be sent. */}
-        {snap.linkVisible && (
-          <Link href={`/kids/${kid.id}/snap`} className={buttonClass("festive", "mb-3")} data-testid="snap-link">
-            {s("link")}
-          </Link>
-        )}
-        <p className="mb-3">{s("early.body")}</p>
-        {tiles.length > 0 && (
-          <>
-            <h3 className="mt-2 text-sm font-semibold">{s("early.tilesTitle")}</h3>
-            <ul className="flex flex-col divide-y divide-foreground/10" data-testid="early-snap-tiles">
-              <SnapTileRows tiles={tiles} />
-            </ul>
-          </>
-        )}
-      </Card>
-    </>
-  );
-}
-
 export default async function KidPage(props: PageProps<"/[locale]/kids/[id]">) {
   const t = await getTranslations("Kid");
   return (
@@ -212,17 +181,8 @@ export default async function KidPage(props: PageProps<"/[locale]/kids/[id]">) {
       </Link>
       {/* December freeze / closure banner: the list below looks "stuck" otherwise (owner 2026-12-05). */}
       <SeasonNotice snapNote={false} />
-      {/* earlySnap = this page's entry on the closed-week allow-list: it then shows EarlyContent, never Content. */}
-      <SeasonGate
-        earlySnap={{
-          params: props.params,
-          page: (
-            <Suspense fallback={null}>
-              <EarlyContent params={props.params} />
-            </Suspense>
-          ),
-        }}
-      >
+      {/* earlySnap = this page's entry on the closed-week allow-list: the opted-in child then sees the normal page. */}
+      <SeasonGate earlySnap={{ params: props.params }}>
         <Suspense fallback={null}>
           <Content params={props.params} />
         </Suspense>

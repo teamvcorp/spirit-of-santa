@@ -243,19 +243,27 @@ try {
   check("the note links ONLY the opted-in children (not the sibling without opt-in)", noteLinks.some((h) => h.endsWith(`/kids/${kMain}/snap`)) && !noteLinks.some((h) => h.includes(kSib)), JSON.stringify(noteLinks));
   check("home still lists the children (kid selector)", (await page.locator(`main:visible a[href$="/kids/${kMain}"]`).count()) > 0);
 
-  // 2b. The child's page: the REDUCED early page, nothing of last season shown as live.
+  // 2b. The child's page: the WHOLE normal page, with the snap button under the wish list (owner 2026-12-26: "snap a
+  //     gift should just be a button below the wish list component, everything should be visible").
   check("closed week: the opted-in child's page is NOT the closed card", (await gate(page, `/kids/${kMain}`)) === "open");
-  const early = page.locator('main:visible [data-testid="early-snap-page"]');
+  const early = page.locator('main:visible [data-testid="snap-block"]');
   await early.waitFor({ timeout: 60_000 });
-  check("early page: 'Start your list for next Christmas!' + the snap button", (await early.innerText()).includes("Start your list for next Christmas!") && (await early.locator('[data-testid="snap-link"]').count()) === 1);
-  const kidHtml = await page.content();
-  const kidText = await page.locator("main:visible").innerText();
+  check("closed week: one snap button + the 'for next Christmas' line", (await early.locator('[data-testid="snap-link"]').count()) === 1 && (await early.getAttribute("data-early")) === "1" && (await early.innerText()).includes("This picture is for next Christmas"));
+  check("closed week: the wish list and the Christmas Magic are visible", (await page.locator('main:visible [data-testid="wish-count"]').count()) === 1 && (await page.locator("main:visible").innerText()).includes("234.57"));
   check(
-    "early page shows NO wish list, magic, tally, deeds, QR or record-a-deed button",
-    (await page.locator('main:visible [data-testid="wish-count"], main:visible [data-testid="wish-list"], main:visible [data-testid="kid-tally"], main:visible [data-testid="kid-deeds"], main:visible [data-donate-url], main:visible [data-testid="surprise-link"]').count()) === 0 &&
-      (await page.locator(`main:visible a[href$="/kids/${kMain}/deed"], main:visible a[href$="/kids/${kMain}/gifts"]`).count()) === 0,
+    "the snap button comes right AFTER the wish list card (not inside it)",
+    await page.evaluate(() => {
+      const main = [...document.querySelectorAll("main")].find((m) => (m as HTMLElement).offsetParent !== null) ?? document;
+      const list = main.querySelector("#wishlist"), btn = main.querySelector('[data-testid="snap-block"]');
+      return !!list && !!btn && !list.closest("div.mb-6, section, article")?.contains(btn) && !!(list.compareDocumentPosition(btn) & Node.DOCUMENT_POSITION_FOLLOWING);
+    }),
   );
-  check("early page never prints last season's Christmas Magic (234.57), in text or HTML", !kidText.includes("234.57") && !kidHtml.includes("234.57") && !kidHtml.includes("23457"), kidText.slice(0, 200));
+  // Optional phone-sized picture of the page for a human to look at (SOS_SHOT=<file.png>).
+  if (process.env.SOS_SHOT) {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.screenshot({ path: process.env.SOS_SHOT, fullPage: true });
+    await page.setViewportSize({ width: 1280, height: 720 });
+  }
   check("the kid page banner does not repeat the snap note", (await page.locator('main:visible [data-testid="early-snap-note"]').count()) === 0);
 
   // 2c. The snap page: early words, no "last day", a real upload stored for NEXT Christmas.
@@ -275,9 +283,9 @@ try {
   check("submit audited with the season year + early flag (no AI text)", subAudit?.details.seasonYear === N && subAudit.details.early === true && !JSON.stringify(subAudit).includes("Fire Station"));
   const rMain = String(first!._id);
   await gate(page, `/kids/${kMain}`);
-  const tile = page.locator('main:visible [data-testid="early-snap-tiles"] [data-testid="snap-tile"]');
+  const tile = page.locator('main:visible [data-testid="snap-tile"]');
   await tile.first().waitFor({ timeout: 60_000 });
-  check("early page shows the picture as a 'checking' tile (fixed words, no AI text)", (await tile.count()) === 1 && (await tile.first().getAttribute("data-kind")) === "checking" && !(await page.content()).includes("City Fire Station"));
+  check("the child's page shows the picture as a 'checking' tile (fixed words, no AI text)", (await tile.count()) === 1 && (await tile.first().getAttribute("data-kind")) === "checking" && !(await page.content()).includes("City Fire Station"));
 
   // 2d. Everything else keeps the closed card, for this very family.
   for (const path of [`/kids/${kMain}/gifts`, `/kids/${kMain}/deed`, `/kids/${kMain}/surprise`, "/parent/bonus", "/parent/payup", "/parent/register", "/k/not-a-real-token", "/d/not-a-real-token", "/partners"])
@@ -323,8 +331,8 @@ try {
   // Spanish (separate context: visiting /es sets the language cookie).
   const es = await signIn(A.user.email);
   await gate(es, `/es/kids/${kMain}`);
-  await es.locator('main:visible [data-testid="early-snap-page"]').waitFor({ timeout: 60_000 });
-  check("Spanish early page", (await es.locator('main:visible [data-testid="early-snap-page"]').innerText()).includes("¡Empieza tu lista para la próxima Navidad!"));
+  await es.locator('main:visible [data-testid="snap-block"]').waitFor({ timeout: 60_000 });
+  check("Spanish child page: the snap button + the next-Christmas line", (await es.locator('main:visible [data-testid="snap-block"]').innerText()).includes("Esta foto es para la próxima Navidad"));
   await gate(es, `/es/kids/${kSib}`);
   check("Spanish closed card note", (await closedCard(es).innerText()).includes("Foto de un regalo ya está abierta para la próxima Navidad"));
 

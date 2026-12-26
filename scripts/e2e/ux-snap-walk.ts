@@ -328,7 +328,7 @@ try {
     await page.waitForTimeout(1500);
     await shot(page, "closed-week-home");
     await page.goto(`${familyUrl}/kids/${K}`);
-    await page.locator('main:visible [data-testid="early-snap-page"]').waitFor({ timeout: 60_000 });
+    await page.locator('main:visible [data-testid="snap-block"]').waitFor({ timeout: 60_000 });
     await measure(page, "closed week child page: snap button", '[data-testid="snap-link"]');
     await shot(page, "closed-week-child-page");
     await page.locator('main:visible [data-testid="snap-link"]').click();
@@ -339,7 +339,7 @@ try {
       await upload(W.ok);
       await shot(page, "closed-week-snap-sent", false);
       await page.goto(`${familyUrl}/kids/${K}`);
-      await page.locator('main:visible [data-testid="early-snap-page"]').waitFor({ timeout: 60_000 });
+      await page.locator('main:visible [data-testid="snap-block"]').waitFor({ timeout: 60_000 });
       await shot(page, "closed-week-child-page-after-snap");
     }
   });

@@ -1368,6 +1368,9 @@ bottom of the spec. Charity on receipts = The Von Der Becke Academy Corp (EIN 46
     `seasonYear $lt oldestLiveSnapYear`; waiting clocks only in phase open, this season's rows, from Jan 1. Queue rows
     carry `early`; queue returns `earlyWindow`; kidAge = age at the request's Christmas. NO new index.
   - Family gate (apps/family/components/season-gate.tsx) is an ALLOW-LIST: `<SeasonGate earlySnap={{ params, page? }}>`
+    CHANGED 2026-12-26 (owner, live): /kids/[id] no longer renders a reduced `EarlyContent`. The opted-in child sees the
+    NORMAL page in the closed week, and the Snap button sits under the wish list card all year (`snap-block`, with the
+    early "for next Christmas" line). Test ids early-snap-page / early-snap-tiles are gone. Plan: snap-early-open.md end.
     on exactly two pages: /kids/[id] (renders the reduced `EarlyContent`: name, "Start your list for next Christmas",
     snap tiles, snap button; no wish list, magic, deeds, QR) and /kids/[id]/snap. Test per child = snapStatus.early &&
     linkVisible (signed-in own family + switch on + current opt-in). Everything else keeps the closed card; the server

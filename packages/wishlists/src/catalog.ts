@@ -190,7 +190,8 @@ export async function browseGifts(query: GiftQuery, now = new Date()): Promise<G
   const { year } = await getSeasonState(now);
   // Store filter: only an APPROVED store narrows the list. An unknown or not-approved slug is ignored (all gifts),
   // so an old link never shows an empty page or reveals a hidden store.
-  // The house store's slug is ignored too (partnerStoreFilter): it has no public "store page" (Snap a Gift S1).
+  // The house store's slug is ignored too (partnerStoreFilter): this PARTNER listing never returns its items. (Since
+  // 2026-12-26 the family gift page itself shows the Kids' favorites section alone for that slug: kidsFavorites.)
   const store = query.store ? await Store.findOne({ slug: query.store, status: "approved", ...partnerStoreFilter() }).select("_id slug name").lean() : null;
   const storeId = store ? String(store._id) : null;
   // Independent queries: run together (one round-trip of latency, not two).

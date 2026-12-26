@@ -4,6 +4,8 @@
  * (Pending / Processing / Approved, or a grumpy face for a company that declined), and a North Star for a
  * Christmas Magic donor. Tapping a tile (not declined) opens /partners/<slug>, which sends the visitor on.
  * The star never changes the order (hard rule); the list order comes from listPartners only.
+ * Owner 2026-12-26: Spirit of Santa's own Elf Shop is ALWAYS the first tile (`p.house`), so the page is never empty.
+ * It uses the same tile and the same link as every store; only its name and badge are our own words (translated).
  */
 import type { Metadata } from "next";
 import Image from "next/image";
@@ -35,6 +37,8 @@ const BADGE: Record<Partner["status"], string> = {
 
 async function Tile({ p }: { p: Partner }) {
   const t = await getTranslations("Partners");
+  // Our own shop: its name comes from the messages (so the Spanish page says "Tienda de los duendes"), not the database.
+  const name = p.house ? t("house.name") : p.name;
   const body = (
     <>
       {/* Logos sit on white (most logos are made for a light background), shown whole, never cropped. */}
@@ -43,7 +47,7 @@ async function Tile({ p }: { p: Partner }) {
           <Image src={p.logoUrl} alt="" width={240} height={160} className="max-h-full w-auto object-contain" />
         ) : (
           // No logo yet: the name IS the tile (shown once, not again below).
-          <span className="text-center font-heading text-lg font-bold break-words text-night sm:text-xl">{p.name}</span>
+          <span className="text-center font-heading text-lg font-bold break-words text-night sm:text-xl">{name}</span>
         )}
         {p.donor && (
           <span className="absolute top-2 right-2" title={t("donor")} data-testid="partner-donor">
@@ -53,16 +57,17 @@ async function Tile({ p }: { p: Partner }) {
         )}
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        {p.logoUrl && <span className="min-w-0 font-semibold break-words">{p.name}</span>}
+        {p.logoUrl && <span className="min-w-0 font-semibold break-words">{name}</span>}
         <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ${BADGE[p.status]}`} data-testid="partner-status">
           {p.status === "declined" && <GrumpyFace className="size-4" />}
-          {t(`status.${p.status}`)}
+          {/* Our own shop was never "invited" or "approved" by anyone: it says whose it is instead. */}
+          {p.house ? t("house.badge") : t(`status.${p.status}`)}
         </span>
       </div>
     </>
   );
   return (
-    <li data-testid="partner" data-slug={p.slug} data-status={p.status}>
+    <li data-testid="partner" data-slug={p.slug} data-status={p.status} data-house={p.house ? "yes" : undefined}>
       {p.status === "declined" ? (
         <div className="flex h-full flex-col gap-2 rounded-2xl bg-surface p-3 shadow-card">{body}</div>
       ) : (
@@ -77,6 +82,7 @@ async function Tile({ p }: { p: Partner }) {
 async function Content() {
   await connection(); // live list (statuses and logos change any time)
   const [partners, t] = await Promise.all([listPartners(), getTranslations("Partners")]);
+  // Empty only when not even our own Elf Shop exists (a database before its seed ran).
   if (partners.length === 0) return <Card><p>{t("empty")}</p></Card>;
   return (
     <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,9.5rem),1fr))] gap-3 sm:grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] sm:gap-4">

@@ -595,6 +595,10 @@
     "title": "Our stores",
     "intro": "The stores and companies we have invited to fill Christmas wish lists, and where each one stands.",
     "empty": "No stores to show yet. Check back soon!",
+    "house": {
+      "name": "Spirit of Santa Elf Shop",
+      "badge": "Spirit of Santa's own shop"
+    },
     "donor": "Christmas Magic donor",
     "status": {
       "approved": "Approved",

@@ -4,8 +4,17 @@
  * Spirit of Santa's own store, "Spirit of Santa Elf Shop" (Store.kind "platform"): photo gifts that Spirit of Santa
  * buys online itself live here as ordinary Items, so the wish-list engine, locking, fulfilment and the child's pages
  * work unchanged. But it is NOT a partner, so it must never appear where partner stores are listed or paid:
- *   partners page + North Star, gift browser/search/categories, store gift links, Jan 1 catalogue copy, store emails
- *   (digests), payouts + season money, admin store queue/detail/counts, engagement (view) stats.
+ *   the PARTNER list + North Star, gift browser/search/categories, store gift links, Jan 1 catalogue copy, store
+ *   emails (digests), payouts + season money, admin store queue/detail/counts, engagement (view) stats.
+ *
+ * ONE deliberate exception (owner 2026-12-26: "we should have our gift shop available on the stores page just in case
+ * we don't have others ... just link to it"): the family app's public "Our stores" page shows the house store as its
+ * FIRST tile. That is done by a SEPARATE query in @repo/stores/partners (`housePartner`, used by listPartners and
+ * partnerBySlug only), never by dropping partnerStoreFilter from a query: so every place in the list above still
+ * excludes it. The tile leads to /partners/<slug> and on to a kid's gift browser with ?store=<house slug>, where the
+ * family app shows ONLY the public Elf Shop items (Kids' favorites, @repo/wishlists/favorites kidsFavorites: its
+ * filter requires `privateForKidId: null` + a `favorite` listing, so a child's private photo gift can never appear).
+ * browseGifts itself still ignores the house slug (the gift page decides, apps/family/.../kids/[id]/gifts/page.tsx).
  *
  * Teaching note: "single source". Every such query uses ONE of the helpers below instead of writing its own
  * `{ kind: ... }` test, so a future rule change (say, a second kind) is one edit, and a grep for partnerStoreFilter

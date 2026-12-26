@@ -324,13 +324,14 @@ try {
   // ── 5. Never anywhere partners show ───────────────────────────────────────────────────────────────────────────
   const partnerBrowse = await browseGifts(parseGiftQuery({ q: tag }));
   check("browseGifts (partner grid) has none of them", partnerBrowse.items.length === 0, JSON.stringify(partnerBrowse.items.map((i) => i.name)));
-  check("listPartners: no house store", !(await listPartners()).some((p) => p.name === HOUSE_STORE_NAME));
+  // Owner 2026-12-26: the house store IS on "Our stores" now, as the first tile (its own query), exactly once.
+  check("listPartners: the house store is the FIRST tile, exactly once", ((ps) => ps[0]?.house === true && ps.filter((p) => p.house || p.name === HOUSE_STORE_NAME).length === 1)(await listPartners()));
   check("no favorite belongs to a partner store", (await Item.countDocuments({ productKey: trusted({ $regex: tag }), storeId: trusted({ $ne: oid(houseId) }) })) === 0);
   const pub = await (await browser.newContext()).newPage(); // signed out: the public page (a signed-in header names the family)
   await pub.goto(`${familyBase}/partners`);
   await pub.locator("main:visible h1").first().waitFor({ timeout: 60_000 });
   const partnersHtml = await pub.content();
-  check("/partners never shows a favorite or the house store", !partnersHtml.includes(tag) && !partnersHtml.includes(HOUSE_STORE_NAME));
+  check("/partners never shows a favorite; the house store is ONE tile there (the first)", !partnersHtml.includes(tag) && (await pub.locator('main:visible [data-testid="partner"]').first().getAttribute("data-house")) === "yes" && (await pub.locator('main:visible [data-testid="partner"][data-house="yes"]').count()) === 1);
   await pub.close();
   check("giftDetail without favoritesOpen (e.g. the surprise page) → not found", (await giftDetail(P2, new Date(), { forKidId: kKai })) === null);
 

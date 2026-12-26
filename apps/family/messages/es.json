@@ -595,6 +595,10 @@
     "title": "Nuestras tiendas",
     "intro": "Las tiendas y empresas que invitamos a llenar las listas de deseos de Navidad, y en qué punto está cada una.",
     "empty": "Aún no hay tiendas para mostrar. ¡Vuelve pronto!",
+    "house": {
+      "name": "Tienda de los duendes de Spirit of Santa",
+      "badge": "La tienda de Spirit of Santa"
+    },
     "donor": "Donante de Magia Navideña",
     "status": {
       "approved": "Aprobada",

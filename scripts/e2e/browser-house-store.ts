@@ -5,9 +5,12 @@
  * Seeds (in the *_dev database): the house store (only if missing; ensureHouseStore, the same code as the seed
  * script), one PUBLIC and one PRIVATE house item, one partner store + item (positive control), two families.
  * Checks, in a real browser AND at service level:
- *   - /partners and /partners/<house slug>: no house store.
+ *   - /partners: the house store is the FIRST tile (owner 2026-12-26, its own query); /partners/<house slug> invites
+ *     a visitor to sign up. (Until 2026-12-26 both showed no house store.)
  *   - Gift browser/search/categories (another child, AND the private item's own child): no house items; the
- *     ?store=<house slug> filter is ignored. The partner item IS there (so "absent" means something).
+ *     ?store=<house slug> shows ONLY public Kids' favorites listings while the Snap a Gift switch is on (never a
+ *     private item, never a house item without a listing) and is ignored while it is off. The partner item IS there
+ *     in the other grids (so "absent" means something).
  *   - Private item's gift page: "not found" for another child, opens for its own child; never via the surprise page.
  *   - Ordinary add (kid + surprise) refuses house/private items (only when the season is open; skipped otherwise);
  *     the own child's plain add of its private item is refused too (S2 review: photo gifts only via the gated
@@ -36,6 +39,7 @@ import { approveStore, setStoreDiscount, suspendStore } from "@repo/stores/admin
 import { sendStoreGiftLink } from "@repo/stores/store-gifts";
 import { recordItemView } from "@repo/stores/engagement";
 import { getSeasonState } from "@repo/stores/season";
+import { photoGiftsSwitchOn } from "@repo/payments/settings";
 import { browseGifts, giftDetail, parseGiftQuery } from "@repo/wishlists/catalog";
 import { addSurprise, addToList } from "@repo/wishlists/engine";
 import { owedByStore, recordPayout, seasonMoney } from "@repo/wishlists/payouts";
@@ -111,8 +115,8 @@ let browser: Browser | null = null;
 try {
   // ── Service level ───────────────────────────────────────────────────────────────────────────────────────────
   const partners = await listPartners();
-  check("listPartners: no house store", !partners.some((p) => p.slug === HOUSE_STORE_SLUG || p.name === HOUSE_STORE_NAME));
-  check("partnerBySlug(house slug) → null", (await partnerBySlug(HOUSE_STORE_SLUG)) === null);
+  check("listPartners: the house store is the FIRST tile, exactly once, approved, never a donor", partners[0]?.slug === HOUSE_STORE_SLUG && partners[0].house === true && partners[0].status === "approved" && !partners[0].donor && partners.filter((p) => p.house || p.slug === HOUSE_STORE_SLUG || p.name === HOUSE_STORE_NAME).length === 1);
+  check("partnerBySlug(house slug) → the house tile", ((p) => p?.house === true && p.status === "approved")(await partnerBySlug(HOUSE_STORE_SLUG)));
 
   const browse = await browseGifts(parseGiftQuery({ q: tag }));
   const names = browse.items.map((g) => g.name);
@@ -216,8 +220,8 @@ try {
   await open(pub, `${familyBase}/partners`);
   await pub.locator("main:visible").getByText(`Partner Toys ${tag}`).first().waitFor({ timeout: 60_000 }); // list streamed in
   const partnersText = await pub.locator("main:visible").innerText();
-  check("browser /partners: partner listed, house store not", partnersText.includes(`Partner Toys ${tag}`) && !partnersText.includes(HOUSE_STORE_NAME));
-  check("browser /partners/<house slug> → not found", (await open(pub, `${familyBase}/partners/${HOUSE_STORE_SLUG}`)).includes("Page not found"));
+  check("browser /partners: partner listed; the house store is the FIRST tile, once; no house ITEM is named", partnersText.includes(`Partner Toys ${tag}`) && (await pub.locator('main:visible [data-testid="partner"]').first().getAttribute("data-slug")) === HOUSE_STORE_SLUG && (await pub.locator('main:visible [data-testid="partner"][data-house="yes"]').count()) === 1 && !partnersText.includes(PUBLIC) && !partnersText.includes(PRIVATE));
+  check("browser /partners/<house slug> (signed out) → the sign-up invitation, no item named", ((t) => t.includes("what wonders await") && t.includes(HOUSE_STORE_NAME) && !t.includes(PUBLIC) && !t.includes(PRIVATE))(await open(pub, `${familyBase}/partners/${HOUSE_STORE_SLUG}`)));
 
   // Another family's child.
   const b = await newPage();
@@ -226,8 +230,16 @@ try {
   const gB = await grid(b);
   check("browser: other child's gift search shows the partner item, no house items", gB.includes(PARTNER) && !gB.includes(PUBLIC) && !gB.includes(PRIVATE), gB.slice(0, 200));
   await open(b, `${familyBase}/kids/${OTHER}/gifts?q=${tag}&store=${HOUSE_STORE_SLUG}`);
-  const gB2 = await grid(b);
-  check("browser: ?store=<house slug> is ignored: partner item shown, no house items, no 'only this store' line", !gB2.includes(PUBLIC) && !gB2.includes(PRIVATE) && !(await b.locator("main:visible").innerText()).includes(HOUSE_STORE_NAME));
+  if (await photoGiftsSwitchOn()) {
+    // Elf Shop tile (owner 2026-12-26): ONLY public Kids' favorites listings. This run's PUBLIC house item has no
+    // listing (`favorite`), so nothing of ours may show: not it, not the private item, not the partner item.
+    await b.locator('main:visible [data-testid="store-filter"]').waitFor({ timeout: 60_000 });
+    const elf = await b.locator("main:visible").innerText();
+    check("browser: ?store=<house slug>, switch ON: 'Gifts from <Elf Shop>', and no partner item, no private item, no house item without a public listing", elf.includes(`Gifts from ${HOUSE_STORE_NAME}`) && !elf.includes(PARTNER) && !elf.includes(PUBLIC) && !elf.includes(PRIVATE));
+  } else {
+    const gB2 = await grid(b);
+    check("browser: ?store=<house slug>, switch OFF, is ignored: partner item shown, no house items, no 'only this store' line", !gB2.includes(PUBLIC) && !gB2.includes(PRIVATE) && !(await b.locator("main:visible").innerText()).includes(HOUSE_STORE_NAME));
+  }
   const detailB = await open(b, `${familyBase}/kids/${OTHER}/gifts/${privateHouse}`);
   check("browser: private item's page for ANOTHER child → not found", detailB.includes("Page not found") && !detailB.includes(PRIVATE));
   const publicB = await open(b, `${familyBase}/kids/${OTHER}/gifts/${publicHouse}`);

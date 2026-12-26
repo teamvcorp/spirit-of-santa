@@ -1123,6 +1123,23 @@ bottom of the spec. Charity on receipts = The Von Der Becke Academy Corp (EIN 46
   (server time) → Payment.donorAck {version, acceptedAt} (webhook donation branch). Receipts: ensureDonationReceipt
   needs it via ackAllowsReceipt (@repo/lib/donor-ack); gifts before DONOR_ACK_REQUIRED_FROM (2026-11-20) are exempt;
   a gift without it is flagged needsReview (never silently dropped). Change the wording → bump DONOR_ACK_VERSION.
+- **OUR OWN ELF SHOP ON "OUR STORES" (DONE, branch upc-match, owner 2026-12-26: "we should have our gift shop available
+  on the stores page just in case we don't have others" + "no need to rebuild, just link to it"):**
+  - The house store is ALWAYS the FIRST tile on family /partners, so the page is never empty (the "empty" text is left
+    only for a database with no house store). No new page: the tile uses the existing /partners/<slug> flow.
+  - `@repo/stores/partners`: `housePartner(slug?)` = its OWN query ({ kind: platform, status: approved }); `listPartners`
+    puts it in front AFTER `orderPartners` (partner order + donor-star rule untouched); `partnerBySlug` falls back to it
+    for a slug no partner has. `Partner.house?: true`; always status "approved", `donor: false`. The partner queries
+    still use `partnerStoreFilter()`: NOTHING else changed (store sign-in, payouts, emails, admin queue, engagement,
+    browseGifts all still exclude the house store).
+  - Pages: partners/page.tsx tile `data-house="yes"`, name + badge from messages (`Partners.house.name` / `.badge`; ES
+    "Tienda de los duendes de Spirit of Santa" / "La tienda de Spirit of Santa"); partners/[slug]/page.tsx uses the
+    same name. kids/[id]/gifts/page.tsx: `elfOnly` = switch on AND ?store= is `HOUSE_STORE_SLUG` → ONLY the Kids'
+    favorites section (`kidsFavorites`: public listings only, `privateForKidId: null` + `favorite`), the usual
+    "Gifts from … / Show all stores" line, no partner grid. Switch off → the slug is ignored (as any unknown slug).
+  - E2E: browser-family-partners.ts section 8 (first tile EN + ES, visitor invitation, one kid → only public Elf Shop
+    gifts and never a private one, several kids, switch off, still not in the admin store queue); the old "no house
+    store on /partners" checks in browser-house-store.ts and browser-snap-favorites.ts now assert the new rule.
 - **Partners page (slice P, DONE):** family /partners (header "Our stores") lists Stores from the SAME collection via
   @repo/stores/partners (listPartners, partnerBySlug). Status mapping + order are pure in @repo/lib/partners
   (publicPartnerStatus, orderPartners; unit test proves the donor star never changes order). invited→Pending,
@@ -1327,7 +1344,9 @@ bottom of the spec. Charity on receipts = The Von Der Becke Academy Corp (EIN 46
     `platformStoreIds`, `getHouseStoreId`, `ensureHouseStore`.
   - **Store queries CHANGED** (house store kept out): catalog.ts approvedStoreStages (browse + categories), browseGifts
     ?store= lookup, giftDetail (own private only); engine addItem (Store.exists + Item privateForKidId:null: ordinary
-    kid/surprise add refuses house + private items until S2 photo mode / S6); partners.ts listPartners + partnerBySlug;
+    kid/surprise add refuses house + private items until S2 photo mode / S6); partners.ts listPartners + partnerBySlug
+    (their PARTNER query; since 2026-12-26 the house store is added back as the first tile by `housePartner`, see
+    "OUR OWN ELF SHOP ON OUR STORES");
     store-gifts.ts sendStoreGiftLink + peekStoreGift; catalog-rollover Store.find; engagement countView (no views);
     queries.ts storeStatusCounts + listStores + getStoreDetail (house → 404); admin.ts transition (approve/reject/
     suspend/reinstate), approveStore lookup, setStoreDiscount, explain (→ notFound); payouts.ts fillMissingAmounts,

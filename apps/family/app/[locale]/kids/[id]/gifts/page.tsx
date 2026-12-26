@@ -9,6 +9,13 @@
  * "Wished by N kids" (a total, never who). Shown only while the Snap a Gift switch is on (the kill switch closes the
  * Elf Shop too). New filters: retailer (favorites only: store gifts have none), age (gifts that SAY their age) and the
  * "Most wished" sort. All URL params, Zod-checked by parseGiftQuery.
+ *
+ * Owner 2026-12-26: the first tile on "Our stores" is Spirit of Santa's own Elf Shop. Its link arrives here as
+ * ?store=<the house store's slug> (`elfOnly` below): then ONLY the Kids' favorites section shows (the public Elf Shop
+ * gifts), with the same "Gifts from … / Show all stores" line a partner store gets. Nothing new is read for it:
+ * kidsFavorites already returns public house items only (`privateForKidId: null` + a `favorite` listing), so a
+ * child's private photo gift can never appear here. While the Snap a Gift switch is off the Elf Shop is closed
+ * everywhere, so the slug is ignored (all store gifts), exactly like any unknown store slug.
  */
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
@@ -19,6 +26,7 @@ import { getKid } from "@repo/families/kids";
 import { browseGifts, GIFT_SORTS, parseGiftQuery, type GiftQuery } from "@repo/wishlists/catalog";
 import { kidsFavorites } from "@repo/wishlists/favorites";
 import { GIFT_AGE_FILTERS, PHOTO_GIFT_RETAILERS } from "@repo/lib/photo-gifts";
+import { HOUSE_STORE_SLUG } from "@repo/lib/store";
 import { photoGiftsSwitchOn } from "@repo/payments/settings";
 import { Card } from "@repo/ui/card";
 import { Alert } from "@repo/ui/alert";
@@ -54,18 +62,25 @@ function pageHref(kidId: string, q: GiftQuery, page: number) {
 async function Content({ params, searchParams }: Pick<Props, "params" | "searchParams">) {
   await connection();
   const parent = await requireParent();
-  const [{ id }, sp, t] = await Promise.all([params, searchParams, getTranslations("Gifts")]);
+  const [{ id }, sp, t, tPartners] = await Promise.all([params, searchParams, getTranslations("Gifts"), getTranslations("Partners")]);
   const [kid, season, shopOpen] = await Promise.all([getKid(parent, id), getSeasonState(), photoGiftsSwitchOn()]);
   if (!kid) notFound(); // another family's kid looks the same as a missing one
   const parsed = parseGiftQuery(sp);
   // S6 review: the retailer filter only exists while the Elf Shop is open (its select is hidden otherwise), so an old
   // ?retailer= link with the switch off is ignored instead of hiding every gift.
   const query: GiftQuery = shopOpen ? parsed : { ...parsed, retailer: "" };
+  // "Our stores" → our own Elf Shop tile: only the Elf Shop's public gifts (see the header). A fixed slug compared
+  // with a Zod-checked URL value; never while the kill switch is off.
+  const elfOnly = shopOpen && query.store === HOUSE_STORE_SLUG;
   // Kids' favorites have no category and no partner store: those filters (and later pages) show store gifts only.
-  const showFavorites = shopOpen && !query.category && !query.store && query.page === 1;
+  const showFavorites = shopOpen && !query.category && (!query.store || elfOnly) && query.page === 1;
   const [result, favorites] = await Promise.all([browseGifts(query), showFavorites ? kidsFavorites(query) : Promise.resolve([])]);
   // A retailer filter means "Kids' favorites from that shop": store gifts never have a retailer, so hide their grid.
-  const showStoreGifts = !query.retailer;
+  // Elf Shop only: partner stores' gifts are not "from this store", so their grid is hidden too.
+  const showStoreGifts = !query.retailer && !elfOnly;
+  // The store the list is narrowed to, for the "Gifts from …" line and the search form's hidden field: a partner
+  // (browseGifts found it) or our own Elf Shop (named by the messages, so Spanish says "Tienda de los duendes").
+  const storeFilter = result.store ?? (elfOnly ? { slug: HOUSE_STORE_SLUG, name: tPartners("house.name") } : null);
   // Retailer + category / store / a later page: neither section applies. Say "nothing found" rather than show a blank.
   const nothingApplies = !showFavorites && !showStoreGifts;
   const selectClass = "rounded-lg border border-foreground/20 bg-background px-3 py-2";
@@ -79,9 +94,9 @@ async function Content({ params, searchParams }: Pick<Props, "params" | "searchP
       {!kid.registered ? <Alert className="my-3">{t("why.notRegistered")}</Alert> : season.phase !== "open" ? <Alert className="my-3">{t("why.seasonNotOpen")}</Alert> : null}
       <p className="mb-4 text-muted">{t("browseIntro")}</p>
       {/* One store's gifts (a tile on the public partners page): say so, with a way back to every store. */}
-      {result.store && (
+      {storeFilter && (
         <p className="mb-4 flex flex-wrap items-baseline gap-x-3 font-semibold" data-testid="store-filter">
-          {t("onlyStore", { store: result.store.name })}
+          {t("onlyStore", { store: storeFilter.name })}
           <Link href={pageHref(kid.id, { ...query, store: "" }, 1)} className="text-sm font-normal underline underline-offset-4">
             {t("allStores")}
           </Link>
@@ -90,7 +105,7 @@ async function Content({ params, searchParams }: Pick<Props, "params" | "searchP
 
       {/* GET form: the filters live in the URL (no Server Action needed for reading). */}
       <form method="get" className="mb-6 grid gap-3 sm:grid-cols-2 sm:items-end lg:grid-cols-[minmax(0,1fr)_auto_auto_auto_auto_auto]" role="search">
-        {result.store && <input type="hidden" name="store" value={result.store.slug} />}
+        {storeFilter && <input type="hidden" name="store" value={storeFilter.slug} />}
         <label className="flex flex-col gap-1 text-sm font-medium">
           {t("searchLabel")}
           <input name="q" type="search" defaultValue={query.q} maxLength={60} placeholder={t("searchPlaceholder")} className="rounded-lg border border-foreground/20 bg-background px-3 py-2" />
@@ -147,7 +162,8 @@ async function Content({ params, searchParams }: Pick<Props, "params" | "searchP
 
       {query.age && <p className="mb-3 text-sm text-muted">{t("ageNote")}</p>}
 
-      {showFavorites && (favorites.length > 0 || query.retailer) && (
+      {/* Elf Shop only with nothing to show (an empty shop, or a search with no match): still say so, never a blank page. */}
+      {showFavorites && (favorites.length > 0 || query.retailer || elfOnly) && (
         <section className="mb-8" aria-labelledby="kids-favorites" data-testid="kids-favorites">
           <h2 id="kids-favorites" className="font-display text-2xl font-bold">
             {t("favoritesTitle")}

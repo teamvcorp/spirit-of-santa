@@ -1131,7 +1131,7 @@
       "noPending": "Ya no hay ningún precio esperando revisión. Vuelve a cargar la página.",
       "off": "Foto de un regalo está desactivada (Ajustes).",
       "childrenWaiting": "El regalo de un niño con este artículo todavía espera su precio o está juntando Magia Navideña. Resuelve primero el precio (aceptar o mantener) y luego deja de compartir.",
-      "barcodeTaken": "Este código de barras ya está en otro artículo de la Tienda de los duendes. Quítalo allí primero.",
+      "barcodeTaken": "Este código de barras ya está en otro artículo de la Tienda de los duendes: {name}. Quítalo allí primero.",
       "barcodeInvalid": "Ese no es un número de código de barras válido. Escribe los 12 o 13 dígitos tal como están impresos."
     },
     "errors": {
@@ -1143,7 +1143,7 @@
       "limit": "Demasiadas búsquedas. Inténtalo más tarde.",
       "busy": "El asistente de búsqueda está ocupado. Inténtalo en un minuto o escríbelo tú mismo.",
       "refused": "El asistente de búsqueda no aceptó esta búsqueda. Escríbelo tú mismo.",
-      "barcodeTaken": "Este código de barras ya está en otro artículo de la Tienda de los duendes. Quítalo allí primero.",
+      "barcodeTaken": "Este código de barras ya está en otro artículo de la Tienda de los duendes: {name}. Quítalo allí primero.",
       "barcodeInvalid": "Ese no es un número de código de barras válido. Escribe los 12 o 13 dígitos tal como están impresos."
     },
     "mostWishedTitle": "Los más deseados",

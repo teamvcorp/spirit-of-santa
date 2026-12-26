@@ -23,6 +23,8 @@ import { authOptions } from "@/auth";
 
 const idSchema = z.string().regex(OBJECT_ID_RE);
 const IMAGE_DETAIL = /^[a-z_]{1,30}$/;
+/** Longest item name echoed in a "this barcode is already on: {name}" message (item names are capped far below this). */
+const HOLDER_NAME_MAX = 200;
 
 export type ShopFindState = { status: "idle" | "done" | "error"; candidates?: FindCandidate[]; error?: "invalid" | "limit" | "busy" | "refused"; query?: string; nonce?: string };
 
@@ -53,6 +55,8 @@ export type AddShopState = {
   status: "idle" | "done" | "error";
   error?: "invalid" | "recallCheck" | "noHouseStore" | "image" | "exists" | "barcodeTaken" | "barcodeInvalid";
   detail?: string;
+  /** barcodeTaken only: the name of the Elf Shop item that already has this barcode (admin-typed text, plain). */
+  holder?: string;
   values?: AddShopValues;
   priceCents?: number;
   nonce?: string;
@@ -97,7 +101,7 @@ export async function addToShopAction(_prev: AddShopState, fd: FormData): Promis
     inStock: values.inStock,
     recallCheckedOn: values.recallCheckedOn,
   });
-  if (!r.ok) return err(r.error, r.detail && IMAGE_DETAIL.test(r.detail) ? r.detail : undefined);
+  if (!r.ok) return { ...err(r.error, r.detail && IMAGE_DETAIL.test(r.detail) ? r.detail : undefined), ...(r.holder ? { holder: r.holder.slice(0, HOLDER_NAME_MAX) } : {}) };
   refresh();
   return { status: "done", priceCents: r.priceCents, nonce: randomUUID() };
 }
@@ -161,7 +165,18 @@ export async function repriceAction(_prev: ShopRowState, fd: FormData): Promise<
 
 // ── Barcode of one item (docs/plans/upc-match.md Part A) ─────────────────────────────────────────────────────────────
 
-export type BarcodeState = { status: "idle" | "done" | "error"; error?: "notFound" | "changed" | "barcodeTaken" | "barcodeInvalid"; nonce?: string };
+export type BarcodeState = {
+  status: "idle" | "done" | "error";
+  error?: "notFound" | "changed" | "barcodeTaken" | "barcodeInvalid";
+  /** barcodeTaken only: the name of the OTHER Elf Shop item that has this barcode. */
+  holder?: string;
+  /**
+   * What the admin typed, echoed back on a refusal (React 19 resets a form after its action, so without this a
+   * one-digit typo would mean typing all 12 digits again). Only for a SAVE: the Remove button sends an empty value.
+   */
+  typed?: string;
+  nonce?: string;
+};
 
 /**
  * Set, change or clear ONE Elf Shop item's barcode. Admin only (checked here: a Server Action is a public POST).
@@ -171,13 +186,22 @@ export type BarcodeState = { status: "idle" | "done" | "error"; error?: "notFoun
  */
 export async function setShopBarcodeAction(_prev: BarcodeState, fd: FormData): Promise<BarcodeState> {
   const admin = await requireRole(authOptions, "admin");
+  const typed = formString(fd, "upc").trim().slice(0, BARCODE_INPUT_MAX);
   const r = await setShopBarcode(admin.id, {
     itemId: formString(fd, "id").slice(0, 40),
-    upc: formString(fd, "upc").trim().slice(0, BARCODE_INPUT_MAX),
+    upc: typed,
     seenUpc: formString(fd, "seenUpc").trim().slice(0, BARCODE_INPUT_MAX),
   });
   // "invalid" here is almost always a mistyped number: say that, rather than a generic form error.
-  if (!r.ok) return { status: "error", error: r.error === "invalid" ? "barcodeInvalid" : r.error, nonce: randomUUID() };
+  if (!r.ok) {
+    return {
+      status: "error",
+      error: r.error === "invalid" ? "barcodeInvalid" : r.error,
+      ...(r.holder ? { holder: r.holder.slice(0, HOLDER_NAME_MAX) } : {}),
+      ...(typed ? { typed } : {}),
+      nonce: randomUUID(),
+    };
+  }
   refresh();
   return { status: "done", nonce: randomUUID() };
 }

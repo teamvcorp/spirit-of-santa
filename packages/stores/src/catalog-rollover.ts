@@ -27,6 +27,7 @@
 import "server-only";
 import { AuditLog, connectDb, Item, Store, trusted, withTransaction } from "@repo/db";
 import { STORE_ITEM_LIMIT } from "@repo/lib/limits";
+import { checkedBarcode } from "@repo/lib/photo-gifts";
 import { getSeasonYear, isStoreItemWindowOpen } from "@repo/lib/season";
 import { PLATFORM_STORE_KIND } from "@repo/lib/store";
 import { carryOverFields, ELF_SHOP_CARRY_STATUSES, upsertsDespiteDuplicates, type CarrySource } from "./elf-shop-carry.ts";
@@ -137,8 +138,10 @@ export type ElfShopRolloverResult =
    * copied / skipped = THIS run's counters (skipped = already copied earlier, or the product is already listed this
    * season). finished = every source item was looked at (false: the time budget ran out; run again).
    * marked = the house store now says "this year is done" (never for a limited `itemIds` run).
+   * barcodes = barcode numbers this run put on an item that was ALREADY listed in the new season (see "BARCODE
+   * BACKFILL" on copyElfShopCatalog); a barcode that arrived inside a copy is not counted here.
    */
-  | { status: "done"; year: number; copied: number; skipped: number; finished: boolean; marked: boolean };
+  | { status: "done"; year: number; copied: number; skipped: number; barcodes: number; finished: boolean; marked: boolean };
 
 /** Last season's PUBLIC Elf Shop items that carry over. `privateForKidId: null` = "missing or null": never a child's private gift. */
 const carrySourceFilter = (houseId: string, year: number) => ({
@@ -202,6 +205,19 @@ export async function elfShopCarryPending(now = new Date()): Promise<{ year: num
  * batch we READ BACK: every item we meant to copy must now have its copy, or its product must be listed. If not, the
  * run throws BEFORE the marker is set: the cron reports it and tomorrow tries again.
  *
+ * BARCODE BACKFILL (review 2026-12-26, docs/plans/upc-match.md): a product can already be listed in the new season
+ * when the copy gets to it (an admin added it by hand on Jan 1, or a photo approval shared it). Rule 3 then skips the
+ * copy, and with it last season's BARCODE would be lost for that product. So for such a skipped source item that has
+ * a barcode, the number is put on the new season's listing, but only when ALL of this holds:
+ *  - that listing is shared or flagged (not un-shared: the admin's "stop sharing" leaves an item alone),
+ *  - it has NO barcode of its own (a number an admin typed is never overwritten),
+ *  - it is not itself a copy (a copy got its number when it was made; if an admin removed it since, it stays removed),
+ *  - no other public item of the new season holds the number (the one-holder rule, same as barcodeHolder).
+ * Each one is its own small transaction (check + write + a `shop.barcode` audit row { op: "set", via: "carry_over" },
+ * never the number) and is counted in the run's result and in the year's `shop.carry_over` audit row. Known limit:
+ * an admin who removes a backfilled number BETWEEN two partial runs of the same year gets it back on the next run
+ * (once the year is marked done, nothing here runs again).
+ *
  * Options: `itemIds` (E2E on the shared dev database only) = a LIMITED run: copy only these source items, ignore and
  * never set the whole-store marker, write no audit row (it says nothing about the rest of the shop). `batchSize`
  * (tests) = a smaller page.
@@ -223,7 +239,30 @@ export async function copyElfShopCatalog(
   }
   const houseId = String(house._id);
   const batch = Math.max(1, Math.floor(opts.batchSize ?? ELF_SHOP_BATCH));
-  const out = { status: "done" as const, year, copied: 0, skipped: 0, finished: false, marked: false };
+  const out = { status: "done" as const, year, copied: 0, skipped: 0, barcodes: 0, finished: false, marked: false };
+  /** A PUBLIC Elf Shop item of the new season (never a child's private gift). */
+  const publicNow = { storeId: houseId, seasonYear: year, privateForKidId: null, "favorite.source": trusted({ $exists: true }) };
+  /** BARCODE BACKFILL for one skipped source item (see the header). true = a number was written. */
+  const backfillBarcode = async (it: CarrySource): Promise<boolean> => {
+    // The same check every barcode writer uses: only the one canonical, check-digit-right spelling is ever written.
+    const upc = checkedBarcode(it.upc);
+    if (!upc || !it.productKey) return false;
+    const productKey = it.productKey;
+    return withTransaction(async (session) => {
+      if (await Item.exists({ ...publicNow, upc }).session(session)) return false; // someone holds it already (maybe this very item)
+      const target = await Item.findOneAndUpdate(
+        { ...publicNow, productKey, status: trusted({ $in: [...ELF_SHOP_CARRY_STATUSES] }), upc: trusted({ $exists: false }), copiedFromItemId: trusted({ $exists: false }) },
+        { $set: { upc } },
+        { session, runValidators: true, projection: { _id: 1 } },
+      ).lean<{ _id: unknown }>();
+      if (!target) return false;
+      await AuditLog.create(
+        [{ ...(opts.manual ? { actorUserId: opts.manual.adminId } : {}), action: "shop.barcode", targetType: "item", targetId: String(target._id), details: { op: "set", via: "carry_over", replaced: false } }],
+        { session },
+      );
+      return true;
+    });
+  };
   const started = Date.now();
   /** Which of these source items have a copy / which product keys are listed in the new season, right now. */
   const present = async (src: CarrySource[]) => {
@@ -251,6 +290,8 @@ export async function copyElfShopCatalog(
     // Skip what is already there, so a re-run writes nothing at all (not even an "updated at" date on old copies).
     const there = await present(src);
     const todo = src.filter((it) => !there(it));
+    // Already there AND last season's item had a barcode: maybe the new listing still needs it (BARCODE BACKFILL).
+    for (const it of src) if (it.upc && there(it) && (await backfillBarcode(it))) out.barcodes += 1;
     const ops = todo.flatMap((it) => {
       const fields = carryOverFields(it, houseId, year);
       return fields ? [{ it, op: { updateOne: { filter: { copiedFromItemId: it._id }, update: { $setOnInsert: fields }, upsert: true } } }] : [];
@@ -287,7 +328,7 @@ export async function copyElfShopCatalog(
     const r = await Store.updateOne({ _id: houseId, kind: PLATFORM_STORE_KIND, catalogCopiedYear: trusted({ $ne: year }) }, { $set: { catalogCopiedYear: year } }, { session });
     if (r.modifiedCount !== 1) return false; // another run finished at the same moment: it wrote the audit row
     await AuditLog.create(
-      [{ ...(opts.manual ? { actorUserId: opts.manual.adminId } : {}), action: "shop.carry_over", targetType: "store", targetId: houseId, details: { year, copiesInSeason, lastRunCopied: out.copied, lastRunSkipped: out.skipped, manual: !!opts.manual } }],
+      [{ ...(opts.manual ? { actorUserId: opts.manual.adminId } : {}), action: "shop.carry_over", targetType: "store", targetId: houseId, details: { year, copiesInSeason, lastRunCopied: out.copied, lastRunSkipped: out.skipped, /* a count, never a number from a box */ lastRunBarcodesBackfilled: out.barcodes, manual: !!opts.manual } }],
       { session },
     );
     return true;

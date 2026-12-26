@@ -156,13 +156,48 @@ export type AdminQueueRow = {
   /** The parent's optional max for this child's photo gifts (cents), or null. */
   parentMaxCents: number | null;
   listing: { retailer: RetailerId | null; priceCents: number; listPriceCents: number; taxShipCents: number; title: string; titleEs: string; exactMatch: boolean; shareFavorite: boolean; capturedAt: Date | null; stale: boolean } | null;
+  /** The barcode tick saved NOTHING at approval, and why (see BarcodeNote). null = no tick, or it was saved. */
+  barcodeNote: BarcodeNote | null;
 };
 
+/**
+ * The outcomes of the "save this barcode" tick where the admin ticked the box and NOTHING was saved (review
+ * 2026-12-26). The approve form cannot say it: a successful approval moves the request out of "waiting for the
+ * elves", so its form (and the note in its state) leaves the page at once. So the queue reads it back from the
+ * approval's AUDIT row and shows it where the request went: the "waiting for a parent" / "waiting for Christmas
+ * Magic" row, or "closed in the last 7 days". The audit row holds this ENUM only, never the barcode number.
+ */
+export const BARCODE_NOTES = ["skipped", "unshared", "kept", "taken"] as const;
+export type BarcodeNote = (typeof BARCODE_NOTES)[number];
+const isBarcodeNote = (v: unknown): v is BarcodeNote => typeof v === "string" && (BARCODE_NOTES as readonly string[]).includes(v);
+
+/**
+ * request id → why its barcode tick saved nothing, from the FIRST approval's audit row (a re-price never binds, so its
+ * rows are skipped). One indexed read ({targetType, targetId, createdAt}); ids are our own ObjectIds (trusted $in).
+ * A value that is not one of the four enum words (hand-edited data) is ignored, never shown.
+ */
+async function barcodeNotes(requestIds: string[]): Promise<Map<string, BarcodeNote>> {
+  const out = new Map<string, BarcodeNote>();
+  if (requestIds.length === 0) return out;
+  const logs = await AuditLog.find({ targetType: "photo_gift_request", targetId: trusted({ $in: requestIds }), action: "photo_gift.approve" })
+    .sort({ createdAt: -1 })
+    .limit(BARCODE_NOTE_LOGS)
+    .select("targetId details.barcodeBound details.reprice")
+    .lean<{ targetId: unknown; details?: { barcodeBound?: unknown; reprice?: unknown } }[]>();
+  for (const l of logs) {
+    const id = String(l.targetId);
+    if (l.details?.reprice !== true && isBarcodeNote(l.details?.barcodeBound) && !out.has(id)) out.set(id, l.details.barcodeBound);
+  }
+  return out;
+}
+
 const QUEUE_LIMIT = 100;
+/** Approval audit rows read for the barcode notes: the rows on the page (≤ 2 × QUEUE_LIMIT), each with a few re-prices. */
+const BARCODE_NOTE_LOGS = 1000;
 const RECENT_DAYS = 7;
 
 /** A request closed in the last RECENT_DAYS (so the admin sees where an approval or a reject ended up). */
-export type AdminRecentRow = { id: string; status: "added" | "rejected" | "expired" | "cancelled"; reason: string | null; title: string; product: string; closedAt: Date };
+export type AdminRecentRow = { id: string; status: "added" | "rejected" | "expired" | "cancelled"; reason: string | null; title: string; product: string; closedAt: Date; /** see AdminQueueRow.barcodeNote */ barcodeNote: BarcodeNote | null };
 
 /**
  * Everything still open, for /photo-gifts: waiting for the elves (oldest first: first come, first served), then the
@@ -205,6 +240,8 @@ export async function adminPhotoGiftQueue(now = new Date()): Promise<{
   const backed = new Map<string, number>();
   const backedKidIds = [...new Set(rows.filter((r) => !snapSeasonPending(r.seasonYear, season)).map((r) => String(r.kidId)))];
   for (const kidId of backedKidIds) backed.set(kidId, await withTransaction((s) => backedAvailableCentipoints(kidId, s, now)));
+  // Barcode tick that saved nothing: read back for every row an approval already happened on (not the waiting ones).
+  const notes = await barcodeNotes([...rows.filter((r) => r.status !== "pending_admin").map((r) => String(r._id)), ...closed.map((r) => String(r._id))]);
   return {
     switchOn,
     seasonOpen: season.phase === "open",
@@ -216,6 +253,7 @@ export async function adminPhotoGiftQueue(now = new Date()): Promise<{
       title: r.listing?.displayName ?? "",
       product: [r.ai?.brand, r.ai?.productName].filter(Boolean).join(" "),
       closedAt: new Date(r.closedAt),
+      barcodeNote: notes.get(String(r._id)) ?? null,
     })),
     rows: rows.map((r): AdminQueueRow => {
       const l = r.listing;
@@ -251,6 +289,7 @@ export async function adminPhotoGiftQueue(now = new Date()): Promise<{
                 stale: isListingStale(captured, now),
               }
             : null,
+        barcodeNote: notes.get(String(r._id)) ?? null,
       };
     }),
   };

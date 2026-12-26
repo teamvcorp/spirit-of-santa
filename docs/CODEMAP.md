@@ -1249,6 +1249,21 @@ bottom of the spec. Charity on receipts = The Von Der Becke Academy Corp (EIN 46
     browser-snap-admin.ts (tick in the browser; unbinds the FIXED fake number 036000291452 at start and in finally),
     browser-snap-favorites.ts section 8b (random valid numbers from scripts/e2e/lib.ts `mkUpc`),
     browser-elf-shop-persist.ts (the Jan 1 copy keeps the number). Counts: docs/plans/upc-match.md "As built".
+  - **Review fixes (2026-12-26, same branch; docs/plans/upc-match.md "Review fixes (Part A)"):**
+    - ONE canonical stored form: `checkedBarcode` returns a 13-digit number that starts with "0" as its 12-digit UPC-A
+      (EAN-13 = "0" + UPC-A; the check digit is unchanged). Every reader/writer goes through it, so all string compares
+      (Item.upc, barcodeHolder(s), ai.upc, UPCitemdb URL, the future match) see one spelling. `carryOverFields` runs it too.
+    - `barcodeTaken` NAMES the holder: `AddToShopResult.holder` / `ShopBarcodeResult.holder` (item name) → action state
+      `holder` → `Shop.errors|rowErrors.barcodeTaken` "{name}". Add form error span `shop-add-error` (data-error).
+    - The tick's outcome survives the approval: `adminPhotoGiftQueue` reads `details.barcodeBound` of the FIRST approval's
+      audit row (`barcodeNotes`, enum only: skipped | unshared | kept | taken) → `AdminQueueRow.barcodeNote` /
+      `AdminRecentRow.barcodeNote` → `barcode-note` (data-outcome) on the parent / ready / recent rows of /photo-gifts.
+    - /shop barcode box keeps the typed text on a refusal (`BarcodeState.typed`).
+    - Jan 1 copy BARCODE BACKFILL (`copyElfShopCatalog`): product already listed in the new season + source has a number +
+      the listing has none, is shared/flagged, is not itself a copy, and nobody else holds the number → set, audited
+      `shop.barcode` { op: set, via: carry_over }; counted in the result (`barcodes`) and in `shop.carry_over`
+      (`lastRunBarcodesBackfilled`).
+    - `mkUpc(12)` in scripts/e2e/lib.ts makes a 12-digit UPC-A for the canonical-form checks.
 - **EARLY SNAP A GIFT: opens Dec 26 for NEXT Christmas (DONE, branch snap-early-open, owner 2026-12-25; plan docs/plans/snap-early-open.md):**
   - Rule: in the closed week (phase "closed", Dec 26-31; follows an admin-moved first closed day) and while Jan 1 waits
     for the reset (phase "resetting") an opted-in child may snap. The request is stored for the season about to open

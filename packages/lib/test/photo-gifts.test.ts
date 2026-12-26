@@ -146,5 +146,18 @@ test("barcode first: checkedBarcode keeps only 12/13 digits with the right GS1 c
   assert.equal(checkedBarcode("03600029145a"), null);
   assert.equal(checkedBarcode(""), null);
   assert.equal(checkedBarcode(36000291452), null);
+  // ONE canonical stored form: the same stripes written as EAN-13 ("0" + UPC-A) give the SAME string as the UPC-A.
+  assert.equal(checkedBarcode("0036000291452"), "036000291452");
+  assert.equal(checkedBarcode("0 036000 291452"), checkedBarcode("0 36000 29145 2"));
+  assert.equal(checkedBarcode("0012345678905"), "012345678905"); // UPC-A that itself starts with 0: only ONE zero is dropped
+  assert.equal(checkedBarcode("012345678905"), "012345678905");
+  assert.equal(checkedBarcode("0036000291453"), null); // the EAN-13 spelling of a wrong number is still wrong
+  assert.equal(checkedBarcode("0000000000000"), null); // 13 zeros: refused like 12
+  // No 12-digit form exists for these: unchanged (13 digits).
+  assert.equal(checkedBarcode("4006381333931"), "4006381333931"); // EAN-13 not starting with 0
+  assert.equal(checkedBarcode("5901234123457"), "5901234123457"); // EAN-13 (GS1's own example)
+  assert.equal(checkedBarcode("9780306406157"), "9780306406157"); // ISBN-13
+  // Canonical is a fixed point: checking a stored value again never changes it.
+  for (const n of ["036000291452", "4006381333931", "9780306406157"]) assert.equal(checkedBarcode(checkedBarcode(n)), n);
   assert.equal(barcodeOnlyName("036000291452"), "UPC 036000291452");
 });

@@ -358,10 +358,18 @@ export async function findForShop(adminId: string, rawQuery: unknown, { client }
 
 export type AddToShopResult =
   | { ok: true; itemId: string; priceCents: number }
-  | { ok: false; error: "invalid" | "recallCheck" | "noHouseStore" | "image" | "exists" | "barcodeTaken"; detail?: string };
+  /** `holder` (barcodeTaken only) = the NAME of the public item that already has the number, so the admin knows where to look. */
+  | { ok: false; error: "invalid" | "recallCheck" | "noHouseStore" | "image" | "exists" | "barcodeTaken"; detail?: string; holder?: string };
 
 /** Thrown inside addToShop's transaction when another public item holds the barcode (→ "barcodeTaken", nothing written). */
-class BarcodeTaken extends Error {}
+class BarcodeTaken extends Error {
+  /** The name of the item that holds the number. (A plain field: Node runs these files with types stripped, so no "parameter property" shorthand.) */
+  readonly holder: string;
+  constructor(holder: string) {
+    super("barcode taken");
+    this.holder = holder;
+  }
+}
 
 /**
  * "Add to shop" (owner 2026-12-05): a PUBLIC house item with no child's request. Zod again (the action checked
@@ -396,7 +404,10 @@ export async function addToShop(adminId: string, raw: unknown, deps: PictureDeps
   if (await Item.exists({ storeId: houseId, seasonYear, productKey: key, ...PUBLIC() })) return { ok: false, error: "exists" };
   // The schema already proved a typed number is valid; this turns "0 36000 29145 2" into the digits we store.
   const upc = v.upc ? checkedBarcode(v.upc) : null;
-  if (upc && (await barcodeHolder(null, { houseId, seasonYear, upc }))) return { ok: false, error: "barcodeTaken" };
+  // Review 2026-12-26: the refusal NAMES the holding item ("already on: Robot Pal"). An admin-typed item name, shown
+  // only on the admin's own page; "remove it there first" is no help without knowing where "there" is.
+  const early = upc ? await barcodeHolder(null, { houseId, seasonYear, upc }) : null;
+  if (early) return { ok: false, error: "barcodeTaken", holder: early.name };
   const pic = await fetchSellerPicture(v.imageUrl, v.retailer, houseId, deps);
   if (!pic.ok) return { ok: false, error: "image", detail: pic.detail };
   // Soft prices: the admin's link is the item's first OFFER; the price = highest validated offer + the admin-set buffer.
@@ -407,7 +418,8 @@ export async function addToShop(adminId: string, raw: unknown, deps: PictureDeps
   const priceCents = priced.priceCents;
   try {
     const itemId = await withTransaction(async (session) => {
-      if (upc && (await barcodeHolder(session, { houseId, seasonYear, upc }))) throw new BarcodeTaken();
+      const holder = upc ? await barcodeHolder(session, { houseId, seasonYear, upc }) : null;
+      if (holder) throw new BarcodeTaken(holder.name);
       const [item] = await Item.create(
         [
           {
@@ -441,7 +453,7 @@ export async function addToShop(adminId: string, raw: unknown, deps: PictureDeps
     return { ok: true, itemId, priceCents };
   } catch (e) {
     await dropPicture(pic.photo, houseId, deps);
-    if (e instanceof BarcodeTaken) return { ok: false, error: "barcodeTaken" };
+    if (e instanceof BarcodeTaken) return { ok: false, error: "barcodeTaken", holder: e.holder };
     if (isDuplicateKey(e)) return { ok: false, error: "exists" };
     throw e;
   }
@@ -449,7 +461,8 @@ export async function addToShop(adminId: string, raw: unknown, deps: PictureDeps
 
 // ── Admin: set / change / clear one item's barcode on /shop ──────────────────────────────────────────────────────
 
-export type ShopBarcodeResult = { ok: true; upc: string | null } | { ok: false; error: "invalid" | "notFound" | "changed" | "barcodeTaken" };
+/** `holder` (barcodeTaken only) = the NAME of the other public item that has the number (admin page only). */
+export type ShopBarcodeResult = { ok: true; upc: string | null } | { ok: false; error: "invalid" | "notFound" | "changed" | "barcodeTaken"; holder?: string };
 
 /**
  * Set, change or clear the barcode of ONE public house item (admin /shop; docs/plans/upc-match.md). This is how an
@@ -457,7 +470,8 @@ export type ShopBarcodeResult = { ok: true; upc: string | null } | { ok: false; 
  *  1. Zod (shopBarcodeSchema): blank = clear; anything else must pass checkedBarcode and arrives as clean digits.
  *  2. The item must be a public item of the house store (same filter as share on/off).
  *  3. Compare-and-set on what the admin SAW (`seenUpc`): a different stored value → "changed", nothing written.
- *  4. Set / change: no OTHER public item of the item's own season may hold the number → "barcodeTaken".
+ *  4. Set / change: no OTHER public item of the item's own season may hold the number → "barcodeTaken" + the
+ *     holder's name (so the admin can go and remove it there).
  *  5. ONE transaction: the write (filtered on the old value again, so a same-moment change loses) + an audit row
  *     `shop.barcode` { op: set | clear, via: "shop", replaced } (never the number).
  * Saving the number the item already has, or clearing an item that has none, changes nothing and writes no audit row.
@@ -479,7 +493,8 @@ export async function setShopBarcode(adminId: string, raw: unknown): Promise<Sho
   if (upc === stored) return { ok: true, upc };
   return withTransaction(async (session) => {
     // The item's OWN season: an item of year N is compared with the other items of year N (that is where it can match).
-    if (upc && (await barcodeHolder(session, { houseId, seasonYear: it.seasonYear, upc, exceptItemId: id }))) return { ok: false, error: "barcodeTaken" } as const;
+    const holder = upc ? await barcodeHolder(session, { houseId, seasonYear: it.seasonYear, upc, exceptItemId: id }) : null;
+    if (holder) return { ok: false, error: "barcodeTaken", holder: holder.name } as const;
     const r = await Item.updateOne(
       // `stored` is a digits string we wrote ourselves, or "has no such field": the write only lands on what the admin saw.
       { _id: id, storeId: houseId, upc: stored ?? trusted({ $exists: false }), ...PUBLIC() },

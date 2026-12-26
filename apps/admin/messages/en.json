@@ -1130,7 +1130,7 @@
       "noPending": "There is no price waiting for review any more. Reload the page.",
       "off": "Snap a Gift is switched off (Settings).",
       "childrenWaiting": "A child's gift of this item is still waiting for its price or collecting Christmas Magic. Settle the price first (accept or keep), then stop sharing.",
-      "barcodeTaken": "This barcode is already on another Elf Shop item. Remove it there first.",
+      "barcodeTaken": "This barcode is already on another Elf Shop item: {name}. Remove it there first.",
       "barcodeInvalid": "That is not a valid barcode number. Type the 12 or 13 digits exactly as printed."
     },
     "errors": {
@@ -1142,7 +1142,7 @@
       "limit": "Too many searches. Try again later.",
       "busy": "The search helper is busy. Try again in a minute, or type it in yourself.",
       "refused": "The search helper declined this one. Type it in yourself.",
-      "barcodeTaken": "This barcode is already on another Elf Shop item. Remove it there first.",
+      "barcodeTaken": "This barcode is already on another Elf Shop item: {name}. Remove it there first.",
       "barcodeInvalid": "That is not a valid barcode number. Type the 12 or 13 digits exactly as printed."
     },
     "mostWishedTitle": "Most wished",

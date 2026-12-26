@@ -268,6 +268,10 @@ try {
   await Item.collection.insertOne({ _id: S4, ...priv, name: `Private Bear ${tag}`, productUrl: lego("bear"), productKey: productKey(lego("bear")), photo: picture("bear") });
   await Item.collection.insertOne({ _id: S4b, ...priv, name: `Private Fox ${tag}`, productUrl: lego("fox"), productKey: productKey(lego("fox")), favorite: { source: "request", checkedAt: new Date(), failCount: 0 } });
   const S5 = idOf(await addToShop(admin.id, shopInput({ productUrl: lego("train"), title: `Train ${tag}` }))); // also added by hand on Jan 1
+  // Review 2026-12-26 (e): last season's Train HAS a barcode; the one added by hand on Jan 1 has none. The copy skips
+  // the product (already listed) but must put the barcode on the hand-added listing (BARCODE BACKFILL).
+  const S5_UPC = await mkUpc();
+  check("setup: last season's Train gets a barcode", (await setShopBarcode(admin.id, { itemId: S5, upc: S5_UPC, seenUpc: "" })).ok);
   const r1 = await addToShop(admin.id, shopInput({ productUrl: lego("train"), title: `Train new ${tag}`, listPriceCents: 1500, recallCheckedOn: dayOf(jan1) }), { now: jan1 });
   const R1 = idOf(r1);
   check("Jan 1 (resetting, before the copy): Add to shop works and goes straight into the NEW season", r1.ok && (await itemOf(R1))?.seasonYear === next, JSON.stringify(r1));
@@ -284,11 +288,14 @@ try {
   // write no audit row. The marker and the audit row are proven further down with full runs.
   await setMarker(undefined);
   const markerNow = async () => (await Store.findById(houseId).lean<{ catalogCopiedYear?: number }>())?.catalogCopiedYear;
-  const carryAudits = (filter: Record<string, unknown> = {}) => AuditLog.find({ action: "shop.carry_over", targetId: houseId, createdAt: trusted({ $gte: started }), ...filter }).sort({ createdAt: -1 }).lean<{ actorUserId?: unknown; details: { year: number; copiesInSeason: number; lastRunCopied: number; lastRunSkipped: number; manual: boolean } }[]>();
+  const carryAudits = (filter: Record<string, unknown> = {}) => AuditLog.find({ action: "shop.carry_over", targetId: houseId, createdAt: trusted({ $gte: started }), ...filter }).sort({ createdAt: -1 }).lean<{ actorUserId?: unknown; details: { year: number; copiesInSeason: number; lastRunCopied: number; lastRunSkipped: number; lastRunBarcodesBackfilled: number; manual: boolean } }[]>();
   const run0 = await copyElfShopCatalog(jan2, { itemIds: sources, timeBudgetMs: -1 });
   check("time budget used up: the run stops unfinished, copies nothing, marks nothing", run0.status === "done" && !run0.finished && !run0.marked && run0.copied === 0 && (await copiesOf(S1)) === 0 && (await markerNow()) === undefined, JSON.stringify(run0));
   const run1 = await copyElfShopCatalog(jan2, { itemIds: sources, batchSize: 2 }); // 7 sources in pages of 2
   check("Jan 2: the copy ran (in pages of 2): 6 copied (shared ×5 + hidden ×1), 1 skipped (already listed by hand)", run1.status === "done" && run1.year === next && run1.copied === 6 && run1.skipped === 1 && run1.finished, JSON.stringify(run1));
+  const r1Audits = () => AuditLog.find({ action: "shop.barcode", targetId: R1 }).sort({ createdAt: 1 }).lean<{ actorUserId?: unknown; details: Record<string, unknown> }[]>();
+  check("…and the hand-added Train got last season's BARCODE (backfill: counted, 1)", run1.status === "done" && run1.barcodes === 1 && (await itemOf(R1))?.upc === S5_UPC && (await itemOf(S5))?.upc === S5_UPC, JSON.stringify(run1));
+  check("…audited on that item: op set, via carry_over, no actor (the daily job), never the number", ((a) => a.length === 1 && a[0]!.actorUserId == null && a[0]!.details.op === "set" && a[0]!.details.via === "carry_over" && !JSON.stringify(a[0]!.details).includes(S5_UPC))(await r1Audits()));
   check("a limited run does NOT mark the house store done and writes no audit row", run1.status === "done" && !run1.marked && (await markerNow()) === undefined && (await carryAudits()).length === 0);
   const c1copy = await copyOf(S1);
   const src1 = await itemOf(S1);
@@ -336,6 +343,13 @@ try {
   const oneEach = async () => (await Promise.all([S1, S2, S6, S7, C1, A2].map(copiesOf))).every((n) => n === 1);
   const run3 = await copyElfShopCatalog(jan2, { itemIds: sources });
   check("the copy again: nothing new, exactly one copy of each, still one Train", run3.status === "done" && run3.copied === 0 && run3.skipped === 7 && (await oneEach()) && (await publicIn(next, lego("train"))).length === 1, JSON.stringify(run3));
+  check("…and no barcode is written twice (the Train keeps its one, one audit row; a copy that got its number when it was made is left alone)", run3.status === "done" && run3.barcodes === 0 && (await itemOf(R1))?.upc === S5_UPC && (await r1Audits()).length === 1 && (await copyOf(S1))?.upc === S1_UPC);
+  // The one-holder rule: the Train's number now sits on ANOTHER item of the new season (an admin moved it there), and
+  // the Train has none. The copy must not make a second holder.
+  const globeCopy = String((await copyOf(S7))?._id ?? "");
+  check("setup: an admin removes the Train's barcode in the new season and saves that number on another item there", (await setShopBarcode(admin.id, { itemId: R1, upc: "", seenUpc: S5_UPC })).ok && (await setShopBarcode(admin.id, { itemId: globeCopy, upc: S5_UPC, seenUpc: "" })).ok);
+  const runHeld = await copyElfShopCatalog(jan2, { itemIds: sources });
+  check("the copy again: a number ANOTHER item of the new season holds is NOT backfilled (still exactly one holder)", runHeld.status === "done" && runHeld.barcodes === 0 && (await itemOf(R1))?.upc == null && (await Item.countDocuments({ seasonYear: next, upc: S5_UPC })) === 1, JSON.stringify(runHeld));
 
   // "Unless I delete": un-share the Kite's copy in the NEW season → it must not come back.
   const c6copy = await copyOf(S6);
@@ -362,7 +376,7 @@ try {
   check("July: the admin's 'copy now' finishes the year and marks it done; our items are not copied twice", manual.status === "done" && manual.finished && manual.marked && (await markerNow()) === next && (await oneEach()), JSON.stringify(manual));
   check("…audited with the admin as actor and the WHOLE season's total (counted in the database), this run's counters named as such",
     !!manAudit && String(manAudit.actorUserId) === admin.id && manAudit.details.manual === true && manAudit.details.year === next && manAudit.details.copiesInSeason === inNext && inNext >= 6 &&
-      manual.status === "done" && manAudit.details.lastRunCopied === manual.copied && manAudit.details.lastRunSkipped === manual.skipped, JSON.stringify(manAudit?.details));
+      manual.status === "done" && manAudit.details.lastRunCopied === manual.copied && manAudit.details.lastRunSkipped === manual.skipped && manAudit.details.lastRunBarcodesBackfilled === manual.barcodes, JSON.stringify(manAudit?.details));
   check("…then nothing is waiting, and pressing again does nothing", (await elfShopCarryPending(july)).pending === 0 && (await copyElfShopCatalog(july, { manual: { adminId: admin.id } })).status === "alreadyDone" && (await carryAudits()).length === 1);
   check("the daily run after that: already done (one small read)", (await copyElfShopCatalog(jan2)).status === "alreadyDone");
   // A copy removed from the database by hand: the marker keeps the daily run from re-making it.
@@ -455,6 +469,11 @@ try {
   await Item.collection.deleteMany({ _id: { $in: itemIds } });
   // The FULL runs copied the whole dev shop: remove every copy made since this script started (ours are gone already).
   await Item.collection.deleteMany({ seasonYear: { $in: [year, next, next + 1] }, copiedFromItemId: { $exists: true }, createdAt: { $gte: started } });
+  // The FULL runs may also have BACKFILLED a barcode onto an item of the dev shop that is not ours (review 2026-12-26 e):
+  // take it off again (each backfill wrote a shop.barcode audit row with via "carry_over"), then remove those rows.
+  const backfills = await AuditLog.collection.find({ action: "shop.barcode", "details.via": "carry_over", createdAt: { $gte: started } }).project({ _id: 1, targetId: 1 }).toArray();
+  await Item.collection.updateMany({ _id: { $in: backfills.map((b) => b.targetId) } }, { $unset: { upc: "" } });
+  await AuditLog.collection.deleteMany({ _id: { $in: backfills.map((b) => b._id) } });
   const adminOid = oid(admin.id);
   await AuditLog.collection.deleteMany({
     $or: [

@@ -12,6 +12,7 @@
  * copied" or "a hidden item stays hidden" can be proven by a fast test with plain objects, with no database at all.
  */
 import { FAVORITE_STOCK } from "@repo/lib/limits";
+import { checkedBarcode } from "@repo/lib/photo-gifts";
 import type { SeasonPhase } from "@repo/lib/season";
 
 /**
@@ -151,6 +152,9 @@ export function carryOverFields(src: CarrySource, houseId: string, year: number)
   if (!fav?.source || !fav.checkedAt) return null;
   if (!isCarryStatus(src.status)) return null;
   if (!src.productKey || !src.priceCents || src.priceCents < 1) return null;
+  // The barcode goes through the SAME check every writer uses, so the copy can only ever write the one canonical
+  // spelling (a number saved before the canonical rule as "0" + UPC-A arrives as the UPC-A; junk is dropped).
+  const upc = checkedBarcode(src.upc);
   return {
     storeId: houseId,
     seasonYear: year,
@@ -165,7 +169,7 @@ export function carryOverFields(src: CarrySource, houseId: string, year: number)
     ...(src.retailer ? { retailer: src.retailer } : {}),
     ...(src.productUrl ? { productUrl: src.productUrl } : {}),
     productKey: src.productKey,
-    ...(src.upc ? { upc: src.upc } : {}),
+    ...(upc ? { upc } : {}),
     ...(src.ageGrade ? { ageGrade: src.ageGrade } : {}),
     favorite: {
       source: fav.source,

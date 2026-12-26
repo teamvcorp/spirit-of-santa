@@ -191,18 +191,31 @@ export type SnapRejectReason = (typeof SNAP_REJECT_REASONS)[number];
 export const SNAP_MODES = ["barcode", "product"] as const;
 export type SnapMode = (typeof SNAP_MODES)[number];
 
-/** A checked barcode number as we store it: UPC-A (12 digits) or EAN-13 / ISBN-13 (13 digits). */
+/**
+ * A checked barcode number as we store it: UPC-A (12 digits) or EAN-13 / ISBN-13 (13 digits). The SHAPE only: the one
+ * canonical spelling (an EAN-13 starting with "0" is stored as its 12-digit UPC-A) is `checkedBarcode`'s job.
+ */
 export const PHOTO_AI_UPC_RE = /^\d{12,13}$/;
 /** Longest barcode text an admin may TYPE (13 digits plus a few spaces or dashes, as printed: "0 36000 29145 2"). */
 export const BARCODE_INPUT_MAX = 20;
 
 /**
- * The barcode number the AI read, CHECKED: spaces and dashes removed, then it must be 12 or 13 digits whose last
- * digit is the right GS1 check digit. Anything else → null (a misread is never shown to the admin as a barcode).
+ * A barcode number (read by the AI or typed by an admin), CHECKED and in its ONE stored form: spaces and dashes
+ * removed, then it must be 12 or 13 digits whose last digit is the right GS1 check digit. Anything else → null (a
+ * misread is never shown to the admin as a barcode).
  *
  * Teaching note (GS1 check digit): from the RIGHT, skipping the check digit itself, digits are weighted 3, 1, 3, 1…
  * The check digit makes the weighted sum a multiple of 10. It catches every single wrong digit and most swaps of two
  * neighbours; it is a typo guard, not a proof that the product exists (the admin still compares it with the page).
+ *
+ * ONE CANONICAL FORM (review 2026-12-26): the same stripes on a box can be written two ways. A 12-digit UPC-A
+ * "036000291452" is, as an EAN-13, "0036000291452" (EAN-13 = "0" + UPC-A). Everything that compares barcodes compares
+ * plain strings (Item.upc, barcodeHolder(s), PhotoGiftRequest.ai.upc, the future match), so two spellings of one
+ * product would look like two products: a second "holder" could be saved, and a child's picture would not match.
+ * So a 13-digit number that starts with "0" is returned as its 12-digit UPC-A form. The check digit stays right:
+ * the weights are counted from the RIGHT, and a leading 0 adds 0 × weight to the sum. An EAN-13 that does not start
+ * with 0 (most non-US products, and every ISBN-13 "978…") has no 12-digit form and is returned unchanged.
+ * Because EVERY reader and writer goes through this function, the canonical form is the only one ever stored.
  */
 export function checkedBarcode(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
@@ -210,7 +223,8 @@ export function checkedBarcode(raw: unknown): string | null {
   if (!PHOTO_AI_UPC_RE.test(digits) || /^0+$/.test(digits)) return null;
   let sum = 0;
   for (let i = digits.length - 2, weight = 3; i >= 0; i--, weight = 4 - weight) sum += Number(digits[i]) * weight;
-  return (10 - (sum % 10)) % 10 === Number(digits[digits.length - 1]) ? digits : null;
+  if ((10 - (sum % 10)) % 10 !== Number(digits[digits.length - 1])) return null;
+  return digits.length === 13 && digits.startsWith("0") ? digits.slice(1) : digits;
 }
 
 /** The name stored for a barcode-only picture (no readable product name): language-neutral, admin sees the number. */

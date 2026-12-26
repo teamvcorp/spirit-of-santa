@@ -98,6 +98,15 @@ test("a barcode number is carried over as it is; an item without one gets no bar
   }
 });
 
+test("the copy writes only the ONE canonical barcode spelling; a number that fails the check is dropped", () => {
+  // Saved before the canonical rule as EAN-13 ("0" + UPC-A): arrives in the new season as the 12-digit UPC-A.
+  assert.equal(carryOverFields(shared({ upc: "0036000291452" }), HOUSE, 2027)?.upc, "036000291452");
+  assert.equal(carryOverFields(shared({ upc: "4006381333931" }), HOUSE, 2027)?.upc, "4006381333931", "an EAN-13 not starting with 0 is unchanged");
+  const bad = carryOverFields(shared({ upc: "036000291453" }), HOUSE, 2027);
+  assert.ok(bad, "the item itself is still copied");
+  assert.equal("upc" in bad, false, "a wrong check digit (hand-edited data) is not carried");
+});
+
 test("a barcode never makes a private or un-shared item copyable", () => {
   assert.equal(carryOverFields(shared({ upc: "036000291452", privateForKidId: "64b0000000000000000000c1" }), HOUSE, 2027), null);
   assert.equal(carryOverFields(shared({ upc: "036000291452", status: "archived" }), HOUSE, 2027), null);

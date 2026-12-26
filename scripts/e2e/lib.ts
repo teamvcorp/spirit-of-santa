@@ -19,10 +19,11 @@ export function makeChecks() {
  * checkedBarcode is the judge). It starts with "2": GS1 keeps that range for in-store use, so it can never be a real
  * product's number. Random per call, so runs on the shared dev database never meet each other's numbers.
  */
-export async function mkUpc(): Promise<string> {
+export async function mkUpc(digits: 12 | 13 = 13): Promise<string> {
   const { randomInt } = await import("node:crypto");
   const { checkedBarcode } = await import("@repo/lib/photo-gifts");
-  const body = `29${String(randomInt(10_000_000_000)).padStart(10, "0")}`;
+  // 13 digits: "29" + 10 random + check. 12 digits (a UPC-A, for the "one canonical form" checks): "2" + 10 random + check.
+  const body = `${digits === 13 ? "29" : "2"}${String(randomInt(10_000_000_000)).padStart(10, "0")}`;
   for (let c = 0; c < 10; c++) {
     const u = checkedBarcode(`${body}${c}`);
     if (u) return u;

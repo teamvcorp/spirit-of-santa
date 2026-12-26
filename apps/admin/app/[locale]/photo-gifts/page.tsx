@@ -7,6 +7,8 @@
  *  3. Priced, waiting for Christmas Magic (retried daily; "Try adding now"; an old price must be re-priced).
  *  4. Closed in the last 7 days (where each one ended up).
  * The photo itself never exists here: it was never stored (S4).
+ * Barcode tick: when an approval's "save this barcode" tick saved nothing, lists 2 – 4 say so on that request's row
+ * (read back from the approval's audit row: adminPhotoGiftQueue `barcodeNote`).
  * Owner 2026-12-25: from Dec 26 children snap for NEXT Christmas. Those rows are marked "For next Christmas"; they can be
  * found and priced in the closed week, but the server only parks them (nothing is added before the new season opens).
  */
@@ -65,6 +67,14 @@ async function Content() {
         // The shop item's name is admin-typed text (React escapes it). Admin page only.
         <p className="font-semibold" data-testid="barcode-held" data-item={held.get(r.ai.upc)!.id}>
           {t("barcodeHeld", { name: held.get(r.ai.upc)!.name })}
+        </p>
+      )}
+      {/* The admin ticked "save this barcode" when approving and NOTHING was saved: said here, on the row the request
+          moved to, because the approve form left the page with the approval (review 2026-12-26). An enum → a fixed
+          sentence; no number. */}
+      {r.barcodeNote && (
+        <p className="font-semibold text-berry" data-testid="barcode-note" data-outcome={r.barcodeNote}>
+          {t(`barcodeBound.${r.barcodeNote}`)}
         </p>
       )}
       {r.ai.upcTitle && (
@@ -176,6 +186,15 @@ async function Content() {
                 <li key={r.id} data-testid="recent-row" data-id={r.id} data-status={r.status} data-reason={r.reason ?? ""}>
                   <span className="font-semibold">{t(`status.${r.status}`)}</span>
                   {r.reason && <> ({t(`reasons.${r.reason}` as never)})</>} · {r.title || r.product}
+                  {/* Same note as on the open rows: the barcode tick of this approval saved nothing, and why. */}
+                  {r.barcodeNote && (
+                    <>
+                      {" · "}
+                      <span className="text-berry" data-testid="barcode-note" data-outcome={r.barcodeNote}>
+                        {t(`barcodeBound.${r.barcodeNote}`)}
+                      </span>
+                    </>
+                  )}
                 </li>
               ))}
             </ul>

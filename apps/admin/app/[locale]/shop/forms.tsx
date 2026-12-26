@@ -87,7 +87,14 @@ function AddForm({ prefill, prefillKey, today }: { prefill: Prefill; prefillKey:
   return (
     <form key={`${state.nonce ?? "first"}-${prefillKey}`} action={action} className="flex flex-col gap-3" data-testid="shop-add-form" aria-label={t("addTitle")}>
       <h3 className="font-semibold">{t("addTitle")}</h3>
-      {state.status === "error" && state.error && <Alert tone="error">{t(`errors.${state.error}`, { detail: state.detail ?? "" })}</Alert>}
+      {state.status === "error" && state.error && (
+        <Alert tone="error">
+          {/* `name` = the item that already has the barcode (barcodeTaken only; plain text, React escapes it). */}
+          <span data-testid="shop-add-error" data-error={state.error}>
+            {t(`errors.${state.error}`, { detail: state.detail ?? "", name: state.holder ?? "" })}
+          </span>
+        </Alert>
+      )}
       {state.status === "done" && state.priceCents && <Alert>{t("added", { price: formatCents(state.priceCents) })}</Alert>}
       <div className="grid gap-3 sm:grid-cols-2">
         <SelectField label={tp("retailer")} name="retailer" required defaultValue={v.retailer ?? ""}>
@@ -193,12 +200,15 @@ const BARCODE_IDLE: BarcodeState = { status: "idle" };
  * "Remove barcode" when there is one. Both forms send `seenUpc` = the number THIS page showed, so the server refuses
  * a stale tab instead of overwriting another admin's change. Clearing is its own form with an empty `upc` (a hidden
  * field), so the button pressed can never be mistaken for a save. Keyed by the nonce + the saved number, so the box
- * shows the fresh value after React 19 resets the form.
+ * shows the fresh value after React 19 resets the form; after a REFUSED save it shows what the admin typed
+ * (`state.typed`, echoed by the action) so a typo can be fixed in place.
  */
 export function BarcodeForm({ id, upc }: { id: string; upc: string | null }) {
   const t = useTranslations("Shop");
   const [state, action, pending] = useActionState(setShopBarcodeAction, BARCODE_IDLE);
   const hydrated = useHydrated();
+  // A refused save keeps what the admin typed in the box (fix the one wrong digit, don't retype twelve).
+  const typed = state.status === "error" ? state.typed : undefined;
   return (
     <div className="flex flex-col gap-2 text-sm" data-testid="barcode-tools">
       <p data-testid="shop-barcode" data-upc={upc ?? ""}>
@@ -207,14 +217,14 @@ export function BarcodeForm({ id, upc }: { id: string; upc: string | null }) {
       {state.status === "error" && state.error && (
         <Alert tone="error">
           <span data-testid="barcode-error" data-error={state.error}>
-            {t(`rowErrors.${state.error}`)}
+            {t(`rowErrors.${state.error}`, { name: state.holder ?? "" })}
           </span>
         </Alert>
       )}
       <form key={`${state.nonce ?? "first"}-${upc ?? ""}`} action={action} className="flex flex-wrap items-end gap-3" data-testid="barcode-form" aria-label={t("barcode")}>
         <input type="hidden" name="id" value={id} />
         <input type="hidden" name="seenUpc" value={upc ?? ""} />
-        <TextField label={t("barcode")} name="upc" required inputMode="numeric" maxLength={BARCODE_INPUT_MAX} autoComplete="off" defaultValue={upc ?? ""} hint={t("barcodeRowHint")} />
+        <TextField label={t("barcode")} name="upc" required inputMode="numeric" maxLength={BARCODE_INPUT_MAX} autoComplete="off" defaultValue={typed ?? upc ?? ""} hint={t("barcodeRowHint")} />
         <Button type="submit" size="sm" variant="secondary" pending={pending} disabled={!hydrated}>
           {t("barcodeSet")}
         </Button>

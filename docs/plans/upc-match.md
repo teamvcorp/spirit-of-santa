@@ -348,6 +348,39 @@ niños", "agregar" (not used here, and "añadir" is not used either), tú forms 
   named three scripts). No production build was run.
 - Nothing was run against production. No `db:sync-indexes` is needed for this slice.
 
+### Review fixes (Part A) (2026-12-26, same branch)
+- **(a) One canonical stored form.** The same barcode can be written as a 12-digit UPC-A or as a 13-digit EAN-13
+  ("0" + the UPC-A). Everything compares plain strings, so two spellings would have looked like two products.
+  `checkedBarcode` now returns the 12-digit form for a 13-digit number that starts with "0" (the check digit still
+  holds: weights are counted from the right, a leading 0 adds nothing). EAN-13 not starting with 0 and ISBN-13 are
+  unchanged. Callers checked: `addToShopSchema` / `shopBarcodeSchema` (parse → canonical), `seenUpc` (an echo of a
+  stored, canonical value: its shape check still fits), `barcodeHolder(s)`, `approvePhotoGift` (re-checks `ai.upc`),
+  `@repo/vision` `decide()` (stores canonical `ai.upc` and the "UPC <number>" name), `lookupUpc` (canonical number in
+  the URL; UPCitemdb accepts 12 or 13 digits), `ShopRow.upc`, the fixed fake number (12 digits, unchanged), `mkUpc`
+  (starts with "2", unchanged). `carryOverFields` now runs the same check, so the Jan 1 copy canonicalises an old value.
+  Data: only *_dev ever held a barcode. A dev item saved BEFORE this fix as "0…" (13 digits) shows on /shop in its
+  12-digit form and its first save/remove answers "changed" (the echo no longer equals the stored text): re-type it
+  after removing the field by hand, or ignore it (after the E2E runs the dev database holds no such item).
+- **(b) `barcodeTaken` names the holding item** (service result `holder` → action state → "…already on another Elf
+  Shop item: {name}. Remove it there first." EN + ES, both message groups).
+- **(c) The tick's outcome after approval.** Chosen: read it back from the approval's audit row (the smaller CORRECT
+  option: a line before deciding cannot know "unshared" or "kept", they depend on the link the admin types). The
+  queue shows `barcode-note` on the row the request moved to (waiting for a parent / for Christmas Magic / closed in
+  the last 7 days). The audit row holds the enum only. The in-form note stays (it costs nothing).
+- **(d) /shop barcode box keeps what was typed** when a save is refused (`BarcodeState.typed`).
+- **(e) Jan 1 copy backfill.** See `copyElfShopCatalog` "BARCODE BACKFILL": rules, audit, the one known limit (a number
+  removed between two partial runs of one year comes back on the next run).
+- **(f) Browser E2E for the "Add to shop" box** (browser-snap-favorites.ts 8b: wrong check digit message, taken message
+  with the holder's name, spaces stored as digits; the item is removed with the run's tagged items).
+- Not fixed, on purpose: two admins saving one number in the same instant (accepted; Part B needs exactly one holder).
+- Spanish: barcodeTaken = "Este código de barras ya está en otro artículo de la Tienda de los duendes: {name}.
+  Quítalo allí primero." (back-translation: "This barcode is already on another Elf Shop item: {name}. Remove it
+  there first.")
+
+- Verified (2026-12-26, *_dev database, one script at a time): `npx turbo run check-types lint test`: 51 of 51;
+  browser-snap-admin.ts 103 pass / 0 fail; browser-snap-favorites.ts 128 / 0; browser-elf-shop-persist.ts 86 / 0;
+  browser-snap.ts 71 / 0. Not tested: the two-admins race (accepted).
+
 ### Owner checklist
 - Nothing to run on production for Part A (no new index, no migration).
 - Decide whether admins type barcodes on existing items on /shop before Jan 1, or let approvals fill them in.

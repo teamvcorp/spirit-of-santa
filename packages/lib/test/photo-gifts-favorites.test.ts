@@ -94,6 +94,8 @@ test("Add to shop: the barcode box is optional and must be a real barcode number
   const printed = parse("0 36000-29145 2");
   assert.equal(printed.success, true);
   assert.equal(printed.success && checkedBarcode(printed.data.upc), UPC, "what gets stored is the digits only");
+  const asEan = parse("0" + UPC);
+  assert.equal(asEan.success && checkedBarcode(asEan.data.upc), UPC, "the EAN-13 spelling of the same barcode is stored as the same 12 digits");
   assert.equal(parse("03600029145").success, false, "11 digits");
   assert.equal(parse("03600029145200").success, false, "14 digits");
   assert.equal(parse("03600029145X").success, false, "a letter");
@@ -110,6 +112,8 @@ test("/shop barcode form: blank = clear, a typed number is cleaned, the seen val
   assert.deepEqual(parse(" 0 36000-29145 2 ").data, { itemId: id, upc: UPC, seenUpc: null }, "spaces and dashes are removed");
   assert.deepEqual(parse("", UPC).data, { itemId: id, upc: null, seenUpc: UPC }, "blank = clear");
   assert.deepEqual(parse(EAN, UPC).data, { itemId: id, upc: EAN, seenUpc: UPC }, "change");
+  // One canonical stored form: the EAN-13 spelling of a UPC-A ("0" + the 12 digits) is saved as the 12 digits.
+  assert.deepEqual(parse("0" + UPC).data, { itemId: id, upc: UPC, seenUpc: null }, "EAN-13 spelling of a UPC-A = the same stored number");
   assert.equal(parse("036000291453").success, false, "wrong check digit");
   assert.equal(parse("03600029145").success, false, "11 digits");
   assert.equal(parse("abc").success, false, "letters");

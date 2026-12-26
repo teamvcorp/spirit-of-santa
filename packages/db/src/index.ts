@@ -65,6 +65,8 @@ export { PhotoGiftRequest, PHOTO_GIFT_STATUSES, type PhotoGiftRequestDoc } from 
 export { PendingFileDelete, PENDING_FILE_FOLDERS, type PendingFileDeleteDoc } from "./models/pending-file-delete.ts";
 export { DeedOffer, DEED_OFFER_STATUSES, DEED_OFFER_SOURCES, type DeedOfferDoc } from "./models/deed-offer.ts";
 export { FamilyHelper, FAMILY_HELPER_STATUSES, type FamilyHelperDoc } from "./models/family-helper.ts";
+export { PageRequest, PAGE_REQUEST_SOURCES, PAGE_REQUEST_STATUSES, type PageRequestDoc } from "./models/page-request.ts";
+export { ExtensionDevice, ExtensionLinkCode, EXTENSION_DEVICE_LABELS, type ExtensionDeviceDoc, type ExtensionLinkCodeDoc } from "./models/extension-device.ts";
 export { PushDevice, PUSH_DEVICE_KINDS, type PushDeviceDoc } from "./models/push-device.ts";
 export { AuditLog, AUDIT_ACTIONS, type AuditAction, type AuditLogDoc } from "./models/audit-log.ts";
 export {

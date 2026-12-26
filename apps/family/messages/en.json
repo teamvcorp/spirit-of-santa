@@ -1005,6 +1005,25 @@
     },
     "unconfirmed": "{count, plural, one {# request never had its email confirmed, so it never reached you; we don't show its details.} other {# requests never had their email confirmed, so they never reached you; we don't show their details.}}",
     "offersNote": "Offers and requests are deleted {days} days after they close. A switched-off helper is deleted {helperDays} days after being switched off.",
+    "browsersTitle": "{count, plural, one {# linked browser} other {# linked browsers}}",
+    "browserLine": "{name}: {children}, linked {date}",
+    "browserName": {
+      "family_computer": "Family computer",
+      "childs_computer": "Child's computer",
+      "parents_computer": "Parent's computer",
+      "other": "Other browser"
+    },
+    "webTitle": "Requests from web pages ({count})",
+    "webLine": "{date}: {product} ({link}), {status}",
+    "webNoTitle": "no name",
+    "webStatus": {
+      "waiting": "waiting for you",
+      "approved": "you approved it",
+      "declined": "you said no",
+      "expired": "closed without an answer",
+      "cancelled": "cancelled"
+    },
+    "webNote": "We delete each request {days} days after it closes.",
     "phonesTitle": "{count, plural, one {# phone with reminders} other {# phones with reminders}}",
     "phoneLine": "{kind}: reminds {children}; added {date}; last notification {last}",
     "phonesNote": "The download lists these phones too. We keep each phone's notification address and two encryption keys only to send its reminders: they are never shown or downloaded. Remove a phone in Parent area → Phone reminders.",

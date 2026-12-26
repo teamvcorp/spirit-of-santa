@@ -1005,6 +1005,25 @@
     },
     "unconfirmed": "{count, plural, one {# solicitud nunca confirmó su correo, así que nunca te llegó; no mostramos sus datos.} other {# solicitudes nunca confirmaron su correo, así que nunca te llegaron; no mostramos sus datos.}}",
     "offersNote": "Las ofertas y solicitudes se borran {days} días después de cerrarse. Un ayudante desactivado se borra {helperDays} días después de desactivarse.",
+    "browsersTitle": "{count, plural, one {# navegador vinculado} other {# navegadores vinculados}}",
+    "browserLine": "{name}: {children}, vinculado el {date}",
+    "browserName": {
+      "family_computer": "Computadora de la familia",
+      "childs_computer": "Computadora del niño",
+      "parents_computer": "Computadora de los padres",
+      "other": "Otro navegador"
+    },
+    "webTitle": "Pedidos desde páginas web ({count})",
+    "webLine": "{date}: {product} ({link}), {status}",
+    "webNoTitle": "sin nombre",
+    "webStatus": {
+      "waiting": "espera tu respuesta",
+      "approved": "lo aprobaste",
+      "declined": "dijiste que no",
+      "expired": "cerrado sin respuesta",
+      "cancelled": "cancelado"
+    },
+    "webNote": "Borramos cada pedido {days} días después de que se cierra.",
     "phonesTitle": "{count, plural, one {# teléfono con recordatorios} other {# teléfonos con recordatorios}}",
     "phoneLine": "{kind}: recuerda a {children}; se agregó el {date}; última notificación: {last}",
     "phonesNote": "La descarga también muestra estos teléfonos. Guardamos la dirección de notificaciones de cada teléfono y dos claves de cifrado solo para enviarle sus recordatorios: nunca se muestran ni se descargan. Quita un teléfono en Área de padres → Recordatorios en el teléfono.",

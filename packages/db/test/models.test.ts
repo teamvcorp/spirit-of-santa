@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import mongoose from "mongoose";
-import { ActionToken, Deed, DeedOffer, FamilyHelper, Item, Kid, PushDevice, Store, Transaction, User, WishListItem } from "../src/index.ts";
+import { ActionToken, Deed, DeedOffer, ExtensionDevice, ExtensionLinkCode, FamilyHelper, Item, Kid, PageRequest, PushDevice, Store, Transaction, User, WishListItem } from "../src/index.ts";
 
 const id = () => new mongoose.Types.ObjectId();
 /** Paths that fail validation, e.g. ["priceCents"]. */
@@ -245,6 +245,30 @@ test("deed helpers H3: request confirm link (email + offerId), news source 'requ
   assert.ok(errorPaths(new ActionToken({ purpose: "deed_request_confirm", tokenHash: "a".repeat(64), expiresAt: new Date(), offerId: id() })).includes("email"), "the confirm link always goes to an address");
   assert.deepEqual(errorPaths(new ActionToken({ purpose: "news_confirm", tokenHash: "a".repeat(64), expiresAt: new Date(), email: "pat@example.com", newsSource: "requester" })), []);
   assert.ok(errorPaths(new DeedOffer({ newsConsentVersion: "x".repeat(41) })).includes("newsConsentVersion"));
+});
+
+test("PageRequest: only a cleaned link and an allowed picture host can be saved; retries and deletion have indexes", () => {
+  const page = { url: "https://shop.com/toy?id=7", host: "shop.com" };
+  const base = { familyId: id(), kidId: id(), seasonYear: 2027, source: "extension", clientRequestId: "3f2b8c1e-5d47-4a90-8b6e-1c2d3e4f5a6b", page };
+  assert.deepEqual(errorPaths(new PageRequest(base)), []);
+  assert.equal(new PageRequest(base).status, "waiting");
+  for (const url of ["https://shop.com/toy?q=mia", "http://shop.com/toy", "javascript:alert(1)", "https://127.0.0.1/"]) assert.ok(errorPaths(new PageRequest({ ...base, page: { ...page, url } })).includes("page.url"), url);
+  assert.ok(errorPaths(new PageRequest({ ...base, page: { ...page, imageUrl: "https://evil.com/1.jpg" } })).includes("page.imageUrl"));
+  assert.ok(errorPaths(new PageRequest({ ...base, status: "added" })).includes("status"));
+  const indexes = PageRequest.schema.indexes();
+  assert.equal(indexes.find(([k]) => JSON.stringify(k) === JSON.stringify({ kidId: 1, clientRequestId: 1 }))?.[1]?.unique, true);
+  assert.equal(indexes.find(([k]) => "purgeAt" in k)?.[1]?.expireAfterSeconds, 0);
+});
+
+test("ExtensionDevice + ExtensionLinkCode: hashes never loaded by default, key shape and children enforced, auto-deleted", () => {
+  const base = { familyId: id(), linkedByUserId: id(), kidIds: [id()], label: "family_computer", publicKey: { x: "a".repeat(43), y: "b".repeat(43) }, expiresAt: new Date() };
+  assert.deepEqual(errorPaths(new ExtensionDevice(base)), []);
+  for (const f of ["tokenHash", "challengeHash"]) assert.equal(ExtensionDevice.schema.path(f).options.select, false);
+  assert.equal(ExtensionLinkCode.schema.path("codeHash").options.select, false);
+  assert.ok(errorPaths(new ExtensionDevice({ ...base, kidIds: [] })).includes("kidIds"));
+  assert.ok(errorPaths(new ExtensionDevice({ ...base, label: "Mia Smith's laptop" })).includes("label"));
+  assert.ok(errorPaths(new ExtensionDevice({ ...base, publicKey: { x: "a", y: "b".repeat(43) } })).includes("publicKey.x"));
+  for (const m of [ExtensionDevice, ExtensionLinkCode]) assert.equal(m.schema.indexes().find(([k]) => "expiresAt" in k)?.[1]?.expireAfterSeconds, 0);
 });
 
 test("PushDevice (deed reminders): keys never loaded by default, one row per endpoint, kinds + key sizes enforced", () => {

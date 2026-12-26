@@ -30,6 +30,7 @@
  *     deleted (backup for the TTL index), sent gifts' requests dated (+30 days), private gift items whose request is
  *     gone deleted / scrubbed, unused seller pictures deleted (incl. erased children's, from PendingFileDelete notes).
  *     Picture deletes have a 60 s budget and a 10 s deadline each (S7 review): a hung Blob store can't starve the rest.
+ *  5b2. "Request from Santa": web page requests no parent answered are closed, closed ones past their date deleted.
  *  5c. Deed helpers H1 (after the money steps, 60 s budget): expire good-deed offers/requests whose time is over and
  *     delete closed ones past their 90-day purge date (privacy). Rows left by the budget wait for tomorrow.
  *  5d. Elf Shop (owner 2026-12-22), Jan 1 – Mar 31 like the partner catalogue copy: last season's PUBLIC Elf Shop items
@@ -63,6 +64,7 @@ import { syncPendingNews } from "@repo/auth/news";
 import { expirePhotoGifts, retryReadyPhotoGifts } from "@repo/families/photo-gift-admin";
 import { runPriceChecks } from "@repo/families/soft-price";
 import { purgePhotoGiftData } from "@repo/families/photo-gift-cleanup";
+import { cleanUpPageRequests } from "@repo/families/page-request-cleanup";
 import { lockedNotBoughtCount, purgeUnneededAddresses, sendFamilyNotices, sendStoreDigests } from "@repo/wishlists/fulfilment";
 
 /**
@@ -117,6 +119,7 @@ export async function GET(request: Request): Promise<Response> {
   // Snap a Gift S7 (data minimisation, privacy promise): old photo requests deleted (TTL backup), sent gifts' requests
   // dated for deletion, unused seller pictures of archived private items deleted. Bounded (PHOTO_GIFT_PURGE_PER_RUN).
   const snapPurge = await settle(() => purgePhotoGiftData());
+  const pageRequests = await settle(() => cleanUpPageRequests());
   // Good-deed offers/requests (deed helpers H1): close the ones whose time is over (30 days after their day, the season
   // close, or a request never email-confirmed in 48 h) and delete closed ones past their 90-day purge date (privacy).
   // AFTER the money steps (review H1): Dec 26 closes every open offer at once (one transaction each); with its 60 s
@@ -165,6 +168,7 @@ export async function GET(request: Request): Promise<Response> {
     seasonResetFlagged: flaggedResets.status === "fulfilled" ? flaggedResets.value : "failed",
     addressesPurged: addresses.status === "fulfilled" ? addresses.value : "failed",
     snapPurge: snapPurge.status === "fulfilled" ? snapPurge.value : "failed",
+    pageRequests: pageRequests.status === "fulfilled" ? pageRequests.value : "failed",
     digests: digests.status === "fulfilled" ? digests.value : "failed",
     reminders: reminders.status === "fulfilled" ? reminders.value : "failed",
     donorLookups: donorLookups.status === "fulfilled" ? donorLookups.value : "failed",
@@ -218,9 +222,11 @@ export async function GET(request: Request): Promise<Response> {
   // (gaveUp) is loud that day so an admin looks (Stripe dashboard, or "Retry failed receipts"). Rows already at the
   // cap are reported every day in the JSON (`stopped`) and on admin /donations, but don't fail the job again.
   const donorLookupsFailed = donorLookups.status === "fulfilled" && (donorLookups.value.failed > 0 || donorLookups.value.gaveUp > 0);
-  const failed = donorLookupsFailed || releasedReceiptsFailed || offersFailed || newsStuck || digestFailed || noticesFailed || closeFailed || lockFailed || photoFailed || parked || closingFailed || resetStuck || parentEmailsFailed || [addressKey, split, seasonEnd, catalog, payLater, deedOffers, photoGifts, wishLists, storeOrders, familyNotices, closing, addresses, snapPurge, digests, reminders, donorLookups, releasedReceipts, receipts, news, elfShop, favorites].some((r) => r.status === "rejected");
+  // Privacy dates again: a web page request that failed to close keeps the job loud until it works.
+  const pageRequestsFailed = pageRequests.status === "fulfilled" && pageRequests.value.failed > 0;
+  const failed = pageRequestsFailed || donorLookupsFailed || releasedReceiptsFailed || offersFailed || newsStuck || digestFailed || noticesFailed || closeFailed || lockFailed || photoFailed || parked || closingFailed || resetStuck || parentEmailsFailed || [addressKey, split, seasonEnd, catalog, payLater, deedOffers, photoGifts, wishLists, storeOrders, familyNotices, closing, addresses, snapPurge, pageRequests, digests, reminders, donorLookups, releasedReceipts, receipts, news, elfShop, favorites].some((r) => r.status === "rejected");
   if (failed) {
-    console.error("[cron] money job partly failed", JSON.stringify({ addressKey: addressKey.status, split: split.status, seasonEnd: seasonEnd.status, catalog: catalog.status, elfShop: elfShop.status, payLater: payLater.status, deedOffers: deedOffers.status, photoGifts: photoGifts.status, wishLists: wishLists.status, storeOrders: storeOrders.status, familyNotices: familyNotices.status, closing: closing.status, addresses: addresses.status, snapPurge: snapPurge.status, digests: digests.status, reminders: reminders.status, donorLookups: donorLookups.status, releasedReceipts: releasedReceipts.status, receipts: receipts.status, news: news.status, favorites: favorites.status, offersFailed, newsStuck, digestFailed, noticesFailed, closeFailed, lockFailed, photoFailed, parked, closingFailed, resetStuck, parentEmailsFailed, releasedReceiptsFailed, donorLookupsFailed }));
+    console.error("[cron] money job partly failed", JSON.stringify({ addressKey: addressKey.status, split: split.status, seasonEnd: seasonEnd.status, catalog: catalog.status, elfShop: elfShop.status, payLater: payLater.status, deedOffers: deedOffers.status, photoGifts: photoGifts.status, wishLists: wishLists.status, storeOrders: storeOrders.status, familyNotices: familyNotices.status, closing: closing.status, addresses: addresses.status, snapPurge: snapPurge.status, pageRequests: pageRequests.status, pageRequestsFailed, digests: digests.status, reminders: reminders.status, donorLookups: donorLookups.status, releasedReceipts: releasedReceipts.status, receipts: receipts.status, news: news.status, favorites: favorites.status, offersFailed, newsStuck, digestFailed, noticesFailed, closeFailed, lockFailed, photoFailed, parked, closingFailed, resetStuck, parentEmailsFailed, releasedReceiptsFailed, donorLookupsFailed }));
     return Response.json(result, { status: 500, headers: { "Cache-Control": "no-store" } });
   }
   console.info("[cron] donations", JSON.stringify(result)); // totals/counts only, no personal data

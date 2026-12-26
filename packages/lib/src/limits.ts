@@ -346,3 +346,13 @@ export const PUSH_SEND_TIMEOUT_MS = 5_000;
  * to: an estimate for the page, never a rule about where one gift goes (the split and the designations decide that).
  */
 export const FAMILY_CHRISTMAS_CENTS = 10_000;
+
+// ── "Request from Santa": browser extension + "Paste a link" (docs/plans/browser-extension.md) ──────────────────────
+/** A request no parent answered closes after this many days (counted like PHOTO_GIFT_PENDING_DAYS)... */
+export const PAGE_REQUEST_WAITING_DAYS = 14;
+/** ...and any closed request (approved, declined, expired, cancelled) is deleted this many days later (privacy). */
+export const PAGE_REQUEST_RETENTION_DAYS = 30;
+/** Most requests the daily job closes per run; the rest wait for tomorrow. */
+export const PAGE_REQUEST_JOB_LIMIT = 500;
+/** A linked browser that isn't used for this long is deleted (the parent can link it again). */
+export const EXTENSION_DEVICE_IDLE_DAYS = 90;

@@ -1,6 +1,6 @@
 # "Request from Santa" browser extension: plan
 
-Status: **APPROVED by the owner 2026-12-26** ("the rest as you say", after answering questions 4 and 5). E0 done; next E1.
+Status: **APPROVED by the owner 2026-12-26** ("the rest as you say", after answering questions 4 and 5). E0 + E1 done (local branch browser-extension); next E2.
 Research behind it: [browser-extensions.md](../vendor/browser-extensions.md) (Chrome / Edge),
 [coppa-notes.md](../legal/coppa-notes.md) (children's privacy).
 
@@ -166,6 +166,11 @@ lists iPhone Safari as not supporting it, so pasting stays the main way.
   enough without a site permission. If not, add one permission for `www.spiritofsanta.com` only.
   **DONE 2026-12-26: both work in Chrome and Edge, no extra permission needed** (details: vendor notes).
 - **E1 Rules and data:** shared rules, models, settings switch, erase, export, clean-up.
+  **DONE 2026-12-26.** As built: rules `@repo/lib/page-requests`; models `PageRequest`, `ExtensionDevice`,
+  `ExtensionLinkCode`; `Kid.pageRequests`; switch `pageRequestsSwitchOn` / `setPageRequestsEnabled` (no admin button yet:
+  comes with E3); erase, data copy, daily clean-up. Moved to E3, where they are first used: `PhotoGiftRequest.source` +
+  page hint, the add gate's consent by source, and what Snap a Gift's opt-out does to web requests.
+  **Before switching on in production: `npm run db:sync-indexes`** (the one-request-per-tap rule is a unique index).
 - **E2 Link and API:** routes, parent "Browser button" page, consent.
 - **E3 Parent approval and handoff** to the admin queue; notifications (page + existing daily email).
 - **E4 Paste a link** on the child page. Useful by itself, before any store approves the extension.
@@ -187,8 +192,9 @@ Settled 2026-12-26: 4 and 5 answered by the owner; for all the others the writte
 3. **When does a request use one of the child's slots?** Default: when the parent approves. Until then at most 5 can
    wait. The existing "2 being checked by the elves at once" limit is shared with Snap a Gift.
 4. **Which shops?** ANSWERED by the owner 2026-12-26: "request can come from anywhere". Any https shop page is accepted.
-   My reading, to confirm: this is about ASKING; buying stays with the six shops we use now (Amazon, Target, Walmart,
-   Best Buy, LEGO, Barnes & Noble). If none of them sells it, the admin declines it and the parent is told.
+   Buying, owner 2026-12-26: "if we can find in our approved retailer fine easy path but otherwise we will just expand our
+   stores". So: buy from the approved list (`PHOTO_GIFT_RETAILERS`, six today) and add a retailer there when needed,
+   after checking its web and picture hosts. Admin sees which shops children ask from, so the owner knows what to add.
 5. **Kids' favorites.** ANSWERED by the owner 2026-12-26: "yes", approved web requests can become public Kids' favorites.
    My reading, to confirm: same as Snap a Gift (shared by default, the admin can untick it). Only the product is public:
    never the child, the family or the wish list, and "wished by" totals show only from 5 children up.

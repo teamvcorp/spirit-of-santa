@@ -2548,6 +2548,18 @@ dollars per gift, but let that amount be set and changed in admin".
 - **Tests:** E2E `scripts/e2e/browser-gift-wrap.ts <familyUrl> <adminUrl>`. Every OTHER E2E that touches gifts calls
   `noGiftWrap()` (`scripts/e2e/lib.ts`) so its amounts stay plain prices; it puts the stored fee back in `finally`.
 
+## "Request from Santa": browser extension + pasted links (owner 2026-12-26, plan docs/plans/browser-extension.md; local branch browser-extension)
+- **Flow:** child asks from any https shop page → PageRequest "waiting" (no slot, no magic, admins can't see it) → parent approves
+  → joins the Snap a Gift admin queue. Buying stays on PHOTO_GIFT_RETAILERS; add a store there when needed (owner).
+- **E1 (data) built:** @repo/lib/page-requests = every rule for page data: `cleanPageProduct` (the ONLY way to make a stored
+  page), `cleanPageUrl` (keeps product ids, drops other query words; NOT a permission to fetch), `parsePagePrice` (hint only),
+  `pageRequestInputSchema`, `normalizeLinkCode`, `hasCurrentPageConsent`, `pageRequestsLock(familyId)` (take it for EVERY add of
+  a request, browser or code, and re-check the child inside). Models page-request.ts, extension-device.ts.
+- @repo/families/page-request-cleanup: `cleanUpPageRequests` (money cron: 14 days unanswered or season over → expired; +30 days
+  deleted), `erasePageDataForKid` / `erasePageDataForFamily` (called by erase.ts). Export: `webRequests`, `linkedBrowsers`.
+- Switch: PlatformSettings.pageRequestsEnabled (off; stays off until the lawyer answers). Production needs db:sync-indexes first.
+- Test: `node --conditions=react-server --env-file=apps/family/.env.local scripts/e2e/page-requests-data.ts` (no server, any season).
+
 ## Open items / TODO
 
 - **No DB integration test yet.** `connectDb()` and auth flows are untested against a real MongoDB.

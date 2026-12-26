@@ -953,6 +953,7 @@
     "aiProduct": "La IA vio: {product}",
     "aiDetails": "Categoría: {category} · Edades: {age} · Certeza: {confidence}",
     "identifiers": "Números de modelo vistos: {ids}",
+    "barcode": "Código de barras (UPC): {upc}. El número pasó su verificación. Confirma que la página del producto muestre este mismo número.",
     "screenPhoto": "Foto tomada de una pantalla",
     "backed": "Magia Navideña respaldada ahora: {magic}",
     "parentMax": "Precio máximo del padre o la madre: {max}",

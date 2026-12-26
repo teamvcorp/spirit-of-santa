@@ -131,3 +131,20 @@ test("consent: only a record given to the CURRENT wording counts (S4 review)", a
     assert.equal(m.snapConsentIsStale(none), false);
   }
 });
+
+test("barcode first: checkedBarcode keeps only 12/13 digits with the right GS1 check digit", async () => {
+  const { checkedBarcode, barcodeOnlyName } = await import("../src/photo-gifts.ts");
+  assert.equal(checkedBarcode("036000291452"), "036000291452"); // UPC-A (GS1's own example)
+  assert.equal(checkedBarcode("0 36000 29145 2"), "036000291452"); // printed with gaps
+  assert.equal(checkedBarcode("4006381333931"), "4006381333931"); // EAN-13
+  assert.equal(checkedBarcode("978-0-306-40615-7"), "9780306406157"); // ISBN-13 with dashes
+  assert.equal(checkedBarcode("036000291453"), null); // one digit wrong
+  assert.equal(checkedBarcode("036000219452"), null); // two neighbours swapped
+  assert.equal(checkedBarcode("03600029145"), null); // 11 digits
+  assert.equal(checkedBarcode("03600029145212"), null); // 14 digits
+  assert.equal(checkedBarcode("000000000000"), null); // all zeros "passes" the sum: refused anyway
+  assert.equal(checkedBarcode("03600029145a"), null);
+  assert.equal(checkedBarcode(""), null);
+  assert.equal(checkedBarcode(36000291452), null);
+  assert.equal(barcodeOnlyName("036000291452"), "UPC 036000291452");
+});

@@ -953,6 +953,7 @@
     "aiProduct": "The AI saw: {product}",
     "aiDetails": "Category: {category} · Ages: {age} · Sure: {confidence}",
     "identifiers": "Model numbers seen: {ids}",
+    "barcode": "Barcode (UPC): {upc}. The number passed its check. Confirm the product page shows this same number.",
     "screenPhoto": "Photographed on a screen",
     "backed": "Backed Christmas Magic now: {magic}",
     "parentMax": "Parent's highest price: {max}",

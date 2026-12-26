@@ -1191,6 +1191,18 @@ bottom of the spec. Charity on receipts = The Von Der Becke Academy Corp (EIN 46
     "enough for today" answer after a try. browser-snap now 66/66.
   - Verified: turbo 51/51, browser-snap 63/63, browser-snap-early 118/118, browser-snap-privacy 68/68, 3-site build. Not judged:
     real camera / real AI wait, admin queue on a phone.
+- **BARCODE FIRST (DONE, branch snap-barcode, owner 2026-12-25: "taking a picture of the UPC should be the preferred option"):**
+  - Child page `kids/[id]/snap/snap-form.tsx`: TWO camera buttons. `snap-input-barcode` (festive, on top, + hint) and `snap-input`
+    (secondary, "No barcode? Take a picture of the present"). The form sends `mode` (`SNAP_MODES`); the server writes it to the
+    audit row only (`mode`, `barcode: true|false`, never the number). An unreadable barcode picture gets its own retake words
+    (`Snap.errors.reject.barcode`, picked in the form from the "unsure" answer; no new server error).
+  - Single source `@repo/lib/photo-gifts`: `checkedBarcode(raw)` (12/13 digits + GS1 check digit, else null), `PHOTO_AI_UPC_RE`,
+    `barcodeOnlyName(upc)` ("UPC <number>", the stored name when no product name was readable), `PhotoAiFields.upc?`.
+  - `@repo/vision`: identify schema has a required `barcode` string; `decide()` = safety + not_product + multiple_products first,
+    then a CHECKED number makes the picture usable even with no name / low confidence; a number that fails the check is dropped.
+    `FindQuery.upc?` goes to "Find it" as data ("search this number first"). Fake widths 311 (barcode only) / 312 (bad check digit), `FAKE_UPC`.
+  - `PhotoGiftRequest.ai.upc` (optional, no index). Admin queue row `ai-upc`. Family export `barcodeNumber`.
+  - Same single AI call, photo never kept, same limits. No consent change, no new dependency, no new index.
 - **EARLY SNAP A GIFT: opens Dec 26 for NEXT Christmas (DONE, branch snap-early-open, owner 2026-12-25; plan docs/plans/snap-early-open.md):**
   - Rule: in the closed week (phase "closed", Dec 26-31; follows an admin-moved first closed day) and while Jan 1 waits
     for the reset (phase "resetting") an opted-in child may snap. The request is stored for the season about to open

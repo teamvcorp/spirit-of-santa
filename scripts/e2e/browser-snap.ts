@@ -179,11 +179,11 @@ try {
   check("opted in: the 'Snap a gift' link shows under the wish list", true);
   await link.click();
   await page.waitForURL((u) => u.pathname.endsWith(`/kids/${K}/snap`), { timeout: 60_000 });
-  const upload = async (width: number) => {
+  const upload = async (width: number, input = "snap-input") => {
     await snapReady(page);
     const form = page.locator('main:visible [data-testid="snap-form"]');
     const before = (await form.getAttribute("data-nonce")) ?? "";
-    await page.locator('main:visible [data-testid="snap-input"]').setInputFiles({ name: `w${width}.jpg`, mimeType: "image/jpeg", buffer: await jpegOf(width) });
+    await page.locator(`main:visible [data-testid="${input}"]`).setInputFiles({ name: `w${width}.jpg`, mimeType: "image/jpeg", buffer: await jpegOf(width) });
     // Wait for a NEW answer (the previous one stays on screen until then).
     await page.waitForFunction((b) => {
       const f = document.querySelector('main [data-testid="snap-form"]');
@@ -192,6 +192,10 @@ try {
     const err = page.locator('main:visible [data-testid="snap-error"]');
     return (await err.count()) ? { error: await err.getAttribute("data-error"), reason: await err.getAttribute("data-reason"), text: await err.innerText() } : { error: null, reason: null, text: "" };
   };
+  // Barcode first (owner 2026-12-25): the barcode button comes BEFORE the "picture of the present" button.
+  await page.locator('main:visible [data-testid="snap-barcode-hint"]').waitFor({ timeout: 60_000 });
+  const order = await page.locator('main:visible [data-testid="snap-form"] input[type="file"]').evaluateAll((els) => els.map((e) => e.getAttribute("data-testid")).join());
+  check("barcode first: two camera buttons, the barcode one on top, with the hint", order === "snap-input-barcode,snap-input" && (await page.locator('main:visible [data-testid="snap-barcode-hint"]').innerText()).includes("stripes with numbers"), order + " | " + (await page.locator('main:visible [data-testid="snap-barcode-hint"]').count()));
   const person = await upload(W.person);
   check("photo with a person: retake message, nothing stored", person.error === "reject" && person.reason === "person" && person.text.includes("no people") && (await requests()) === 0, JSON.stringify(person));
   check("a reject DOES count as one of the child's daily snaps", (await kidCount()) === 1);
@@ -226,6 +230,22 @@ try {
     const r = await snapNow(width);
     check(`reject (${reason}, width ${width}): fixed retake reason, nothing stored`, !r.ok && r.error === "reject" && r.reason === reason && (await requests()) === 1, JSON.stringify(r));
   }
+  // 5b. Barcode first. A good number alone is enough: stored with the CHECKED number under a neutral name.
+  await resetKidCounters();
+  const bcOk = await submitSnap(parent, K, await blobOf(W.barcodeOnly), { ip: IP, client: fake, mode: "barcode" });
+  const bcReq = await PhotoGiftRequest.findOne({ kidId: K, "ai.productName": "UPC 036000291452" }).lean();
+  check("barcode only (good number, no name): accepted, the checked number is stored", bcOk.ok && bcReq?.ai?.upc === "036000291452" && bcReq.ai.productName === "UPC 036000291452" && bcReq.status === "pending_admin", JSON.stringify(bcOk));
+  const bcAudit = bcReq ? await AuditLog.findOne({ action: "photo_gift.submit", targetId: String(bcReq._id) }).lean() : null;
+  check("barcode snap audited with the button used, never the number", (bcAudit?.details as { mode?: string; barcode?: boolean } | undefined)?.mode === "barcode" && (bcAudit?.details as { barcode?: boolean }).barcode === true && !JSON.stringify(bcAudit).includes("036000291452"));
+  if (bcReq) await PhotoGiftRequest.deleteOne({ _id: bcReq._id }); // keep the counts the later steps expect
+  await resetKidCounters();
+  const bcBad = await submitSnap(parent, K, await blobOf(W.badBarcode), { ip: IP, client: fake, mode: "barcode" });
+  check("barcode with a wrong check digit and no name: refused (unsure), nothing stored", !bcBad.ok && bcBad.error === "reject" && bcBad.reason === "unsure" && (await requests()) === 1, JSON.stringify(bcBad));
+  // In the browser: the BARCODE button answers an unreadable barcode with its own friendly retake words.
+  await resetKidCounters();
+  await page.goto(`${base}/kids/${K}/snap`);
+  const bcUi = await upload(W.badBarcode, "snap-input-barcode");
+  check("barcode button + unreadable barcode: 'We couldn't read the barcode… or take a picture of the present'", bcUi.error === "reject" && bcUi.reason === "unsure" && bcUi.text.includes("couldn't read the barcode") && bcUi.text.includes("picture of the present"), JSON.stringify(bcUi));
   check("rejects audited anonymously (child id + reason only)", (await AuditLog.find({ action: "photo_gift.ai_reject", targetId: K }).lean()).every((a) => Object.keys((a.details as object) ?? {}).join() === "reason"));
 
   // 6. Daily limit: 3 per child; busy never uses one up.

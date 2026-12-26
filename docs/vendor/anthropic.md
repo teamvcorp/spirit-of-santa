@@ -121,3 +121,8 @@ well under 1 cent per photo. Daily cap PHOTO_GIFT_AI_CALLS_PER_DAY bounds it.
   per page. Any refusal / error / missing or bad report = `{ kind: "failed" }` (counted; 2 in a row hide the item).
 - Cost cap: FAVORITE_RECHECK_PER_RUN (20 pages) per daily run, 90 s budget, only while the season is open and the Snap
   switch is on. Web fetch has no per-use fee (tokens only).
+
+## Barcode first (2026-12-25)
+The identify schema gained one required string field, `barcode` (digits under a UPC/EAN barcode, "" if none). Still plain
+types only (no pattern/length keywords). The check digit is verified by us (`checkedBarcode` in @repo/lib/photo-gifts), never
+trusted from the model. "Find it" receives the checked number as an optional `upc` in its data JSON.

@@ -372,3 +372,13 @@ So the "backed money" check can be built on fields that already exist. One catch
 - Terms wording: list of banned categories (weapons and replicas, vape, tobacco, alcohol, cannabis, adult, medicine, gift cards, cash, crypto, digital goods, live animals, used items), 'checked by our team, not a safety guarantee', the substitute and restore-Christmas-Magic policy, and no cash refunds.
 - Do any state children's-privacy or age-appropriate-design laws (e.g. California) require a data protection impact assessment for a camera feature on a children's site?
 - Do retailer terms of sale allow buying on behalf of others with a business account and shipping to our warehouse? Does nonprofit private-benefit doctrine limit high-value photo gifts?
+
+## Barcode first (owner 2026-12-25, as built on branch snap-barcode)
+Owner: "when kids are using snap a gift taking a picture of the UPC should be the preferred option. would be easier to verify gift".
+- The snap page asks for the BARCODE first; the picture of the present stays as the second button (no box, no barcode).
+- The AI reads the digits under the barcode in the same single call. The server keeps the number only if its check digit is
+  right (`checkedBarcode`); a good number alone is enough to send the request to the admin (stored name "UPC <number>").
+- The admin row shows the number; "Find it" searches by it first. The admin still approves, prices and does the 3 checks.
+- Not used: the phone's own barcode reader (`BarcodeDetector` is missing on iPhone Safari), any UPC database service.
+- Known limits: reading real barcodes is untested before launch (tests use the fake AI); the check digit catches most
+  misreads, not all; retailer pages often don't print the UPC, so some requests are still matched by name.

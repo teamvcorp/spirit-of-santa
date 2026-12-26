@@ -385,6 +385,7 @@ export async function familyDataExport(parent: Parent, locale = "en"): Promise<F
           category: r.ai?.category ?? "",
           ageRange: r.ai?.ageGrade ?? "",
           modelNumbers: [...(r.ai?.visibleIdentifiers ?? [])],
+          barcodeNumber: r.ai?.upc ?? null,
           photoOfAScreen: r.ai?.screenPhoto === true,
           confidence: r.ai?.confidence ?? "",
           aiModel: r.ai?.model ?? null,

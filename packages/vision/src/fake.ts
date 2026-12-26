@@ -5,6 +5,7 @@
  *
  *   301 ok (a LEGO set) · 302 person · 303 personal text · 304 blocked (replica weapon) · 305 not a product
  *   306 unclear (blurry) · 307 refusal · 308 cut off (max_tokens) · 309 busy (529 overloaded) · 310 broken JSON
+ *   311 barcode only (good number, no name → accepted) · 312 barcode with a wrong check digit (→ unsure)
  *   anything else → ok
  *
  * S5: the same fake also answers "Find it" lookups (a request with the report_candidates tool): see FAKE_FIND below.
@@ -25,7 +26,12 @@ export const FAKE_VISION_WIDTHS = {
   maxTokens: 308,
   busy: 309,
   brokenJson: 310,
+  barcodeOnly: 311,
+  badBarcode: 312,
 } as const;
+
+/** A real-shaped UPC-A with a correct check digit (the GS1 example number), and the same with a wrong last digit. */
+export const FAKE_UPC = { good: "036000291452", bad: "036000291453" } as const;
 
 type CreateParams = Anthropic.Beta.Messages.MessageCreateParamsNonStreaming;
 type Message = Anthropic.Beta.Messages.BetaMessage;
@@ -40,6 +46,7 @@ const GOOD = {
   brand: "LEGO",
   product_name: "City Fire Station",
   visible_identifiers: ["60320"],
+  barcode: "",
   age_grade: "6_8",
   confidence: "high",
 };
@@ -95,6 +102,10 @@ export function fakeVisionClient() {
               return message("max_tokens", '{"verdict":"prod');
             case W.busy:
               return overloaded();
+            case W.barcodeOnly: // a close-up of the stripes: a good number, no readable name
+              return answer({ verdict: "unclear", brand: "", product_name: "", visible_identifiers: [], confidence: "low", barcode: FAKE_UPC.good });
+            case W.badBarcode: // a misread number (wrong check digit) and nothing else to go on
+              return answer({ verdict: "unclear", brand: "", product_name: "", visible_identifiers: [], confidence: "low", barcode: FAKE_UPC.bad });
             case W.brokenJson:
               return message("end_turn", "not json");
             default:

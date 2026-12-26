@@ -14,7 +14,7 @@
  */
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
-import type { PhotoAiFields, SnapRejectReason } from "@repo/lib/photo-gifts";
+import { barcodeOnlyName, checkedBarcode, type PhotoAiFields, type SnapRejectReason } from "@repo/lib/photo-gifts";
 import { isJpeg } from "./jpeg.ts";
 import { IDENTIFY_INSTRUCTION, IDENTIFY_SCHEMA, IDENTIFY_SYSTEM, identifyAnswerSchema, type IdentifyAnswer } from "./schema.ts";
 import { fakeVisionClient } from "./fake.ts";
@@ -24,7 +24,7 @@ import type { RecheckReading } from "@repo/lib/photo-gifts";
 
 export { IDENTIFY_SCHEMA, IDENTIFY_SYSTEM, IDENTIFY_INSTRUCTION, identifyAnswerSchema } from "./schema.ts";
 export { isJpeg, jpegSize } from "./jpeg.ts";
-export { fakeVisionClient, FAKE_VISION_WIDTHS, FAKE_FIND, FAKE_RECHECK } from "./fake.ts";
+export { fakeVisionClient, FAKE_VISION_WIDTHS, FAKE_FIND, FAKE_RECHECK, FAKE_UPC } from "./fake.ts";
 export { buildRecheckRequest, RECHECK_SYSTEM, RECHECK_TOOL, RECHECK_TOOL_NAME, type RecheckQuery } from "./recheck.ts";
 export { buildFindRequest, checkCandidates, FIND_MAX_RESUMES, FIND_SYSTEM, REPORT_TOOL, REPORT_TOOL_NAME, type FindQuery, type FindResult } from "./find.ts";
 
@@ -107,15 +107,21 @@ export function decide(a: IdentifyAnswer, model: string): IdentifyResult {
   if (a.contains_personal_text) return { kind: "reject", reason: "personal_text" };
   if (a.blocked_category !== "none") return { kind: "reject", reason: "blocked" };
   if (a.verdict === "not_product") return { kind: "reject", reason: "not_product" };
-  if (a.verdict !== "product" || a.confidence === "low" || a.product_name === "") return { kind: "reject", reason: "unsure" };
+  // Barcode first (owner 2026-12-25): a barcode number whose check digit is right names ONE exact product, so the
+  // picture is usable even when no name could be read (a close-up of the stripes). A number that fails the check is
+  // dropped and the picture is judged by the old rule, as if no barcode had been seen.
+  const upc = checkedBarcode(a.barcode);
+  if (a.verdict === "multiple_products") return { kind: "reject", reason: "unsure" };
+  if (!upc && (a.verdict !== "product" || a.confidence === "low" || a.product_name === "")) return { kind: "reject", reason: "unsure" };
   return {
     kind: "ok",
     fields: {
       category: a.category,
       screenPhoto: a.screen_photo,
       brand: a.brand,
-      productName: a.product_name,
+      productName: a.product_name || barcodeOnlyName(upc!),
       visibleIdentifiers: a.visible_identifiers,
+      ...(upc ? { upc } : {}),
       ageGrade: a.age_grade,
       confidence: a.confidence,
       // Only a plain model id is kept (the model field is validated the same way).

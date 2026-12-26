@@ -10,6 +10,7 @@
 import { startTransition, useActionState, useState } from "react";
 import { useTranslations } from "next-intl";
 import { PHOTO_GIFT_MAX_EDGE_PX } from "@repo/lib/limits";
+import type { SnapMode } from "@repo/lib/photo-gifts";
 import { Alert } from "@repo/ui/alert";
 import { buttonClass } from "@repo/ui/button";
 import { useHydrated } from "@repo/ui/use-hydrated";
@@ -41,19 +42,26 @@ async function shrinkToJpeg(file: File): Promise<Blob> {
  * used up (the child's own 3 or the family's 10). The form stays mounted so the
  * answer to the picture just sent stays on screen; the camera button is replaced by one friendly line.
  * `leftToday` is display only (the server enforces the limit in submitSnap).
+ *
+ * Barcode first (owner 2026-12-25): TWO camera buttons. The big one asks for the barcode on the box (one number = one
+ * exact product, so the grown-ups at Spirit of Santa can verify the present); the smaller one is for a present with no
+ * box. Both send the same kind of picture through the same action; `mode` only says which button was used.
  */
 export function SnapForm({ kidId, leftToday, paused }: { kidId: string; leftToday: number; paused: "tooMany" | "full" | "limit" | null }) {
   const t = useTranslations("Snap");
   const [state, action, pending] = useActionState(snapAction, INITIAL);
   const [unreadable, setUnreadable] = useState(false);
+  // Which button sent the LAST picture: picks the retake words when a barcode picture could not be read.
+  const [lastMode, setLastMode] = useState<SnapMode>("product");
   const hydrated = useHydrated();
   const busy = pending || !hydrated;
 
-  async function onPick(e: React.ChangeEvent<HTMLInputElement>) {
+  async function onPick(e: React.ChangeEvent<HTMLInputElement>, mode: SnapMode) {
     const file = e.target.files?.[0];
     e.target.value = ""; // the same picture can be picked again after a "try again"
     if (!file) return;
     setUnreadable(false);
+    setLastMode(mode);
     let jpeg: Blob;
     try {
       jpeg = await shrinkToJpeg(file);
@@ -64,10 +72,11 @@ export function SnapForm({ kidId, leftToday, paused }: { kidId: string; leftToda
     const fd = new FormData();
     fd.set("kidId", kidId);
     fd.set("photo", jpeg, "snap.jpg");
+    fd.set("mode", mode);
     startTransition(() => action(fd));
   }
 
-  const error = unreadable ? t("errors.badPhoto") : state.status === "error" && state.error ? (state.error === "reject" ? t(`errors.reject.${state.reason ?? "unsure"}` as never) : t(`errors.${state.error}` as never)) : null;
+  const error = unreadable ? t("errors.badPhoto") : state.status === "error" && state.error ? (state.error === "reject" ? t(`errors.reject.${state.reason === "unsure" && lastMode === "barcode" ? "barcode" : (state.reason ?? "unsure")}` as never) : t(`errors.${state.error}` as never)) : null;
   return (
     // data-nonce changes with every answer (tests wait for a NEW answer instead of reading the previous one).
     <div className="flex flex-col gap-4" data-testid="snap-form" data-nonce={state.nonce ?? ""}>
@@ -97,9 +106,18 @@ export function SnapForm({ kidId, leftToday, paused }: { kidId: string; leftToda
         )
       ) : (
         <>
+          {/* 1. The preferred picture: the barcode. */}
           <label className={buttonClass("festive", busy ? "pointer-events-none self-start opacity-60" : "self-start cursor-pointer")}>
-            {t("choose")}
-            <input type="file" name="photo" accept="image/*" capture="environment" className="sr-only" disabled={busy} onChange={onPick} data-testid="snap-input" />
+            {t("chooseBarcode")}
+            <input type="file" name="photo" accept="image/*" capture="environment" className="sr-only" disabled={busy} onChange={(e) => onPick(e, "barcode")} data-testid="snap-input-barcode" />
+          </label>
+          <p className="text-sm" data-testid="snap-barcode-hint">
+            {t("barcodeHint")}
+          </p>
+          {/* 2. No box, no barcode: a picture of the present itself still works. */}
+          <label className={buttonClass("secondary", busy ? "pointer-events-none self-start opacity-60" : "self-start cursor-pointer")}>
+            {t("choosePresent")}
+            <input type="file" name="photo" accept="image/*" capture="environment" className="sr-only" disabled={busy} onChange={(e) => onPick(e, "product")} data-testid="snap-input" />
           </label>
           <p className="text-sm text-muted" data-testid="snap-left" data-left={leftToday}>
             {t("left", { count: leftToday })}

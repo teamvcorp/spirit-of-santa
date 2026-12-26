@@ -51,6 +51,12 @@ async function Content() {
       <p className="font-semibold" data-testid="who">{t("who", { age: r.kidAge ?? "?", days: r.ageDays })}</p>
       {/* An early snap (season not open yet): the age above is the child's age NEXT Christmas. */}
       {r.early && <p className="font-semibold" data-testid="early-snap">{t("early")}</p>}
+      {/* Barcode first (2026-12-25): the checked number from the child's picture. One number = one exact product. */}
+      {r.ai.upc && (
+        <p className="font-semibold" data-testid="ai-upc" data-upc={r.ai.upc}>
+          {t("barcode", { upc: r.ai.upc })}
+        </p>
+      )}
       <p data-testid="ai-product">{t("aiProduct", { product: [r.ai.brand, r.ai.productName].filter(Boolean).join(" ") })}</p>
       <p className="text-muted">{t("aiDetails", { category: r.ai.category, age: r.ai.ageGrade, confidence: r.ai.confidence })}</p>
       {r.ai.visibleIdentifiers.length > 0 && <p className="text-muted">{t("identifiers", { ids: r.ai.visibleIdentifiers.join(", ") })}</p>}

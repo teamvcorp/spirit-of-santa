@@ -88,7 +88,7 @@ const daysAgo = (now: Date, days: number) => new Date(now.getTime() - days * DAY
 /** Thrown inside a transaction to roll it back when a compare-and-set found the request already moved on. */
 class RequestChanged extends Error {}
 
-type AiFields = { category: string; screenPhoto: boolean; brand: string; productName: string; visibleIdentifiers: string[]; ageGrade: string; confidence: string };
+type AiFields = { category: string; screenPhoto: boolean; brand: string; productName: string; visibleIdentifiers: string[]; ageGrade: string; confidence: string; /** checked barcode number, if the picture showed one */ upc?: string };
 type ListingLite = {
   retailer?: RetailerId;
   listPriceCents?: number;
@@ -275,7 +275,7 @@ export async function findForRequest(adminId: string, rawRequestId: string, { cl
   let view: FindResultView;
   let details: Record<string, unknown>;
   try {
-    const r = await findProduct({ brand: req.ai.brand ?? "", productName: req.ai.productName, visibleIdentifiers: req.ai.visibleIdentifiers ?? [], ageGrade: req.ai.ageGrade as never }, { client });
+    const r = await findProduct({ brand: req.ai.brand ?? "", productName: req.ai.productName, visibleIdentifiers: req.ai.visibleIdentifiers ?? [], ageGrade: req.ai.ageGrade as never, ...(req.ai.upc ? { upc: req.ai.upc } : {}) }, { client });
     if (r.kind === "ok") {
       view = { ok: true, candidates: r.candidates };
       details = { kidId: String(req.kidId), outcome: "ok", count: r.candidates.length, dropped: r.dropped, resumes: r.resumes, searches: r.searches };

@@ -57,6 +57,7 @@ const GOOD = {
   brand: "LEGO",
   product_name: "City Fire Station",
   visible_identifiers: ["60320"],
+  barcode: "",
   age_grade: "6_8",
   confidence: "high",
 };
@@ -109,6 +110,14 @@ test("fake client: every scenario by width → the right result", async () => {
   assert.deepEqual(await run(W.blocked), { kind: "reject", reason: "blocked" });
   assert.deepEqual(await run(W.notProduct), { kind: "reject", reason: "not_product" });
   assert.deepEqual(await run(W.unclear), { kind: "reject", reason: "unsure" });
+  // Barcode first: a good number alone is enough (stored under a neutral name); a misread number is not.
+  const bc = await run(W.barcodeOnly);
+  assert.equal(bc.kind, "ok");
+  if (bc.kind === "ok") {
+    assert.equal(bc.fields.upc, "036000291452");
+    assert.equal(bc.fields.productName, "UPC 036000291452");
+  }
+  assert.deepEqual(await run(W.badBarcode), { kind: "reject", reason: "unsure" });
   assert.deepEqual(await run(W.refusal), { kind: "reject", reason: "refusal" });
   assert.deepEqual(await run(W.maxTokens), { kind: "reject", reason: "unsure" });
   assert.deepEqual(await run(W.busy), { kind: "busy" });
@@ -222,4 +231,31 @@ test("the real client's options are pinned in code: no env var can reroute, log 
       else process.env[k] = v;
     }
   }
+});
+
+test("barcode first: decide() keeps safety first, drops a bad number, never stores an unchecked one", async () => {
+  const { decide } = await import("../src/index.ts");
+  const base = { verdict: "product", contains_person: false, contains_personal_text: false, screen_photo: false, category: "toy", blocked_category: "none", brand: "LEGO", product_name: "City Fire Station", visible_identifiers: [] as string[], barcode: "036000291452", age_grade: "6_8", confidence: "high" } satisfies Parameters<typeof decide>[0] as Parameters<typeof decide>[0];
+  const named = decide({ ...base }, "claude-opus-5-5");
+  assert.ok(named.kind === "ok" && named.fields.upc === "036000291452" && named.fields.productName === "City Fire Station");
+  // A wrong check digit: the product is still accepted by its name, but NO barcode is stored.
+  const misread = decide({ ...base, barcode: "036000291453" }, "claude-opus-5-5");
+  assert.ok(misread.kind === "ok" && !("upc" in misread.fields));
+  // Safety and "not a product" win over any barcode.
+  assert.deepEqual(decide({ ...base, contains_person: true }, "m"), { kind: "reject", reason: "person" });
+  assert.deepEqual(decide({ ...base, contains_personal_text: true }, "m"), { kind: "reject", reason: "personal_text" });
+  assert.deepEqual(decide({ ...base, blocked_category: "alcohol" }, "m"), { kind: "reject", reason: "blocked" });
+  assert.deepEqual(decide({ ...base, verdict: "not_product" }, "m"), { kind: "reject", reason: "not_product" });
+  assert.deepEqual(decide({ ...base, verdict: "multiple_products" }, "m"), { kind: "reject", reason: "unsure" });
+  // Low confidence + no name is fine WITH a good number, refused without one.
+  assert.equal(decide({ ...base, verdict: "unclear", confidence: "low", product_name: "" }, "m").kind, "ok");
+  assert.deepEqual(decide({ ...base, verdict: "unclear", confidence: "low", product_name: "", barcode: "" }, "m"), { kind: "reject", reason: "unsure" });
+});
+
+test("barcode first: Find it sends the checked number as data, and only when there is one", async () => {
+  const { buildFindRequest } = await import("../src/find.ts");
+  const text = (q: Parameters<typeof buildFindRequest>[0]) => JSON.stringify(buildFindRequest(q).messages);
+  const q = { brand: "", productName: "UPC 036000291452", visibleIdentifiers: [] as string[], ageGrade: "unknown" as const };
+  assert.match(text({ ...q, upc: "036000291452" }), /\\"upc\\":\\"036000291452\\"/);
+  assert.ok(!text(q).includes("upc\\\""));
 });

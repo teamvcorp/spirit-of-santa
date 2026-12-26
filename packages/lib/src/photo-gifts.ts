@@ -183,6 +183,37 @@ export const PHOTO_AI_IDENTIFIER_RE = /^[A-Za-z0-9 .-]{1,40}$/;
 export const SNAP_REJECT_REASONS = ["person", "personal_text", "blocked", "not_product", "unsure", "refusal"] as const;
 export type SnapRejectReason = (typeof SNAP_REJECT_REASONS)[number];
 
+/**
+ * Barcode first (owner 2026-12-25): which camera button the child used. "barcode" = the stripes with numbers on the
+ * box (preferred: one number = one exact product, easy for the admin to verify), "product" = the present itself.
+ * Recorded on the audit row only; the server treats both pictures by the same rules.
+ */
+export const SNAP_MODES = ["barcode", "product"] as const;
+export type SnapMode = (typeof SNAP_MODES)[number];
+
+/** A checked barcode number as we store it: UPC-A (12 digits) or EAN-13 / ISBN-13 (13 digits). */
+export const PHOTO_AI_UPC_RE = /^\d{12,13}$/;
+
+/**
+ * The barcode number the AI read, CHECKED: spaces and dashes removed, then it must be 12 or 13 digits whose last
+ * digit is the right GS1 check digit. Anything else → null (a misread is never shown to the admin as a barcode).
+ *
+ * Teaching note (GS1 check digit): from the RIGHT, skipping the check digit itself, digits are weighted 3, 1, 3, 1…
+ * The check digit makes the weighted sum a multiple of 10. It catches every single wrong digit and most swaps of two
+ * neighbours; it is a typo guard, not a proof that the product exists (the admin still compares it with the page).
+ */
+export function checkedBarcode(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const digits = raw.replace(/[\s-]/g, "");
+  if (!PHOTO_AI_UPC_RE.test(digits) || /^0+$/.test(digits)) return null;
+  let sum = 0;
+  for (let i = digits.length - 2, weight = 3; i >= 0; i--, weight = 4 - weight) sum += Number(digits[i]) * weight;
+  return (10 - (sum % 10)) % 10 === Number(digits[digits.length - 1]) ? digits : null;
+}
+
+/** The name stored for a barcode-only picture (no readable product name): language-neutral, admin sees the number. */
+export const barcodeOnlyName = (upc: string) => `UPC ${upc}`;
+
 /** The AI fields we KEEP on a request (only after our own Zod check; the photo itself is never kept). */
 export type PhotoAiFields = {
   category: PhotoAiCategory;
@@ -192,6 +223,8 @@ export type PhotoAiFields = {
   visibleIdentifiers: string[];
   ageGrade: PhotoAiAgeGrade;
   confidence: PhotoAiConfidence;
+  /** A CHECKED barcode number (checkedBarcode), when the picture showed one. Absent on older requests. */
+  upc?: string;
 };
 
 /** "YYYY-MM-DD" minus `days` (pure calendar arithmetic, no time zone involved). */

@@ -1071,7 +1071,7 @@
   },
   "Snap": {
     "title": "Foto de un regalo",
-    "intro": "¿Encontraste un regalo que te encanta? Tómale una foto y los duendes de Santa intentarán encontrarlo.",
+    "intro": "¿Encontraste un regalo que te encanta? Toma una foto del código de barras de su caja y los duendes de Santa intentarán encontrarlo.",
     "tip": "Solo el regalo en la foto: sin personas, y sin nombres ni nada escrito sobre ti.",
     "disclosure": "No todos los regalos se pueden hacer con Magia Navideña. Si Spirit of Santa no lo puede conseguir, no aparecerá en la lista de deseos.",
     "privacy": "Nunca guardamos tu foto. Un ayudante de computadora (IA) la mira una sola vez para saber qué regalo es, y listo.",
@@ -1083,6 +1083,9 @@
       "limit": "Ya enviaste todas tus fotos por ahora. ¡Más tarde podrás enviar más!"
     },
     "choose": "Toma o elige una foto",
+    "chooseBarcode": "Toma una foto del código de barras",
+    "barcodeHint": "El código de barras son las rayas con números debajo, en la parte de atrás o de abajo de la caja. Ayuda a los duendes a encontrar el regalo exacto.",
+    "choosePresent": "¿No hay código de barras? Toma una foto del regalo",
     "sending": "Enviando a los duendes de Santa…",
     "sent": "¡Los duendes de Santa están revisando tu regalo!",
     "back": "Volver a mi lista de deseos",
@@ -1111,6 +1114,7 @@
       "busy": "Los duendes están ocupados, inténtalo más tarde.",
       "notFound": "Algo salió mal. Vuelve e inténtalo otra vez.",
       "reject": {
+        "barcode": "No pudimos leer el código de barras. Inténtalo otra vez más de cerca y con buena luz, o toma una foto del regalo.",
         "person": "¡Intentémoslo otra vez! Toma la foto solo con el regalo, sin personas.",
         "personal_text": "¡Intentémoslo otra vez! Que no salgan nombres ni nada escrito sobre ti en la foto.",
         "blocked": "Ese no puede ser un regalo de Magia Navideña. ¡Prueba con otro regalo!",

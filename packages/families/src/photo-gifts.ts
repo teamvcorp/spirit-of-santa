@@ -50,6 +50,7 @@ import { photoGiftsSwitchOn } from "@repo/payments/settings";
 import { ImageUploadError, processVisionPhoto } from "@repo/storage/images";
 import { getSeasonState } from "@repo/stores/season";
 import { identifyProduct, type VisionMessagesClient } from "@repo/vision";
+import type { SnapMode } from "@repo/lib/photo-gifts";
 import { backedAvailableCentipoints } from "@repo/wishlists/backing";
 import { wrapForFamily } from "@repo/wishlists/wrap";
 import { slotUse } from "@repo/wishlists/slots";
@@ -396,7 +397,7 @@ export async function submitSnap(
   parent: Parent,
   rawKidId: string,
   photo: Blob,
-  { ip, now = new Date(), client }: { ip: string; now?: Date; client?: VisionMessagesClient },
+  { ip, now = new Date(), client, mode = "product" }: { ip: string; now?: Date; client?: VisionMessagesClient; /** which camera button (audit only; same rules for both) */ mode?: SnapMode },
 ): Promise<SnapResult> {
   // 1. Cheap checks first (nothing counted yet).
   const own = await ownKid(parent, rawKidId);
@@ -476,7 +477,7 @@ export async function submitSnap(
     const [req] = await PhotoGiftRequest.create([{ familyId: fid, kidId, seasonYear: win.seasonYear, status: "pending_admin", ai: result.fields }], { session });
     // `early` + the year in the audit row: an admin can later see WHY a December request carries next year's number.
     await AuditLog.create(
-      [{ actorUserId: parent.id, action: "photo_gift.submit", targetType: "photo_gift_request", targetId: String(req!._id), details: { kidId, category: result.fields.category, seasonYear: win.seasonYear, ...(win.early ? { early: true } : {}) } }],
+      [{ actorUserId: parent.id, action: "photo_gift.submit", targetType: "photo_gift_request", targetId: String(req!._id), details: { kidId, category: result.fields.category, seasonYear: win.seasonYear, mode, barcode: Boolean(result.fields.upc), ...(win.early ? { early: true } : {}) } }],
       { session },
     );
     return { ok: true };

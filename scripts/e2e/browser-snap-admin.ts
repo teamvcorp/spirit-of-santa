@@ -105,7 +105,7 @@ const credit = async (kidId: string, cp: number) => {
   await Transaction.collection.insertOne({ kidId: new mongooseLib.Types.ObjectId(kidId), familyId: fam._id, seasonYear: year, type: "earn_tip", amountCentipoints: cp, cents, stripePaymentIntentId: pi, idempotencyKey: `stripe:pi:${pi}`, createdAt: at });
   await Kid.updateOne({ _id: kidId }, { $inc: { availableCentipoints: cp } });
 };
-const AI = { category: "toy", screenPhoto: false, brand: "LEGO", productName: "City Fire Station", visibleIdentifiers: ["60320"], ageGrade: "6_8", confidence: "high" };
+const AI = { category: "toy", screenPhoto: false, brand: "LEGO", productName: "City Fire Station", visibleIdentifiers: ["60320"], upc: "036000291452", ageGrade: "6_8", confidence: "high" };
 const mkRequest = async (kidId: string, extra: Record<string, unknown> = {}) => {
   const [r] = await PhotoGiftRequest.create([{ familyId: fam._id, kidId, seasonYear: year, status: "pending_admin", ai: AI, ...extra }]);
   return String(r!._id);
@@ -184,6 +184,8 @@ try {
   const rowText = await row.innerText();
   check("row shows the AI's product words", rowText.includes("LEGO City Fire Station"), rowText.slice(0, 200));
   const age = year - 2017;
+  // Barcode first (2026-12-25): the checked number is on the row, so the admin can compare it with the product page.
+  check("row shows the barcode number from the child's picture", (await row.locator('[data-testid="ai-upc"]').getAttribute("data-upc")) === "036000291452" && (await row.locator('[data-testid="ai-upc"]').innerText()).includes("Barcode (UPC): 036000291452"));
   check("row shows the child's age and NO first name or family name", (await row.locator('[data-testid="who"]').innerText()).includes(`Age ${age}`) && !rowText.includes(`Ava${tag}`) && !rowText.includes(`Elf${tag}`), rowText.slice(0, 200));
   check("row shows the child's backed Christmas Magic (150)", (await row.locator('[data-testid="backed"]').innerText()).includes("150"));
 

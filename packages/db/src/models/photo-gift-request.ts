@@ -30,6 +30,7 @@ import {
   PHOTO_AI_IDENTIFIER_RE,
   PHOTO_AI_IDENTIFIERS_MAX,
   PHOTO_AI_NAME_MAX,
+  PHOTO_AI_UPC_RE,
   PHOTO_GIFT_STATUSES,
   RETAILER_IDS,
   isRetailerProductUrl,
@@ -51,6 +52,8 @@ const aiSchema = new Schema(
       default: [],
       validate: { validator: (v: unknown[]) => v.length <= PHOTO_AI_IDENTIFIERS_MAX, message: "too many identifiers" },
     },
+    /** Barcode first (2026-12-25): the checked UPC-A / EAN-13 number read from the picture, if any. No index. */
+    upc: { type: String, match: PHOTO_AI_UPC_RE },
     ageGrade: { type: String, enum: PHOTO_AI_AGE_GRADES, required: true },
     confidence: { type: String, enum: PHOTO_AI_CONFIDENCE, required: true },
     /** Which model answered (a refusal fallback may have run). Letters, digits, dots and dashes only. */

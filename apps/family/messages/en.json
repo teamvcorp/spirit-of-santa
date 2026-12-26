@@ -1071,7 +1071,7 @@
   },
   "Snap": {
     "title": "Snap a gift",
-    "intro": "Found a present you love? Take a picture of it, and Santa's elves will try to find it.",
+    "intro": "Found a present you love? Take a picture of the barcode on its box, and Santa's elves will try to find it.",
     "tip": "Only the present in the picture: no people, and no names or writing about you.",
     "disclosure": "Not every present can be made with Christmas Magic. If Spirit of Santa can't get it, it won't show up on the wish list.",
     "privacy": "We never keep your picture. A computer helper (AI) looks at it once to name the present, then we let it go.",
@@ -1083,6 +1083,9 @@
       "limit": "That's all your pictures for now. You can send more later!"
     },
     "choose": "Take or choose a picture",
+    "chooseBarcode": "Take a picture of the barcode",
+    "barcodeHint": "The barcode is the stripes with numbers under them, on the back or bottom of the box. It helps the elves find the exact present.",
+    "choosePresent": "No barcode? Take a picture of the present",
     "sending": "Sending to Santa's elves…",
     "sent": "Santa's elves are checking your gift!",
     "back": "Back to my wish list",
@@ -1111,6 +1114,7 @@
       "busy": "The elves are busy, try again later.",
       "notFound": "Something went wrong. Go back and try again.",
       "reject": {
+        "barcode": "We couldn't read the barcode. Try again closer up, in good light, or take a picture of the present instead.",
         "person": "Let's try again! Take the picture with just the present in it, no people.",
         "personal_text": "Let's try again! Make sure no names or writing about you are in the picture.",
         "blocked": "That one can't be a Christmas Magic present. Try a different present!",

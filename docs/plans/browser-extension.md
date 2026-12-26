@@ -1,6 +1,6 @@
 # "Request from Santa" browser extension: plan
 
-Status: **APPROVED by the owner 2026-12-26** ("the rest as you say", after answering questions 4 and 5). Building E0 first.
+Status: **APPROVED by the owner 2026-12-26** ("the rest as you say", after answering questions 4 and 5). E0 done; next E1.
 Research behind it: [browser-extensions.md](../vendor/browser-extensions.md) (Chrome / Edge),
 [coppa-notes.md](../legal/coppa-notes.md) (children's privacy).
 
@@ -164,6 +164,7 @@ lists iPhone Safari as not supporting it, so pasting stays the main way.
 
 - **E0 Proof (throwaway):** confirm that opening the popup grants page access, and that our server's CORS answer is
   enough without a site permission. If not, add one permission for `www.spiritofsanta.com` only.
+  **DONE 2026-12-26: both work in Chrome and Edge, no extra permission needed** (details: vendor notes).
 - **E1 Rules and data:** shared rules, models, settings switch, erase, export, clean-up.
 - **E2 Link and API:** routes, parent "Browser button" page, consent.
 - **E3 Parent approval and handoff** to the admin queue; notifications (page + existing daily email).

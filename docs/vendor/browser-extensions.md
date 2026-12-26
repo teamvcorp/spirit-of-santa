@@ -52,9 +52,21 @@ Checked 2026-12-26 for [the extension plan](../plans/browser-extension.md). Rech
   support; Edge on Android supports a limited set; Safari on iPhone has no Web Share Target
   (https://caniuse.com/wf-app-share-targets).
 
-## Not confirmed: prove in step E0 or before release
-1. Opening a popup counts as "invoking", so `activeTab` is granted.
-2. A popup `fetch` works with only our server's CORS headers, without a host permission.
-3. Edge gives the extension its own id (then both ids go on the allow list).
-4. Microsoft Family Safety rules for extensions on child accounts.
-5. The exact Chrome fee.
+## Proven in step E0 (2026-12-26, Chrome 159.0.8154.113 and Edge 159.0.4402.78, same result in both)
+Throwaway extension with only activeTab + scripting + storage, a local test page and server.
+1. Triggering the toolbar action with a popup grants `activeTab`: the popup read the page's title, address and product
+   data. The same popup opened WITHOUT the action was refused ("Cannot access contents of the page").
+2. A popup POST with an Authorization header works with only the server's CORS headers, no host permission. Without
+   those headers it is refused. Gotcha: `activeTab` also lifts CORS for the host of the page being read.
+3. A non-extractable P-256 key kept in IndexedDB survives closing the popup, signs (64 bytes) and refuses export.
+
+Test recipe (no new dependency): playwright-core `launchPersistentContext` with `--enable-unsafe-extension-debugging` and
+`ignoreDefaultArgs: ["--disable-extensions"]`, then CDP `Extensions.loadUnpacked` and `Extensions.triggerAction` (use the
+target of type "tab"). `Extensions.getStorageItems` failed ("No associated browser context").
+Limits of the proof: the action was triggered by the test protocol, not a hand click, and the server was on this computer,
+not our HTTPS site. Check both by hand in E5.
+
+## Not confirmed: check before release
+1. Edge gives the store version its own id (then both ids go on the allow list).
+2. Microsoft Family Safety rules for extensions on child accounts.
+3. The exact Chrome fee.

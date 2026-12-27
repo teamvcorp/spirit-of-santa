@@ -170,6 +170,10 @@ try {
     "/toy/tags": `<title>t</title><meta property="og:type" content="product"><meta property="og:title" content="Tag Toy"><meta property="product:price:amount" content="7.00"><meta property="product:price:currency" content="USD">`,
     "/toy/related": `<title>t</title>${ld([{ "@type": "Product", name: "Toy A", url: "/toy/a", gtin13: upc, offers: { price: 5 } }])}<meta property="og:title" content="Toy B"><h1>Toy B</h1>`,
     "/collections/x/products/kite": `<title>t</title>${ld([{ "@type": "Product", name: "Doll", url: "/products/doll" }, { "@type": "Product", name: "LEGO&#174; Kite &amp; Co", url: "/products/kite", offers: { priceCurrency: "USD", priceSpecification: [{ price: 50, priceType: "https://schema.org/ListPrice" }, { price: 30 }] } }])}`,
+    "/ip/Whack-Game/14062453718": `<title>t</title><meta property="og:type" content="product.item"><meta property="og:title" content="Whack Game - Walmart.com"><h1>Whack Game</h1><span itemprop="price" data-seo-id="hero-price">Now $24.97</span><span itemprop="price">$9.00</span><script id="__NEXT_DATA__" type="application/json">${JSON.stringify({ props: { pageProps: { initialData: { data: { product: { usItemId: "14062453718", upc } } } } } })}</script>`,
+    "/ip/Other/999": `<title>t</title><h1>Other</h1><script id="__NEXT_DATA__" type="application/json">${JSON.stringify({ props: { pageProps: { initialData: { data: { product: { usItemId: "14062453718", upc } } } } } })}</script>`,
+    "/p/doll/-/A-95230083": `<title>t</title><meta property="og:type" content="product"><meta property="og:title" content="Doll"><h1>Big Doll</h1><div data-test="product-price">$10.00 - $20.00</div><script>var d="{\\"tcin\\":\\"95230083\\",\\"primary_barcode\\":\\"${upc}\\"}"</script>`,
+    "/two-prices": `<title>t</title><h1>List</h1><b itemprop="price">$5.00</b><b itemprop="price">$6.00</b>`,
     "/plain": `<title>Plain page</title><script type="application/ld+json">{broken</script><h1>Grandma's bears</h1>`,
   };
   const { readPage } = await import("../../apps/extension/src/page.ts");
@@ -232,6 +236,20 @@ try {
       is("reads the chosen size; no price when there are several", sizes.title === "Bike big" && sizes.price === "80" && range.price === "" && range.title === "Doll", JSON.stringify([sizes, range]));
       is("share tags, and a page that isn't a product", tags.title === "Tag Toy" && tags.price === "7.00" && tags.product && plain.title === "Grandma's bears" && !plain.product, JSON.stringify([tags, plain]));
 
+      const [wm, tg, two] = [await read("/ip/Whack-Game/14062453718"), await read("/p/doll/-/A-95230083"), await read("/two-prices")];
+      is("no product data: the price on the page, a clean name", wm.price === "$24.97" && wm.title === "Whack Game" && wm.product, JSON.stringify(wm));
+      is("a price range, or several prices: none is taken", tg.price === "" && two.price === "" && tg.title === "Doll", JSON.stringify([tg, two]));
+      is("barcodes from page data only on the shop we know it from", wm.barcode === "" && tg.barcode === "");
+      // Stand-ins for the two shops: every request is answered here, nothing reaches the real sites.
+      const at = async (origin: string, p: string) => {
+        await ctx.route(`${origin}/**`, (r) => r.fulfill({ contentType: "text/html", body: PAGES[new URL(r.request().url()).pathname] ?? "<h1>none</h1>" }));
+        await shop.goto(origin + p);
+        return shop.evaluate(readPage);
+      };
+      const [realWm, realTg] = [await at("https://www.walmart.com", "/ip/Whack-Game/14062453718"), await at("https://www.target.com", "/p/doll/-/A-95230083")];
+      is("Walmart and Target: the barcode of this page's toy", realWm.barcode === upc && realTg.barcode === upc, JSON.stringify([realWm, realTg]));
+      const other = await at("https://www.walmart.com", "/ip/Other/999");
+      is("Walmart: never the last toy's barcode", other.barcode === "", JSON.stringify(other));
       const [related, kite] = [await read("/toy/related"), await read("/collections/x/products/kite")];
       is("never takes the name or barcode of another toy on the page", related.title === "Toy B" && related.barcode === "" && related.price === "" && !related.product, JSON.stringify(related));
       is("same present under a longer address; real price, readable name", kite.title === "LEGO® Kite & Co" && kite.price === "30" && kite.product, JSON.stringify(kite));

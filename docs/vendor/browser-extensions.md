@@ -80,3 +80,10 @@ never told to download a browser. Safari add-ons are sold inside App Store apps:
 1. Edge gives the store version its own id (then both ids go on the allow list).
 2. Microsoft Family Safety rules for extensions on child accounts.
 3. The exact Chrome fee.
+
+## What big shops' pages tell the add-on (looked at once each, 2026-12-26)
+- **LEGO:** product data (JSON-LD) with name and price. Works by itself.
+- **Walmart:** no product data. Price = `<span itemprop="price" data-seo-id="hero-price">$24.97</span>`; page data in `#__NEXT_DATA__`
+  → `props.pageProps.initialData.data.product` (`usItemId`; `upc` is expected there but NOT seen by us yet). Shows "Robot or human?" to test browsers: don't automate it.
+- **Target:** no product data. Price drawn late (`data-test="product-price"`, NOT seen by us yet); barcode = `primary_barcode` in a script.
+- **Amazon:** gave our test browser an empty page. `#productTitle` and `#corePrice…` are from its known layout, NOT checked. Try by hand.

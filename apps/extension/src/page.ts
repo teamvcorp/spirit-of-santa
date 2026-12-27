@@ -86,6 +86,29 @@ export function readPage(): RawPage {
   } else {
     price = meta("product:price:amount", "og:price:amount") || text(document.querySelector('[itemtype$="/Product"] [itemprop="price"]')?.getAttribute("content"), 40);
     currency = meta("product:price:currency", "og:price:currency");
+    // Big shops without product data (checked 2026-12-26: Walmart, Target; Amazon from its known page layout): the price a
+    // visitor sees. The shop's own main price first; a general price mark only if the page shows a single one.
+    if (!price) {
+      const shown = (sel: string) => [...document.querySelectorAll(sel)].map((e) => text(e.textContent, 60)).filter((s) => s !== "");
+      const marked = [...new Set(shown('[itemprop="price"]'))];
+      const label = shown('[itemprop="price"][data-seo-id="hero-price"], [data-test="product-price"], #corePrice_feature_div .a-offscreen, #corePriceDisplay_desktop_feature_div .priceToPay')[0] ?? (marked.length === 1 ? marked[0]! : "");
+      const amounts = label.match(/\$\s?\d[\d,]*(?:\.\d\d)?/g) ?? []; // "Now $24.97" = one; "$10 - $20" = two = no clear price
+      if (amounts.length === 1) price = amounts[0]!;
+    }
+    // Their barcode sits in the page's own data. That data may still be the LAST toy's, so it must name this page's number.
+    try {
+      const digits = (v: unknown) => (/^\d{12,14}$/.test(String(v)) ? String(v) : "");
+      if (/(?:^|\.)walmart\.com$/.test(location.hostname)) {
+        const item = JSON.parse(document.querySelector("#__NEXT_DATA__")?.textContent ?? "{}")?.props?.pageProps?.initialData?.data?.product;
+        if (here !== "" && String(item?.usItemId) === here) barcode = digits(item.upc);
+      } else if (/(?:^|\.)target\.com$/.test(location.hostname) && /^a-\d+$/.test(here)) {
+        const own = [...document.scripts].map((s) => s.textContent ?? "").filter((s) => s.includes(here.slice(2)));
+        const codes = new Set(own.flatMap((s) => [...s.matchAll(/primary_barcode\W{1,10}(\d{12,14})\b/g)].map((m) => m[1]!)));
+        if (codes.size === 1) barcode = digits([...codes][0]); // several = several colours or sizes: we can't tell which
+      }
+    } catch {
+      // no barcode: the elves look the present up by name
+    }
   }
   const picture = list(p?.image)[0];
   let image = "";
@@ -95,9 +118,13 @@ export function readPage(): RawPage {
   } catch {
     // no usable picture address
   }
+  // "Toy X - Shop.com" → "Toy X", when the heading says "Toy X".
+  const h1 = text(document.querySelector("h1")?.textContent, 300);
+  const og = text(meta("og:title"), 300);
+  const shareTitle = h1 !== "" && og.toLowerCase().startsWith(h1.toLowerCase()) ? h1 : og;
   return {
     url: location.href,
-    title: text(p?.name, 300) || text(main?.name, 300) || text(meta("og:title"), 300) || text(document.querySelector("h1")?.textContent, 300) || text(document.title, 300),
+    title: text(p?.name, 300) || text(main?.name, 300) || shareTitle || text(document.querySelector("h1")?.textContent, 300) || text(document.title, 300),
     price: text(price, 40),
     currency: text(currency, 10),
     image: image.length <= 1000 ? image : "",

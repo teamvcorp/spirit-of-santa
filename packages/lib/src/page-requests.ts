@@ -62,7 +62,7 @@ export const showLinkCode = (code: string) => `${code.slice(0, 4)}-${code.slice(
  * the signed token. The first is the copy loaded by hand (its id comes from the "key" in apps/extension/build.mjs);
  * add the Chrome Web Store and Edge Add-ons ids here when the stores give them.
  */
-export const EXTENSION_IDS: readonly string[] = ["gmifmekamjojlmklpigdcmdbmmkhdjpa"];
+export const EXTENSION_IDS: readonly string[] = ["gmifmekamjojlmklpigdcmdbmmkhdjpa", /* Chrome Web Store */ "bjhbjidjegamnmjcjdfbcgfhiejafldd"];
 export const isExtensionOrigin = (origin: string | null): origin is string => !!origin && EXTENSION_IDS.some((id) => origin === `chrome-extension://${id}`);
 
 /** Store pages of the add-on. null = not in that store yet; with both null the parent area doesn't link to the page. */

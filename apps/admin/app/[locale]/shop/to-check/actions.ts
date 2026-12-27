@@ -6,7 +6,7 @@
 import { randomUUID } from "node:crypto";
 import { refresh } from "next/cache";
 import { requireRole } from "@repo/auth";
-import { importToyList, publishToy, setToyAside, type ImportResult, type PublishToyResult } from "@repo/families/shop-candidates";
+import { importToyList, publishToy, setToyAside, type ImportResult, type PublishToyResult, publishReady, type PublishReadyResult } from "@repo/families/shop-candidates";
 import { formString } from "@repo/lib/form";
 import { parseDollarsToCents } from "@repo/lib/format";
 import { decodeToyList, TOY_KEY_MAX, TOY_LIST_MAX_BYTES } from "@repo/lib/toy-list";
@@ -54,6 +54,18 @@ export async function publishToyAction(_prev: PublishState, fd: FormData): Promi
   });
   // No refresh() on success: it would take the row off the page together with the "Added" message.
   return r.ok ? { status: "done", priceCents: r.priceCents, pictureFailed: r.pictureFailed, nonce: randomUUID() } : { status: "error", error: r.error, values, nonce: randomUUID() };
+}
+
+export type ReadyState = { status: "idle" | "done" | "error"; result?: Extract<PublishReadyResult, { ok: true }>; nonce?: string };
+
+/** "Add these to the shop": only the ids travel; the server reads names and prices from its own list. */
+export async function publishReadyAction(_prev: ReadyState, fd: FormData): Promise<ReadyState> {
+  const admin = await requireRole(authOptions, "admin");
+  const ids = fd.getAll("id").filter((x): x is string => typeof x === "string");
+  const r = await publishReady(admin.id, { ids, usePicture: formString(fd, "usePicture") === "yes", checked: formString(fd, "checked") === "yes" });
+  if (!r.ok) return { status: "error", nonce: randomUUID() };
+  refresh();
+  return { status: "done", result: r, nonce: randomUUID() };
 }
 
 export type AsideState = { status: "idle" | "done" | "error"; nonce?: string };

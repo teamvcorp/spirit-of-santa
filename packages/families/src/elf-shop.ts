@@ -419,13 +419,13 @@ class BarcodeTaken extends Error {
  * checked twice: once before the picture download (so we don't fetch a file for a form that will be refused) and
  * again inside the transaction (so the check and the write see the same snapshot).
  */
-export async function addToShop(adminId: string, raw: unknown, deps: PictureDeps & { now?: Date } = {}): Promise<AddToShopResult> {
+export async function addToShop(adminId: string, raw: unknown, deps: PictureDeps & { now?: Date; /** SERVER code only (the toy list): nobody looked at the recall list, and the audit row says so */ recallNotChecked?: boolean } = {}): Promise<AddToShopResult> {
   const now = deps.now ?? new Date();
   const admin = normalizeObjectId(adminId);
   const parsed = addToShopSchema.safeParse(raw);
   if (!admin || !parsed.success) return { ok: false, error: "invalid" };
   const v = parsed.data;
-  if (!recallCheckIsRecent(v.recallCheckedOn, now)) return { ok: false, error: "recallCheck" };
+  if (!deps.recallNotChecked && !recallCheckIsRecent(v.recallCheckedOn, now)) return { ok: false, error: "recallCheck" };
   const key = productKeyOf(v.productUrl);
   if (!key) return { ok: false, error: "invalid" };
   await connectDb();
@@ -476,7 +476,7 @@ export async function addToShop(adminId: string, raw: unknown, deps: PictureDeps
       );
       const id = String(item!._id);
       await AuditLog.create(
-        [{ actorUserId: admin, action: "shop.add", targetType: "item", targetId: id, details: { source: "shop", retailer: v.retailer, listPriceCents: v.listPriceCents, taxShipCents: v.taxShipCents, bufferBps: buffer.bps, bufferMinCents: buffer.minCents, priceCents, ageGrade: v.ageGrade, notBlocked: v.notBlocked, inStock: v.inStock, recallCheckedOn: v.recallCheckedOn, picture: !!pic.photo, /* a boolean, never the number */ barcode: Boolean(upc) } }],
+        [{ actorUserId: admin, action: "shop.add", targetType: "item", targetId: id, details: { source: "shop", retailer: v.retailer, listPriceCents: v.listPriceCents, taxShipCents: v.taxShipCents, bufferBps: buffer.bps, bufferMinCents: buffer.minCents, priceCents, ageGrade: v.ageGrade, notBlocked: v.notBlocked, inStock: v.inStock, recallCheckedOn: deps.recallNotChecked ? null : v.recallCheckedOn, picture: !!pic.photo, /* a boolean, never the number */ barcode: Boolean(upc) } }],
         { session },
       );
       return id;

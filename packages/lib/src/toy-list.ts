@@ -6,7 +6,7 @@
  * Columns are found by their TITLE, so extra or re-ordered columns are fine. Needed: Store, Product, Price, Buy link.
  */
 import { MAX_PRICE_CENTS, parseDollarsToCents } from "./format.ts";
-import { isRetailerImageUrl, isRetailerProductUrl, PHOTO_GIFT_RETAILERS, productKey, type PhotoAiAgeGrade, type RetailerId } from "./photo-gifts.ts";
+import { isRetailerImageUrl, isRetailerProductUrl, PHOTO_GIFT_RETAILERS, PHOTO_GIFT_TITLE_MAX, productKey, type PhotoAiAgeGrade, type RetailerId } from "./photo-gifts.ts";
 
 /** File bytes → text. Excel's plain "CSV" is not UTF-8 but Windows-1252: without this, "Pokémon" would arrive broken. */
 export function decodeToyList(bytes: ArrayBuffer): string {
@@ -22,6 +22,18 @@ export const TOY_LIST_MAX_BYTES = 900_000;
 export const TOY_LIST_MAX_ROWS = 2000;
 export const TOY_NAME_MAX = 200;
 export const TOY_TEXT_MAX = 200;
+/** Cut a long store title at a word, so it fits the shop's name limit. */
+export const shortToyName = (s: string) => (s.length <= PHOTO_GIFT_TITLE_MAX ? s : s.slice(0, PHOTO_GIFT_TITLE_MAX).replace(/[\s,]+\S*$/, ""));
+
+/**
+ * Words in a toy's name that keep it OFF the "Ready to add" page (docs/plans/toy-bulk-add.md): things we never buy for a
+ * child, and toys a grown-up should judge one by one (blasters, magnet balls, water beads). It can still be added alone.
+ * Also used inside a database query, so it stays plain: no lookbehind, no named groups.
+ */
+export const TOY_WORDS_TO_LOOK_AT =
+  /\b(guns?|rifles?|pistols?|shotguns?|revolvers?|blasters?|airsoft|paintball|slingshots?|crossbows?|swords?|knife|knives|daggers?|machetes?|ammo|bullets?|fireworks?|vapes?|vaping|tobacco|cigars?|cigarettes?|cannabis|cbd|thc|wine|beer|vodka|whiske?y|liquor|alcohol|medicine|melatonin|supplements?|gift ?cards?|e-?gift|crypto|bitcoin|digital (download|code)|used|refurbished|renewed|pre-?owned|open box|water ?beads?|magnet(ic)? balls?|live (animals?|insects?|ants?|butterfly|butterflies|caterpillars?))\b/i;
+/** The list itself says this toy can't simply be ordered online. */
+export const TOY_NOT_ORDERABLE = /(store only|check stores|back ?order|out of stock|sold out|unavailable|discontinued)/i;
 /** Longest row id (`_id` = the product key, or "<store>:name:<slug>" when the file has no usable link). */
 export const TOY_KEY_MAX = 600;
 

@@ -8,16 +8,17 @@ import { useTranslations } from "next-intl";
 import type { ToyView } from "@repo/families/shop-candidates"; // type only: that module is server-only
 import { centsToInput, formatCents } from "@repo/lib/format";
 import { PHOTO_AI_AGE_GRADES, PHOTO_GIFT_TITLE_MAX, PRODUCT_URL_MAX, retailerName } from "@repo/lib/photo-gifts";
-import { TOY_LIST_MAX_BYTES } from "@repo/lib/toy-list";
+import { shortToyName, TOY_LIST_MAX_BYTES } from "@repo/lib/toy-list";
 import { Alert } from "@repo/ui/alert";
 import { Button } from "@repo/ui/button";
 import { SelectField } from "@repo/ui/select-field";
 import { TextField } from "@repo/ui/text-field";
 import { useHydrated } from "@repo/ui/use-hydrated";
-import { asideAction, publishToyAction, uploadToysAction, type AsideState, type PublishState, type UploadState } from "./actions";
+import { asideAction, publishReadyAction, publishToyAction, uploadToysAction, type AsideState, type PublishState, type ReadyState, type UploadState } from "./actions";
 
 const UPLOAD_IDLE: UploadState = { status: "idle" };
 const PUBLISH_IDLE: PublishState = { status: "idle" };
+const READY_IDLE: ReadyState = { status: "idle" };
 const ASIDE_IDLE: AsideState = { status: "idle" };
 
 /** `startOpen` only counts for the first render: the panel must not close over its own "Done" message after an upload. */
@@ -48,9 +49,6 @@ export function UploadForm({ startOpen }: { startOpen: boolean }) {
   );
 }
 
-/** Cut a long store title at a word, so the name box starts with something the form accepts. */
-const shortName = (s: string) => (s.length <= PHOTO_GIFT_TITLE_MAX ? s : s.slice(0, PHOTO_GIFT_TITLE_MAX).replace(/[\s,]+\S*$/, ""));
-
 export function PublishForm({ toy }: { toy: ToyView }) {
   const t = useTranslations("ToyList");
   const ts = useTranslations("Shop");
@@ -78,7 +76,7 @@ export function PublishForm({ toy }: { toy: ToyView }) {
       )}
       <input type="hidden" name="id" value={toy.id} />
       {!toy.productUrl && <TextField label={t("link", { store })} name="productUrl" type="url" required maxLength={PRODUCT_URL_MAX} autoComplete="off" defaultValue={v?.productUrl ?? ""} hint={t("linkHint")} />}
-      <TextField label={t("name")} name="title" required minLength={2} maxLength={PHOTO_GIFT_TITLE_MAX} autoComplete="off" defaultValue={v?.title ?? shortName(toy.name)} />
+      <TextField label={t("name")} name="title" required minLength={2} maxLength={PHOTO_GIFT_TITLE_MAX} autoComplete="off" defaultValue={v?.title ?? shortToyName(toy.name)} />
       <div className="grid gap-3 sm:grid-cols-3">
         <TextField label={tp("listPrice")} name="listPrice" required inputMode="decimal" autoComplete="off" defaultValue={v?.listPrice ?? (toy.priceCents ? centsToInput(toy.priceCents) : "")} />
         <TextField label={tp("taxShipOptional")} name="taxShip" inputMode="decimal" autoComplete="off" defaultValue={v?.taxShip ?? ""} />
@@ -103,6 +101,62 @@ export function PublishForm({ toy }: { toy: ToyView }) {
       <Button type="submit" pending={pending} disabled={!hydrated} className="self-start">
         {ts("add")}
       </Button>
+    </form>
+  );
+}
+
+/** A page of toys that can be added together: skim, untick, add. Prices shown are the list's; only the ids are sent. */
+export function ReadyForm({ toys }: { toys: ToyView[] }) {
+  const t = useTranslations("ToyList.ready");
+  const [state, action, pending] = useActionState(publishReadyAction, READY_IDLE);
+  const hydrated = useHydrated();
+  return (
+    <form key={state.nonce ?? "first"} action={action} className="flex flex-col gap-4" data-testid="toy-ready">
+      {state.status === "error" && <Alert tone="error">{t("pickError")}</Alert>}
+      {state.status === "done" && state.result && (
+        <Alert>
+          <span data-testid="toy-ready-done">{t("added", { count: state.result.added })}</span>
+          {state.result.noPicture > 0 && <> {t("noPicture", { count: state.result.noPicture })}</>}
+          {state.result.failed.length > 0 && <> {t("failed", { names: state.result.failed.join("; ") })}</>}
+        </Alert>
+      )}
+      {toys.length > 0 && (
+        <>
+          <p className="text-sm text-muted">{t("intro")}</p>
+          <ul className="flex flex-col divide-y divide-current/20">
+            {toys.map((r) => (
+              <li key={r.id} className="flex items-start gap-3 py-2 text-sm" data-testid="ready-toy" data-id={r.id}>
+                <label className="flex min-h-11 flex-1 items-start gap-3">
+                  <input type="checkbox" name="id" value={r.id} defaultChecked className="mt-1 size-4" />
+                  <span>
+                    <span className="font-semibold">{shortToyName(r.name)}</span>
+                    <span className="block text-muted">
+                      {retailerName(r.retailer)} · {formatCents(r.priceCents ?? 0)}
+                      {r.ageText && <> · {r.ageText}</>}
+                    </span>
+                  </span>
+                </label>
+                {r.productUrl && (
+                  <a href={r.productUrl} target="_blank" rel="noopener noreferrer" className="py-1 underline">
+                    {t("open")}
+                  </a>
+                )}
+              </li>
+            ))}
+          </ul>
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" name="usePicture" value="yes" className="mt-1 size-4" />
+            <span>{t("usePicture")}</span>
+          </label>
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" name="checked" value="yes" required className="mt-1 size-4" />
+            <span>{t("confirm")}</span>
+          </label>
+          <Button type="submit" pending={pending} disabled={!hydrated} className="self-start">
+            {t(pending ? "adding" : "addAll")}
+          </Button>
+        </>
+      )}
     </form>
   );
 }

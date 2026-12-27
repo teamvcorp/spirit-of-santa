@@ -10,7 +10,7 @@ import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { chromium } from "playwright-core";
 import { AuditLog, connectDb, Item, ShopCandidate, trusted, User } from "@repo/db";
-import { importToyList, publishToy, setToyAside } from "@repo/families/shop-candidates";
+import { importToyList, publishReady, publishToy, setToyAside } from "@repo/families/shop-candidates";
 import { ensureHouseStore } from "@repo/stores/house-store";
 import { createMfaAdmin, makeChecks } from "./lib.ts";
 
@@ -118,7 +118,30 @@ try {
   const both = await Promise.all([publishToy(admin.id, good), publishToy(admin.id, good)]);
   check("two admins at once: one gift only", both.filter((r) => r.ok).length === 1 && (await Item.countDocuments({ productKey: id2 })) === 1, JSON.stringify(both));
 
+  // ── "Ready to add": a whole group at the list's prices (docs/plans/toy-bulk-add.md).
+  const gid = (n: number) => `kohls:/prd/${num}${n}`;
+  const g = (n: number, name: string, price = "24.99", soldBy = "Kohl's") => row("Kohl's", `${tag}g ${name}`, "3+", price, soldBy, kohls(n));
+  await importToyList(admin.id, [HEAD, g(501, "Truck", "25.99"), g(502, "Kite"), g(503, "LEGO BB-8 Live Pets"), g(504, "Foam Blaster"), g(505, "Resold Bear", "24.99", "Some Shop")].join("\n"));
+  const bulk = (v: object) => publishReady(admin.id, { ids: [gid(501)], usePicture: false, checked: true, ...v });
+  check("the group add refuses: no tick, no toys, too many, a price from the browser", !(await bulk({ checked: false })).ok && !(await bulk({ ids: [] })).ok && !(await bulk({ ids: Array.from({ length: 51 }, (_, i) => gid(600 + i)) })).ok && !(await bulk({ priceCents: 1 })).ok);
+  const sneaky = await bulk({ ids: [gid(504), gid(505)] });
+  check("a blaster or another seller's toy can't be added as a group", sneaky.ok && sneaky.added === 0);
+  await open(`?status=ready&q=${tag}g`);
+  const ready = main.locator('[data-testid="toy-ready"]');
+  const one = (n: number) => ready.locator(`[data-testid="ready-toy"][data-id="${gid(n)}"]`);
+  check("the Ready page: ticked toys at the list's price; nothing else is ticked", (await ready.locator('[data-testid="ready-toy"]').count()) === 3 && (await one(501).innerText()).includes("$25.99") && (await one(501).locator('[name="id"]').isChecked()) && !(await ready.locator('[name="checked"]').isChecked()) && !(await ready.locator('[name="usePicture"]').isChecked()));
+  if (shots) await p.screenshot({ path: path.join(shots, "toys-ready.png"), fullPage: true });
+  await one(502).locator('[name="id"]').uncheck();
+  await ready.locator('[name="checked"]').check();
+  await ready.locator("button:enabled").click();
+  await main.locator('[data-testid="toy-ready-done"]').waitFor({ timeout: 60_000 });
+  const groupItem = await Item.findOne({ productKey: gid(501) }).lean();
+  check("one click: the ticked toys are in the shop, the unticked one is not", (await main.locator('[data-testid="toy-ready-done"]').innerText()).includes("2 toys are in the shop") && groupItem?.status === "active" && groupItem.priceCents >= 2599 && (await Item.countDocuments({ productKey: gid(502) })) === 0 && (await ShopCandidate.findById(gid(502)).lean())?.status === "new");
+  const trail = await AuditLog.findOne({ action: "shop.add", targetId: String(groupItem?._id) }).lean<{ details?: { recallCheckedOn?: unknown } }>();
+  check("the record says no recall check was made", trail !== null && trail.details?.recallCheckedOn === null, JSON.stringify(trail?.details));
+
   // Set aside, bring back.
+  await open(`?q=${tag}&store=kohls`);
   const id3 = `kohls:/prd/${num}100`;
   await toy(id3).locator('[data-testid="toy-aside"] button:enabled').click();
   await toy(id3).locator('[data-testid="toy-moved"]').waitFor({ timeout: 20_000 });

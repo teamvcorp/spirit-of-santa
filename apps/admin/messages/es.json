@@ -1287,7 +1287,7 @@
     "name": "Nombre que verán las familias",
     "age": "Desde la edad",
     "usePicture": "Mostrar la foto de {store} (solo si tenemos permiso para usarla)",
-    "oneCheck": "Hoy revisé la página de {store}: es este juguete a este precio, está disponible y lo vende la propia tienda {store}, está permitido (nada de armas o réplicas, vapeo o tabaco, alcohol, cannabis, artículos para adultos, medicinas, tarjetas de regalo o dinero, cripto, productos digitales, animales vivos, artículos usados ni nada peligroso) y cpsc.gov/Recalls no muestra ningún retiro del mercado.",
+    "oneCheck": "Hoy revisé la página de {store}: es este juguete a este precio, está disponible y lo vende la propia tienda {store} y está permitido (nada de armas o réplicas, vapeo o tabaco, alcohol, cannabis, artículos para adultos, medicinas, tarjetas de regalo o dinero, cripto, productos digitales, animales vivos, artículos usados ni nada peligroso).",
     "pictureFailed": "No se pudo usar la foto de la tienda, así que se agregó sin foto.",
     "errors": {
       "changed": "Otra persona acaba de cambiar este juguete. Vuelve a cargar la página.",
@@ -1300,6 +1300,20 @@
     "pagesLabel": "Páginas",
     "next": "Más juguetes",
     "inShopUnshared": "Está en la Tienda de los duendes, pero no se comparte. Puedes volver a compartirlo en \"En la tienda\".",
-    "fromStart": "Volver al inicio"
+    "fromStart": "Volver al inicio",
+    "ready": {
+      "status": "Listos para agregar ({count})",
+      "see": "Agregar {count, plural, one {# juguete listo} other {# juguetes listos}} a la tienda",
+      "intro": "Los nombres y precios vienen de tu lista. Desmarca los juguetes que no quieras. No abrimos las páginas de las tiendas ni buscamos retiros del mercado.",
+      "open": "Abrir",
+      "usePicture": "Mostrar las fotos de las tiendas (solo si tenemos permiso para usarlas)",
+      "confirm": "Miré los nombres y precios marcados, y estos juguetes son adecuados para niños.",
+      "addAll": "Agregar estos a la tienda",
+      "adding": "Agregando… puede tardar unos minutos",
+      "added": "{count, plural, =0 {No se agregó ningún juguete.} one {# juguete ya está en la tienda.} other {# juguetes ya están en la tienda.}}",
+      "noPicture": "{count, plural, one {# entró sin su foto.} other {# entraron sin sus fotos.}}",
+      "failed": "Estos no se pudieron agregar: {names}.",
+      "pickError": "Marca al menos un juguete, y marca que los miraste."
+    }
   }
 }

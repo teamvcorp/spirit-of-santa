@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { isRetailerImageUrl, isRetailerProductUrl, productKey } from "../src/photo-gifts.ts";
-import { ageGradeFromText, decodeToyList, parseCsv, parseToyList } from "../src/toy-list.ts";
+import { ageGradeFromText, decodeToyList, parseCsv, parseToyList, shortToyName, TOY_NOT_ORDERABLE, TOY_WORDS_TO_LOOK_AT } from "../src/toy-list.ts";
 
 const HEAD = "Store,Product,Age (as listed),Price,Regular price,Sold by,Buy link,Image link,Availability 12/26/2026";
 
@@ -58,6 +58,15 @@ test("the six new stores: one product = one key, however it is linked", () => {
   same("https://www.kohls.com/product/prd-3403085/grinch.jsp", "https://www.kohls.com/product/prd-3403085/x.jsp?a=b", "kohls:/prd/3403085");
   same("https://www.disneystore.com/woody-toy-15-417133588648.html", "https://www.disneystore.com/w-417133588648.html", "disneystore:/417133588648");
   assert.equal(isRetailerProductUrl("https://www.macys.com.evil.io/shop/product/x?ID=1"), false);
+});
+
+test("group add: names a person should look at, without catching harmless ones", () => {
+  for (const n of ["NERF Elite Blaster", "Toy Gun Set", "Water Beads Kit", "Magnet Balls 100", "E-Gift Card", "Tablet (Renewed)", "Live Butterfly Garden"]) assert.equal(TOY_WORDS_TO_LOOK_AT.test(n), true, n);
+  for (const n of ["LEGO BB-8 Astromech Droid", "Little Live Pets Puppy", "Magnetic Tiles", "Swordfish Plush", "Gingerbread House"]) assert.equal(TOY_WORDS_TO_LOOK_AT.test(n), false, n);
+  for (const n of ["In store only", "Check stores", "Backorder", "Out of stock"]) assert.equal(TOY_NOT_ORDERABLE.test(n), true, n);
+  for (const n of ["In stock", "Available", "See product page", ""]) assert.equal(TOY_NOT_ORDERABLE.test(n), false, n);
+  const long = shortToyName("Wonder ".repeat(60));
+  assert.ok(long.length <= 200 && long.endsWith("Wonder"));
 });
 
 test("FAO pictures: only FAO's own folder on the shared Shopify host", () => {

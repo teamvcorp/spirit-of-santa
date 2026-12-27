@@ -18,17 +18,20 @@ import { TextField } from "@repo/ui/text-field";
 import { authOptions } from "@/auth";
 import { Link } from "@/i18n/navigation";
 import { ShopNav } from "../shop-nav";
-import { AsideButton, PublishForm, UploadForm } from "./forms";
+import { AsideButton, PublishForm, ReadyForm, UploadForm } from "./forms";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("ToyList");
   return { title: t("title"), robots: { index: false, follow: false } };
 }
 
+/** Adding 50 toys with their pictures takes a while (as on /shop). */
+export const maxDuration = 300;
+
 type Props = PageProps<"/[locale]/shop/to-check">;
 
 /** The same filters, starting after another toy (null = from the start). */
-const pageLink = (f: ToyFilters, after: string | null) => ({ pathname: "/shop/to-check", query: { status: f.status, ...(f.retailer ? { store: f.retailer } : {}), ...(f.q ? { q: f.q } : {}), ...(f.strong ? { strong: "yes" } : {}), ...(after ? { after } : {}) } });
+const pageLink = (f: ToyFilters, after: string | null) => ({ pathname: "/shop/to-check", query: { status: f.ready ? "ready" : f.status, ...(f.retailer ? { store: f.retailer } : {}), ...(f.q ? { q: f.q } : {}), ...(f.strong ? { strong: "yes" } : {}), ...(after ? { after } : {}) } });
 
 async function Content({ searchParams }: Pick<Props, "searchParams">) {
   await connection();
@@ -42,9 +45,18 @@ async function Content({ searchParams }: Pick<Props, "searchParams">) {
         <UploadForm startOpen={empty} />
       </Card>
 
+      {counts.ready > 0 && !f.ready && (
+        <Card>
+          <Link href={{ pathname: "/shop/to-check", query: { status: "ready" } }} className="inline-block py-2 text-lg font-semibold underline" data-testid="toy-see-ready">
+            {t("ready.see", { count: counts.ready })}
+          </Link>
+        </Card>
+      )}
+
       <Card data-testid="toy-list">
         <form method="get" className="mb-4 flex flex-wrap items-end gap-3" data-testid="toy-filters">
-          <SelectField label={t("show")} name="status" defaultValue={f.status}>
+          <SelectField label={t("show")} name="status" defaultValue={f.ready ? "ready" : f.status}>
+            <option value="ready">{t("ready.status", { count: counts.ready })}</option>
             <option value="new">{t("status.new", { count: counts.new })}</option>
             <option value="added">{t("status.added", { count: counts.added })}</option>
             <option value="skipped">{t("status.skipped", { count: counts.skipped })}</option>
@@ -69,8 +81,9 @@ async function Content({ searchParams }: Pick<Props, "searchParams">) {
         <p className="mb-3 text-sm text-muted" data-testid="toy-total">
           {t("total", { count: total })}
         </p>
+        {f.ready && <ReadyForm toys={rows.filter((r) => r.inShop === "no")} />}
         <ul className="flex flex-col gap-6">
-          {rows.map((r) => (
+          {(f.ready ? [] : rows).map((r) => (
             <li key={r.id} className="flex flex-col gap-2 border-t border-current/20 pt-4 text-sm" data-testid="toy" data-id={r.id}>
               <h2 className="text-base font-semibold">{r.name}</h2>
               <p>

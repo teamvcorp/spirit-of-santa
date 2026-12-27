@@ -1287,7 +1287,7 @@
     "name": "Name families will see",
     "age": "Starts at age",
     "usePicture": "Show {store}'s picture (only if we have permission to use it)",
-    "oneCheck": "I checked the page at {store} today: it is this toy at this price, in stock and sold by {store} itself, it is allowed (no weapons or replicas, vaping or tobacco, alcohol, cannabis, adult items, medicine, gift cards or cash, crypto, digital goods, live animals, used items or anything unsafe), and cpsc.gov/Recalls shows no recall.",
+    "oneCheck": "I checked the page at {store} today: it is this toy at this price, in stock and sold by {store} itself, and it is allowed (no weapons or replicas, vaping or tobacco, alcohol, cannabis, adult items, medicine, gift cards or cash, crypto, digital goods, live animals, used items or anything unsafe).",
     "pictureFailed": "The store's picture could not be used, so it was added without one.",
     "errors": {
       "changed": "This toy was just changed by someone else. Reload the page.",
@@ -1300,6 +1300,20 @@
     "pagesLabel": "Pages",
     "next": "Next toys",
     "inShopUnshared": "In the Elf Shop, but not shared. You can share it again under \"In the shop\".",
-    "fromStart": "Back to the start"
+    "fromStart": "Back to the start",
+    "ready": {
+      "status": "Ready to add ({count})",
+      "see": "Add {count, plural, one {# ready toy} other {# ready toys}} to the shop",
+      "intro": "Names and prices come from your list. Untick any toy you don't want. We did not open the stores' pages or look for recalls.",
+      "open": "Open",
+      "usePicture": "Show the stores' pictures (only if we have permission to use them)",
+      "confirm": "I looked at the ticked names and prices, and these toys are right for children.",
+      "addAll": "Add these to the shop",
+      "adding": "Adding… this can take a few minutes",
+      "added": "{count, plural, =0 {No toys were added.} one {# toy is in the shop.} other {# toys are in the shop.}}",
+      "noPicture": "{count, plural, one {# went in without its picture.} other {# went in without their pictures.}}",
+      "failed": "These could not be added: {names}.",
+      "pickError": "Tick at least one toy, and tick that you looked at them."
+    }
   }
 }

@@ -2584,6 +2584,7 @@ dollars per gift, but let that amount be set and changed in admin".
 - Six more stores in PHOTO_GIFT_RETAILERS: macys, nordstrom, belk, fao, kohls, disneystore. `imagePrefixes` = allowed folder on a shared
   picture host (FAO on Shopify). BEFORE adding a store: test Anthropic web search with it (a blocked site fails every search).
 - Fixed: remote-image.ts asked stores for AVIF pictures, which sniffImageType refuses → Walmart/Target pictures went missing.
+- Ready to add (docs/plans/toy-bulk-add.md): ?status=ready, up to 50 ticked toys per click → `publishReady` (ids only; price/name/readiness re-read from our rows). lib `TOY_WORDS_TO_LOOK_AT`, `TOY_NOT_ORDERABLE`, `shortToyName`. Toys from this list get NO recall check (owner): addToShop `recallNotChecked` → audit recallCheckedOn null.
 - Test: scripts/e2e/browser-toy-list.ts <adminUrl> [real list.csv] [screenshots] (any season).
 
 ## Monthly order (owner 2026-12-26, plan docs/plans/monthly-order.md)

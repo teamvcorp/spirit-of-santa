@@ -11,7 +11,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 const fail = (m) => (console.error(m), process.exit(1));
 const ps = (cmd) => execFileSync("powershell.exe", ["-NoProfile", "-Command", cmd], { encoding: "utf8" });
 const fromStdin = process.argv.includes("--stdin"); // for tests
-const copied = (fromStdin ? readFileSync(0, "utf8") : ps("Get-Clipboard -Raw")).trim().replace(/^["']|["']$/g, "");
+const copied = (fromStdin ? readFileSync(0, "utf8") : ps("Get-Clipboard -Raw")).trim().replace(/^MONGODB_URI\s*=\s*/, "").replace(/^["']|["']$/g, "");
 // Never put the address in an error message: it holds the password.
 const next = /^mongodb\+srv:\/\/([^:@/\s]+:[^@/\s]+)@([^/?\s]+)/.exec(copied);
 if (!next) fail("The clipboard doesn't hold a database address (mongodb+srv://…). Copy it again, then run this again.");

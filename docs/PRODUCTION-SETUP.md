@@ -112,9 +112,10 @@ You'll be asked to set up two-step sign-in: scan the QR code with an authenticat
 that same message on purpose. Vercel → admin → Logs shows the real reason: `[auth] sign-in refused (admin): <reason> · db=<database>`
 (reasons: no_account, bad_password, locked, not_active, wrong_app, code_missing/code_wrong/code_reused) or
 `[auth] sign-in error:` for a crash. `no_account · db=test` = MONGODB_URI has no database name (since 2026-11-06 the apps REFUSE to start without one).
-**Admin project: its MONGODB_URI is managed by the Vercel Atlas integration and can't be edited, so set
-`MONGODB_DB=spiritofsanta` there** (it overrides the URI's name). Family/store: put `/spiritofsanta` in the URI
-(or also set MONGODB_DB). Check:
+**All three projects (since 2026-12-26): MONGODB_URI comes from the linked Vercel database resource `santaAdmin`, so never paste one.
+`MONGODB_DB=spiritofsanta` is set beside it** (the linked address has no database name).
+**Change the database password:** `vercel integration resource secrets rotate santaAdmin --delay-old-secrets-expiration 3h`, then redeploy
+all three projects before the 3 hours end, then `npm run db:set-local` for the .env.local files on your PC. Sign-in check:
 1. `npm run admin:check` (read-only, same env vars as admin:create) using the EXACT `MONGODB_URI` from the
    Vercel admin project: must say database "spiritofsanta", account found, `password matches: YES`.
    "no account" → the site uses another database/cluster than the one you created the admin in.

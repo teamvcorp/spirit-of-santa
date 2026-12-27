@@ -9,6 +9,7 @@
     "check-types": "turbo run check-types",
     "test": "turbo run test",
     "admin:create": "node --conditions=react-server packages/auth/scripts/create-admin.ts",
+    "db:set-local": "node scripts/set-local-db.mjs",
     "db:sync-indexes": "node --conditions=react-server packages/db/scripts/sync-indexes.ts",
     "brand:logo": "node scripts/brand/build-logo.mjs",
     "db:seed-house-store": "node --conditions=react-server scripts/seed-house-store.ts",

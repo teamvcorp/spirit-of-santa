@@ -179,7 +179,8 @@ try {
   const flagged = mk(9004, { soft: { ...old, flagReason: "out_of_stock", flaggedAt: old.checkedAt } });
   const mixed = mk(9005, {});
   Object.assign(mixed, { offers: [offer("kohls", mixed.productUrl, mixed.productKey), offer("amazon", "https://www.amazon.com/dp/B0TESTPAGE", "amazon:B0TESTPAGE")] });
-  const copy = mk(9006, { productKey: buy.productKey, productUrl: buy.productUrl });
+  // One child's private copy of the toy (the shop itself holds each product once).
+  const copy = mk(9006, { productKey: buy.productKey, productUrl: buy.productUrl, privateForKidId: new O(), favorite: undefined, offers: [offer("kohls", buy.productUrl, buy.productKey)] });
   const broken = mk(9007, { productUrl: `https://www.kohls.com/product/prd-${num}9007/recheck-fail.jsp` });
   const busy = mk(9008, { productUrl: `https://www.kohls.com/product/prd-${num}9008/recheck-busy.jsp` });
   await Item.collection.insertMany([buy, notBuying, blocked, flagged, mixed, copy, broken, busy] as never[]);
@@ -201,6 +202,16 @@ try {
   check("an unreadable page: one failed try, not hidden", (await Item.findById(broken._id).lean())?.soft?.failCount === 1 && (await Item.findById(broken._id).lean())?.status === "active");
   const sameNight = await run("2027-03-15T07:00:00Z");
   check("same night again: only the gift the AI service was too busy for", sameNight.checked === 0 && sameNight.aiBusy === 1 && (await Item.findById(broken._id).lean())?.soft?.failCount === 1, JSON.stringify(sameNight));
+  // The same morning a child is ready to fund that toy too: the page still fails, but it is the same day.
+  const fund = async (iso: string) => {
+    await Item.collection.updateOne({ _id: broken._id }, { $set: { "soft.priorityAt": day(iso) } });
+    await runPriceChecks(day(iso), { client: fakeVisionClient(), itemIds: ids, only: "funding" });
+    return Item.findById(broken._id).lean();
+  };
+  const morning = await fund("2027-03-15T13:00:00Z");
+  check("two failures on one day count as one: the gift is not hidden", morning?.status === "active" && morning.soft?.failCount === 1, JSON.stringify(morning?.soft));
+  const nextDay = await fund("2027-03-16T13:00:00Z");
+  check("a failure on another day: hidden for the admin", nextDay?.status === "hidden" && nextDay.soft?.flagReason === "fetch_failed", JSON.stringify(nextDay?.soft));
   await Item.collection.deleteMany({ _id: { $in: [busy._id, broken._id] } });
   check("three days later: nothing is due", (await run("2027-03-18T05:00:00Z")).lookups === 0);
   const week = await run("2027-03-22T01:00:00Z");

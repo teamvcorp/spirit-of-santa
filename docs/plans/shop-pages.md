@@ -14,12 +14,18 @@ order, that's all we need" · "track products with no image, they need to be che
   "Add the pictures from my list" does it for the gifts on that page. Always needs the "we have permission" tick. Audit `shop.picture` (no link).
 - The old file is not deleted when a picture changes: last season's copy of the item points at the same file.
 
-## Prices
-- The daily whole-shop check is gone. From the **21st** of each month (`ORDER_CHECK_FROM_DAY`), and in the December pay-up days, the daily money
-  job reads each gift ON THE ORDER LIST once (`orderCheckSince`), so Fulfilment shows today's price before the order on the 1st.
-- KEPT: the check when a child has enough Christmas Magic to fund a gift (a gift is never secured on an old price).
-- Never read by the monthly check: gifts already flagged for the admin, and gifts with any offer from `UNREADABLE_RETAILERS` (Amazon, Walmart, Macy's, Nordstrom, Belk). Their pages refuse our reader, and two failures
-  would hide the gift. Check those prices by eye when buying.
-- Limit: one page at a time, 90 s a day (about 6 gifts), so about 60 different products a month. Raise it when orders get bigger.
+## Prices (weekly since 2026-12-26, owner: "change prices to weekly check so we cover more")
+- Every gift ON THE ORDER LIST is read about once a week, January 1 until the December pay-up ends (`orderCheckSince`, `ORDER_CHECK_EVERY_DAYS` 7),
+  by its own nightly job: family `/api/cron/prices`, 01:00 / 03:00 / 05:00 UTC, before the money job emails the list on the 1st.
+- 5 gifts at a time (`ORDER_CHECK_PARALLEL`), 240 s and at most 60 page reads a run (`SOFT_PRICE_LOOKUPS_PER_RUN`): up to 180 reads a night, about
+  1,000 different toys a week at best (estimate: a read takes 10-30 s; not measured live). Copies of one toy share one reading.
+- Cost (estimate, not measured): one read is up to ~20,000 page tokens, so roughly 5-10 cents. Only gifts on the order list cost anything.
+- KEPT: the check when a child has enough Christmas Magic to fund a gift. That one stays in the money job (`only: "funding"`).
+- Never read: gifts with an offer from `UNREADABLE_RETAILERS` (Amazon, Walmart, Macy's, Nordstrom, Belk: their pages refuse our reader) and
+  gifts already flagged for the admin.
+- **"Check price" mark** (`OrderProduct.look`): Fulfilment's order list and the monthly email (⚠) mark every toy whose price nobody read in the
+  last 8 days, plus all of the "never read" ones above.
+- What hides a gift: a page that can't be read on two DIFFERENT days (`soft.triedAt`). Trouble of the AI service itself (HTTP error, no connection,
+  `too_many_requests`) never counts (`aiBusy`); 5 of those end the run.
 
 Test: `scripts/e2e/browser-shop-pages.ts <familyUrl> <adminUrl> [screenshots]` (1,500 toys, any date).

@@ -2480,7 +2480,7 @@ and "we don't have enough margin to play around". Partner-store gifts are NOT to
   Item partial `{ "soft.priorityAt": 1 }`; WishListItem partial `{ itemId: 1 }` where soft + active.
 - **The check** `@repo/families/soft-price`: `checkItemPrice` (reads each offer's page with the vision client,
   OUTSIDE any transaction; writes with compare-and-set; audits old/new cents, never links), `runPriceChecks` (daily
-  job: PRIORITY items first, then (since 2026-12-26) from the 21st only gifts on the order list, `routine: "shop"` = the old whole-shop
+  job: PRIORITY items first, then gifts on the order list (weekly, own nightly job `/api/cron/prices`, `only: "order"`; the money job runs `only: "funding"`), `routine: "shop"` = the old whole-shop
   sweep, used by E2E scripts only; caps `SOFT_PRICE_LOOKUPS_PER_RUN`, 90 s budget),
   `checkPriceNow` (the admin's "Check prices now"; whole-site cap `SOFT_PRICE_INLINE_CHECKS_PER_DAY`), `risesAllowed` (no automatic rise in
   the season is frozen: see THE FROZEN RULE below), `priceChanged` → `settleItemRows`, admin `addOffer` / `removeOffer` /

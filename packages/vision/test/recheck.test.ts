@@ -1,5 +1,6 @@
 // Snap a Gift S6: the daily price/stock re-check (web FETCH only, retailer allowlist) with FAKE clients. No network.
 import { test } from "node:test";
+import { APIConnectionError, APIConnectionTimeoutError } from "@anthropic-ai/sdk";
 import assert from "node:assert/strict";
 import Anthropic from "@anthropic-ai/sdk";
 import { retailerSearchDomains } from "@repo/lib/photo-gifts";
@@ -64,6 +65,27 @@ test("refusal, a thrown error, no report or a bad report = failed (never a price
       const { client } = scripted([reply]);
       assert.deepEqual(await recheckListing(Q, { client }), { kind: "failed" });
     }
+  } finally {
+    console.error = origError;
+  }
+});
+
+test("a page that did not load never becomes a verdict, whatever the report says", async () => {
+  const guess = report({ is_this_product: false, price_cents: null, in_stock: null, sold_by_retailer: null });
+  const error = (error_code: string) => ({ type: "web_fetch_tool_result", tool_use_id: "s", content: { type: "web_fetch_tool_result_error", error_code } });
+  const page = { type: "web_fetch_tool_result", tool_use_id: "s", content: { type: "web_fetch_result", url: URL_OK } };
+  const run = async (...blocks: object[]) => recheckListing(Q, { client: scripted([{ ...guess, content: [...blocks, ...guess.content] }]).client });
+  assert.deepEqual(await run(error("url_not_accessible")), { kind: "failed" });
+  assert.deepEqual(await run(error("too_many_requests")), { kind: "failed", busy: true });
+  assert.equal((await run(error("url_not_accessible"), page)).kind, "read", "the second try loaded");
+});
+
+test("no connection to the AI service = busy; a timeout = a failed page", async () => {
+  const origError = console.error;
+  console.error = silent;
+  try {
+    assert.deepEqual(await recheckListing(Q, { client: scripted([new APIConnectionError({ message: "reset" })]).client }), { kind: "failed", busy: true });
+    assert.deepEqual(await recheckListing(Q, { client: scripted([new APIConnectionTimeoutError()]).client }), { kind: "failed" });
   } finally {
     console.error = origError;
   }

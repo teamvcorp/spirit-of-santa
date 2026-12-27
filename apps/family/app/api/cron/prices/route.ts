@@ -17,8 +17,8 @@ export async function GET(request: Request): Promise<Response> {
   if (!cronAuthorized(request)) return new Response("Unauthorized", { status: 401 });
   try {
     const result = await runPriceChecks(new Date(), { only: "order", parallel: ORDER_CHECK_PARALLEL, timeBudgetMs: ORDER_CHECK_BUDGET_MS });
-    // The AI account refusing (no credit, a bad key, too busy) would otherwise go unnoticed: fail loudly.
-    const refused = result.aiBusy > 0 && result.checked === 0;
+    // The AI account refusing (no credit, a bad key, too busy) or an error on our side would otherwise go unnoticed: fail loudly.
+    const refused = result.errors > 0 || (result.aiBusy > 0 && result.checked === 0);
     console[refused ? "error" : "info"]("[cron] prices", JSON.stringify(result));
     return Response.json(result, { status: refused ? 500 : 200, headers: { "Cache-Control": "no-store" } });
   } catch (e) {

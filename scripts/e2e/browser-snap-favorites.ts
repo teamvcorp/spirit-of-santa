@@ -350,6 +350,7 @@ try {
   check("out of stock → hidden + flagged out_of_stock", i6?.status === "hidden" && i6.favorite?.flagReason === "out_of_stock");
   check("one failed fetch → still shown, tried again", i5?.status === "active" && i5.soft?.failCount === 1 && !i5.favorite?.flagReason && !i5.soft.flagReason);
   check("wish rows are never touched by the re-check", JSON.stringify(await WishListItem.findOne({ kidId: wishers[0], itemId: P4 }).lean()) === JSON.stringify(p4WishBefore));
+  await Item.collection.updateOne({ _id: oid(P5) }, { $set: { "soft.triedAt": eightDaysAgo } }); // two failures count only on two different days
   const r2 = await runPriceChecks(new Date(), { routine: "shop", client, itemIds: [P2, P4, P5, P6] });
   const i5b = await itemOf(P5);
   check("re-check run 2: second failure in a row → hidden + fetch_failed; hidden/fresh ones skipped", r2.checked === 1 && r2.flagged === 1 && i5b?.status === "hidden" && i5b.favorite?.flagReason === "fetch_failed", JSON.stringify(r2));

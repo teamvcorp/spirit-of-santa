@@ -67,11 +67,12 @@ Generate a secret: `node -e "console.log(require('crypto').randomBytes(32).toStr
 - **Vercel Blob**: TWO public stores (owner 2026-12-15, docs/vendor/vercel-blob.md). The ORIGINAL store → connect to
   the **store** project (all environments; default `BLOB_*` names). The **MY_SANTA** store (Elf Shop pictures) →
   connect to **admin** and **family** with the prefix `MY_SANTA` (Production + Preview). Both stores must be PUBLIC.
-- **Vercel Cron** (3 jobs; Hobby allows 100 per project, each at most once a day and only "within the scheduled UTC
-  hour": docs/vendor/web-push.md §7, checked 2026-12-21):
+- **Vercel Cron** (4 jobs). The team is on **Pro** (checked 2026-12-26). `/api/cron/prices` runs three times a night, which Hobby
+  REFUSES (once a day at most: docs/vendor/web-push.md §7): on Hobby the family site would no longer deploy.
   - store: `apps/store/vercel.json` → `/api/cron/purge-signups` (unconfirmed sign-ups).
   - family: `apps/family/vercel.json` → `/api/cron/money` 08:00 UTC (donation split, Jan 1 season end, pay-later link
     expiry, waiting tax receipts). Lives in the family app because it has the Stripe/Twilio/email secrets.
+  - family: `/api/cron/prices` 01:00, 03:00, 05:00 UTC: weekly price check of the gifts to buy (docs/plans/shop-pages.md).
   - family: `/api/cron/reminders` 22:00 UTC (4–5 pm Central in winter): good-deed reminders on phones. Refuses to send
     outside 9 am–8 pm Central whatever the schedule; does nothing without the VAPID keys.
   All need `CRON_SECRET` (same long random value is fine) in their Vercel project.

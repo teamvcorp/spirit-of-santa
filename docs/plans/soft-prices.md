@@ -1,6 +1,6 @@
 # Elf Shop soft prices: highest validated retailer price (owner 2026-12-25)
 
-**Changed 2026-12-26:** the routine check of the whole shop is replaced by a monthly check of the gifts we are about to buy (docs/plans/shop-pages.md).
+**Changed 2026-12-26:** the routine check of the whole shop is replaced by a weekly check of the gifts we are about to buy (docs/plans/shop-pages.md).
 
 **Status:** P1 built (offers, pure price rule, the daily check, admin screens, buffer setting). P2 built (the engine
 follows the soft price until fully funded, "checking the price" wait + priority check, pay-up checks before it charges,

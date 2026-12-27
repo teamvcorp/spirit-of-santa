@@ -16,6 +16,7 @@
  */
 import "server-only";
 import { z } from "zod";
+import { APIConnectionError, APIConnectionTimeoutError } from "@anthropic-ai/sdk";
 import type Anthropic from "@anthropic-ai/sdk";
 import { MAX_ONLINE_COST_CENTS, PHOTO_GIFT_TITLE_MAX, productUrlRetailer, retailerSearchDomains, type RecheckReading, type RetailerId } from "@repo/lib/photo-gifts";
 import type { FindMessagesClient } from "./find.ts";
@@ -27,6 +28,8 @@ export const RECHECK_MAX_TOKENS = 4000;
 /** One fetch is enough for one known page; a second covers a redirect to the canonical page. */
 export const RECHECK_MAX_FETCHES = 2;
 export const RECHECK_MAX_RESUMES = 2;
+/** Fetch errors that are the AI service's trouble, not the page's. */
+const FETCH_BUSY: ReadonlySet<string> = new Set(["too_many_requests", "unavailable"]);
 export const RECHECK_REQUEST_TIMEOUT_MS = 60_000;
 export const RECHECK_TOTAL_TIMEOUT_MS = 90_000;
 
@@ -101,12 +104,19 @@ export async function runRecheck(
   const started = Date.now();
   let resumes = 0;
   let container: string | null = null;
+  const fetches = { ok: 0, errors: [] as string[] };
   try {
     for (;;) {
       const left = limitMs - (Date.now() - started);
       if (left <= 1000) return { kind: "failed" };
       const msg = await client.beta.messages.create(container ? { ...body, container } : body, { timeout: Math.min(RECHECK_REQUEST_TIMEOUT_MS, left) });
       if (msg.container?.id) container = msg.container.id;
+      // A page that could not be loaded is NOT an exception: it comes back as an error block inside a normal answer.
+      for (const b of msg.content) {
+        if (b.type !== "web_fetch_tool_result") continue;
+        if (b.content.type === "web_fetch_tool_result_error") fetches.errors.push(b.content.error_code);
+        else fetches.ok++;
+      }
       if (msg.stop_reason === "refusal") return { kind: "failed" };
       if (msg.stop_reason === "pause_turn") {
         if (resumes >= RECHECK_MAX_RESUMES) return { kind: "failed" };
@@ -115,6 +125,8 @@ export async function runRecheck(
         body.messages = [...body.messages, { role: "assistant", content: msg.content as unknown as Anthropic.Beta.Messages.BetaContentBlockParam[] }];
         continue;
       }
+      // Nothing was loaded, so whatever the report says ("not this product") is a guess: never let it decide on a gift.
+      if (fetches.ok === 0 && fetches.errors.length > 0) return fetches.errors.every((e) => FETCH_BUSY.has(e)) ? { kind: "failed", busy: true } : { kind: "failed" };
       const call = msg.content.find((b) => b.type === "tool_use" && b.name === RECHECK_TOOL_NAME);
       if (!call || call.type !== "tool_use") return { kind: "failed" };
       const r = reportSchema.safeParse(call.input);
@@ -130,6 +142,8 @@ export async function runRecheck(
     log(`[vision] recheck failed: ${name}${status}`);
     // An HTTP error from the AI service (busy, rate limit, key, credit) is OUR trouble, not the page's. A timeout has no
     // status and still counts as a failed page: a page that always hangs must reach the admin some day.
-    return status ? { kind: "failed", busy: true } : { kind: "failed" };
+    // The same for no connection at all (the SDK's timeout error is a kind of connection error, so it is named first).
+    const offline = e instanceof APIConnectionError && !(e instanceof APIConnectionTimeoutError);
+    return status || offline ? { kind: "failed", busy: true } : { kind: "failed" };
   }
 }

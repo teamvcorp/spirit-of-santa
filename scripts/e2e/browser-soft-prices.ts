@@ -234,6 +234,9 @@ try {
   created.push(I3);
   const f1 = await runFor(I3);
   check("one failed page load → nothing changes, tried again", f1.retry === 1 && ((x) => x?.status === "active" && x.soft?.failCount === 1 && x.priceCents === 1100)(await itemOf(I3)), JSON.stringify(f1));
+  const same = await runFor(I3);
+  check("a second failure the same day counts as one", same.retry === 1 && (await itemOf(I3))?.soft?.failCount === 1, JSON.stringify(same));
+  await Item.collection.updateOne({ _id: oid(I3) }, { $set: { "soft.triedAt": new Date(Date.now() - 24 * 3600_000) } });
   const f2 = await runFor(I3);
   check("two in a row → hidden + fetch_failed", f2.flagged === 1 && ((x) => x?.status === "hidden" && x.soft?.flagReason === "fetch_failed")(await itemOf(I3)), JSON.stringify(f2));
   // Review 2 (L7): two offers, ONE page fails. The run ends in "try again", but the page that DID load is saved, so

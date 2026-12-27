@@ -74,7 +74,7 @@ export type SoftItem = {
   photoRequestId?: unknown;
   favorite?: { source?: string; checkedAt?: Date | null; listPriceCents?: number | null; taxShipCents?: number | null; flagReason?: string | null } | null;
   offers?: { retailer: string; url: string; key: string; listPriceCents?: number | null; taxShipCents?: number | null; checkedAt?: Date | null; verdict: string; lastSeenCents?: number | null; addedBy?: unknown }[] | null;
-  soft?: { confirmedCents?: number | null; confirmedAt?: Date | null; checkedAt?: Date | null; priorityAt?: Date | null; pendingCents?: number | null; flagReason?: string | null; partialAt?: Date | null; flaggedAt?: Date | null; failCount?: number | null; checkingAt?: Date | null } | null;
+  soft?: { confirmedCents?: number | null; confirmedAt?: Date | null; checkedAt?: Date | null; priorityAt?: Date | null; pendingCents?: number | null; flagReason?: string | null; partialAt?: Date | null; triedAt?: Date | null; flaggedAt?: Date | null; failCount?: number | null; checkingAt?: Date | null } | null;
 };
 export const SOFT_FIELDS = "name status seasonYear priceCents retailer productUrl productKey privateForKidId photoRequestId favorite offers soft";
 
@@ -148,6 +148,8 @@ export type PriceCheckTotals = {
   retry: number;
   /** Lost a compare-and-set (an admin changed the item meanwhile) or another run holds it. */
   changed: number;
+  /** Something broke on our side while checking (database, code): the gift is untouched, the others go on. */
+  errors: number;
   /** The AI service was busy or refused (nothing changed; many in one run = look at the AI account). */
   aiBusy: number;
   /** Still due when the cap or the time budget ran out (next run). */
@@ -158,6 +160,8 @@ export type PriceCheckTotals = {
 const CHECK_TIME_BUDGET_MS = 90_000;
 /** Don't START an item with less time than this left (a page read takes ~10-30 s; a cut-short read "fails"). */
 const CHECK_MIN_START_MS = 20_000;
+/** The nightly job has time and more runs: it only starts an item that can surely finish (our own time limit would look like a failed page). */
+const ORDER_MIN_START_MS = 60_000;
 /** This many "AI busy" answers in one run = stop the run. */
 const AI_BUSY_STOP = 5;
 
@@ -279,7 +283,10 @@ export async function checkItemPrice(
   });
   const result = softPrice(after, { buffer: useBuffer, now, maxAgeMs: FUNDING_FRESH_MS });
   const confirmed = confirmedCentsOf(it);
-  const failsBefore = it.soft?.failCount ?? 0;
+  // Two failed checks on the SAME day (the nightly job, the morning job, the admin's button) count as one: a store that
+  // is down for a few hours must not hide a gift.
+  const sameDay = !!it.soft?.triedAt && now.getTime() - new Date(it.soft.triedAt).getTime() < ORDER_CHECK_RETRY_HOURS * HOUR_MS;
+  const failsBefore = Math.max(0, (it.soft?.failCount ?? 0) - (sameDay ? 1 : 0));
   // currentCents: with a page that did not load, the price never moves DOWN in this check (the failed offer may be the dearest one).
   const outcome = checkOutcome({ confirmedCents: confirmed, result, failsBefore, maxFails: FAVORITE_RECHECK_MAX_FAILS, limitBps: SOFT_PRICE_AUTO_MOVE_BPS, allowUp: up, currentCents: it.priceCents });
   // The item is only as fresh as its OLDEST validated read (a borrowed check is not "now").
@@ -397,7 +404,7 @@ export async function runPriceChecks(
   now = new Date(),
   { client, itemIds, lookups = SOFT_PRICE_LOOKUPS_PER_RUN, routineItems = FAVORITE_RECHECK_PER_RUN, timeBudgetMs = CHECK_TIME_BUDGET_MS, routine: mode = "order", only, parallel = 1 }: { client?: VisionMessagesClient; itemIds?: string[]; lookups?: number; routineItems?: number; timeBudgetMs?: number; /** "shop" = every shared gift older than FAVORITE_RECHECK_DAYS (no job asks for it; scripts/e2e do) */ routine?: "order" | "shop"; /** just one of the two steps (each cron job does its own) */ only?: "funding" | "order"; /** items checked at the same time */ parallel?: number } = {},
 ): Promise<PriceCheckTotals> {
-  const totals: PriceCheckTotals = { checked: 0, priority: 0, lookups: 0, borrowed: 0, same: 0, up: 0, down: 0, flagged: 0, retry: 0, changed: 0, aiBusy: 0, left: 0 };
+  const totals: PriceCheckTotals = { checked: 0, priority: 0, lookups: 0, borrowed: 0, same: 0, up: 0, down: 0, flagged: 0, retry: 0, changed: 0, errors: 0, aiBusy: 0, left: 0 };
   await connectDb();
   const season = await getSeasonState(now);
   if (season.phase !== "open" && season.phase !== "frozen") return { ...totals, skipped: "seasonNotOpen" };
@@ -437,7 +444,7 @@ export async function runPriceChecks(
           .lean<{ _id: unknown; productKey?: string }[]>()
       : [];
   // Ten children's own copies of one toy: read it once, then the other nine borrow that reading for free. So every
-  // product goes first, its copies last.
+  // product goes first; its copies only start when all of those are finished (`copyIds` below).
   const products = new Set<string>();
   const copies: typeof due = [];
   const firsts = due.filter((d) => {
@@ -457,6 +464,7 @@ export async function runPriceChecks(
       : [];
   // (Review 2026-12-26: no extra "pay-up" checks any more. Under the frozen rule a parent pays the STORED amount and
   // the gift is secured at it, so reading pages for gifts in pay-up would be paid lookups that change nothing.)
+  const copyIds = new Set(copies.map((c) => String(c._id)));
   const seen = new Set<string>();
   const queue: { id: string; priority: boolean }[] = [];
   for (const [rows, priority] of [[waiting, true], [routine, false]] as const)
@@ -469,19 +477,29 @@ export async function runPriceChecks(
   const started = Date.now();
   let next = 0;
   let reserved = 0; // page reads the running checks may still pay for, so parallel checks can't pass the cap together
-  const worker = async () => {
-    while (next < queue.length) {
+  const worker = async (until: number) => {
+    while (next < until) {
       const remaining = timeBudgetMs - (Date.now() - started);
       const lookupsLeft = Math.min(cap - totals.lookups - reserved, SOFT_PRICE_MAX_OFFERS);
       // The budget bounds the WHOLE step; an item is not started with too little time left (it would "fail" unfairly).
-      if (remaining <= 0 || remaining < Math.min(CHECK_MIN_START_MS, timeBudgetMs / 2) || lookupsLeft <= 0) return;
+      if (remaining <= 0 || remaining < Math.min(only === "order" ? ORDER_MIN_START_MS : CHECK_MIN_START_MS, timeBudgetMs / 2) || lookupsLeft <= 0) return;
       // The AI service keeps refusing: stop asking, the next run tries again.
       if (totals.aiBusy >= AI_BUSY_STOP) return;
       const q = queue[next++]!;
       reserved += lookupsLeft;
       // Gifts we are about to buy may follow a rise even in the December pay-up days: hiding them would only hide today's
       // price from Fulfilment. No child pays more: the engine never raises an existing gift once the season is frozen.
-      const r = await checkItemPrice(q.id, { now, client, maxLookups: lookupsLeft, timeoutMs: remaining, buffer, allowUp: allowUp || (!q.priority && mode === "order"), houseId }).finally(() => (reserved -= lookupsLeft));
+      const r = await checkItemPrice(q.id, { now, client, maxLookups: lookupsLeft, timeoutMs: remaining, buffer, allowUp: allowUp || (!q.priority && mode === "order"), houseId })
+        // One broken item must not stop the others, or throw away the pages they are reading (and paying for) right now.
+        .catch((e: unknown) => {
+          console.error("[soft-price] check failed:", e instanceof Error ? e.name : "unknown");
+          return null;
+        })
+        .finally(() => (reserved -= lookupsLeft));
+      if (!r) {
+        totals.errors += 1;
+        continue;
+      }
       totals.lookups += r.lookups;
       if (r.outcome === "noOffers") continue;
       if (r.aiBusy) {
@@ -501,7 +519,10 @@ export async function runPriceChecks(
       if (r.outcome === "price" || r.outcome === "flag") await priceChanged(q.id, now);
     }
   };
-  await Promise.all(Array.from({ length: Math.max(1, Math.min(Math.floor(parallel) || 1, ORDER_CHECK_PARALLEL)) }, worker));
+  // Copies are the end of the queue: a second round, so the reading they borrow is already saved.
+  const firstCopy = queue.findIndex((q) => !q.priority && copyIds.has(q.id));
+  for (const until of firstCopy < 0 ? [queue.length] : [firstCopy, queue.length])
+    await Promise.all(Array.from({ length: Math.max(1, Math.min(Math.floor(parallel) || 1, ORDER_CHECK_PARALLEL)) }, () => worker(until)));
   totals.left = queue.length - next;
   return totals;
 }

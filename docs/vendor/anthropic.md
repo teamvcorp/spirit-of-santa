@@ -122,7 +122,10 @@ well under 1 cent per photo. Daily cap PHOTO_GIFT_AI_CALLS_PER_DAY bounds it.
   `max_uses: 2`, `max_content_tokens: 20000`; plus strict client tool `report_listing` {is_this_product, price_cents,
   in_stock} (same citations reason as Find it). pause_turn handled like Find it (max 2 resumes); 60 s per request, 90 s
   per page. Any refusal / error / missing or bad report = `{ kind: "failed" }` (counted; 2 in a row hide the item).
-- Cost cap: FAVORITE_RECHECK_PER_RUN (20 pages) per daily run, 90 s budget, only while the season is open and the Snap
+- Failed page vs AI trouble (2026-12-26): a page that didn't load is an HTTP 200 answer with a `web_fetch_tool_result` block whose content is
+  `web_fetch_tool_result_error` + `error_code`; the model may still "report" a guess, so with no successful fetch we return failed. Codes
+  `too_many_requests` / `unavailable`, any HTTP error and `APIConnectionError` (not its timeout subclass) = `{ failed, busy: true }`: never counts against a gift.
+- (Old caps, see docs/plans/shop-pages.md for today's.) Cost cap: FAVORITE_RECHECK_PER_RUN (20 pages) per daily run, 90 s budget, only while the season is open and the Snap
   switch is on. Web fetch has no per-use fee (tokens only).
 
 ## Barcode first (2026-12-25)

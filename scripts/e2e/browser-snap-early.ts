@@ -525,7 +525,7 @@ try {
   const wishOf = () => WishListItem.findById(String(added?.wishListItemId)).lean<WishLite>();
   const waitingWish = await wishOf();
   check(`the gift is on the ${N} list with all its Magic at the server price, waiting for a price check (the December price is 2 weeks old)`, waitingWish?.seasonYear === N && waitingWish.status === "active" && waitingWish.fundedCentipoints === PRICE && waitingWish.costCentipoints === PRICE && !!waitingWish.priceCheckSince, JSON.stringify(waitingWish));
-  const earlyCheck = await runPriceChecks(JAN9, { client: fakeVisionClient(), itemIds: [String(waitingWish?.itemId)] });
+  const earlyCheck = await runPriceChecks(JAN9, { routine: "shop", client: fakeVisionClient(), itemIds: [String(waitingWish?.itemId)] });
   const wish = await wishOf();
   check("the priority price check runs (no admin work) and the gift is fully funded at the validated price", earlyCheck.priority === 1 && earlyCheck.same === 1 && wish?.status === "fully_funded" && wish.fundedCentipoints === PRICE && wish.costCentipoints === PRICE, JSON.stringify({ earlyCheck, wish }));
   check("magic was taken only now: 150 - 118.79", (await balance(kMain)) === 15_000 - PRICE);

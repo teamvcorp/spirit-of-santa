@@ -2439,7 +2439,8 @@ approves every one before a child sees it; the place (`where`) and a requester's
 - **Owner steps:** none (no index, no env). The first copy runs with the money cron on Jan 1.
 - **Review fixes (2026-12-22, fix commit on top of 28ae71f):**
   - **M1 honest about WHEN families see an item.** Copies keep their old price check, so after Jan 1 they are out of
-    sight until the daily re-check (cap and budget UNCHANGED: paid fetches) or an admin re-price. `ShopRow.priceCheckDue`
+    sight until the daily re-check (cap and budget UNCHANGED: paid fetches) or an admin re-price. (SUPERSEDED 2026-12-26: no due
+    count or marker any more, see docs/plans/shop-pages.md.) `ShopRow.priceCheckDue`
     (adminShopItems: shared + `isListingStale`, the same rule as kidsFavorites/favoriteGate); /shop shows
     "Waiting for a price check: N" (`Shop.dueCount` + `dueNote`, testid `shop-due-count` data-count), a per-row marker
     (`Shop.dueRow`, testid `shop-due`, `data-due`, re-price form opened) and sorts flagged → due → shared → unshared.
@@ -2479,7 +2480,8 @@ and "we don't have enough margin to play around". Partner-store gifts are NOT to
   Item partial `{ "soft.priorityAt": 1 }`; WishListItem partial `{ itemId: 1 }` where soft + active.
 - **The check** `@repo/families/soft-price`: `checkItemPrice` (reads each offer's page with the vision client,
   OUTSIDE any transaction; writes with compare-and-set; audits old/new cents, never links), `runPriceChecks` (daily
-  job: PRIORITY items first, then oldest-checked routine ones; caps `SOFT_PRICE_LOOKUPS_PER_RUN`, 90 s budget),
+  job: PRIORITY items first, then (since 2026-12-26) from the 21st only gifts on the order list, `routine: "shop"` = the old whole-shop
+  sweep, used by E2E scripts only; caps `SOFT_PRICE_LOOKUPS_PER_RUN`, 90 s budget),
   `checkPriceNow` (the admin's "Check prices now"; whole-site cap `SOFT_PRICE_INLINE_CHECKS_PER_DAY`), `risesAllowed` (no automatic rise in
   the season is frozen: see THE FROZEN RULE below), `priceChanged` → `settleItemRows`, admin `addOffer` / `removeOffer` /
   `reviewFlaggedPrice` (accept the new price / keep the old one). A child's PRIVATE photo-gift item gets no routine
@@ -2585,6 +2587,8 @@ dollars per gift, but let that amount be set and changed in admin".
   picture host (FAO on Shopify). BEFORE adding a store: test Anthropic web search with it (a blocked site fails every search).
 - Fixed: remote-image.ts asked stores for AVIF pictures, which sniffImageType refuses → Walmart/Target pictures went missing.
 - Ready to add (docs/plans/toy-bulk-add.md): ?status=ready, up to 50 ticked toys per click → `publishReady` (ids only; price/name/readiness re-read from our rows). lib `TOY_WORDS_TO_LOOK_AT`, `TOY_NOT_ORDERABLE`, `shortToyName`. Toys from this list get NO recall check (owner): addToShop `recallNotChecked` → audit recallCheckedOn null.
+- Shop pages (docs/plans/shop-pages.md): `kidsFavoritesPage` (24, database paging), `adminShopPage` (25, search, no-picture filter),
+  `setShopPicture` (@repo/families/elf-shop; audit shop.picture), `orderCheckSince` (@repo/lib/order-reminder). Test: scripts/e2e/browser-shop-pages.ts.
 - Test: scripts/e2e/browser-toy-list.ts <adminUrl> [real list.csv] [screenshots] (any season).
 
 ## Monthly order (owner 2026-12-26, plan docs/plans/monthly-order.md)

@@ -155,7 +155,7 @@ const kidOf = (id: string) => Kid.findById(id).lean<{ availableCentipoints: numb
 const client = fakeVisionClient();
 const gate = { favoriteGate };
 const add = (kidId: string, itemId: string) => addToList(parent, kidId, itemId, undefined, gate);
-const checkNow = (ids: string[]) => runPriceChecks(new Date(), { client, itemIds: ids });
+const checkNow = (ids: string[]) => runPriceChecks(new Date(), { routine: "shop", client, itemIds: ids });
 /** The ledger agrees with the balances (nothing double-booked, nothing lost). */
 const ledgerOk = async (kidId: string) => {
   const [k, rows] = await Promise.all([kidOf(kidId), Transaction.find({ kidId }).lean()]);

@@ -39,7 +39,7 @@
  *     are copied into the new season once (copyElfShopCatalog: shared + flagged-hidden ones; never private photo gifts,
  *     never un-shared ones; idempotent). So the shop stays year to year.
  *  6. Elf Shop SOFT PRICES (owner 2026-12-25, docs/plans/soft-prices.md): the price check (runPriceChecks). First the
- *     items a child is waiting on, then shared items whose check is older than FAVORITE_RECHECK_DAYS; at most
+ *     items a child is waiting on; then, from the 21st, the gifts on the monthly order list (once each); at most
  *     SOFT_PRICE_LOOKUPS_PER_RUN paid page reads and a 90 s budget. The price follows the HIGHEST validated retailer
  *     offer + the admin's buffer, at most 20% from the last admin-confirmed price; beyond that (or with no valid
  *     offer) the item is hidden for the admin and its old price stays. A fully funded gift never changes.

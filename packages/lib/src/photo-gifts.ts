@@ -776,4 +776,11 @@ export type FavoriteRepriceInput = z.infer<typeof favoriteRepriceSchema>;
 
 /** What the daily re-check read on the product page (or that it could not read it). */
 /** firstParty (soft prices): true = the retailer ITSELF sells and ships it; false = a marketplace seller; null = the page doesn't say. */
+/**
+ * Stores whose product pages our price reader can't open or that show it no price (tried 2026-12-26). The monthly
+ * check before an order SKIPS their gifts: two failed reads would hide a perfectly good toy, and every try is paid for. Their price is
+ * looked at by an admin when a child is ready to fund one (docs/plans/soft-prices.md).
+ */
+export const UNREADABLE_RETAILERS: readonly RetailerId[] = ["amazon", "walmart", "macys", "nordstrom", "belk"];
+
 export type RecheckReading = { kind: "read"; priceCents: number | null; inStock: boolean | null; samePage: boolean; firstParty: boolean | null } | { kind: "failed" };

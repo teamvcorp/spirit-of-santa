@@ -30,7 +30,7 @@
 import "server-only";
 import { z } from "zod";
 import { hitRateLimit } from "@repo/auth/rate-limit";
-import { AuditLog, connectDb, Item, Kid, trusted, WishListItem, withTransaction, type DbSession } from "@repo/db";
+import { AuditLog, connectDb, Item, Kid, ShopCandidate, trusted, WishListItem, withTransaction, type DbSession } from "@repo/db";
 import type { ITEM_STATUSES } from "@repo/db";
 import { neededCentipoints } from "@repo/lib/gift-cost";
 import { normalizeObjectId } from "@repo/lib/ids";
@@ -45,7 +45,9 @@ import {
   addToShopSchema,
   checkedBarcode,
   favoriteRepriceSchema,
+  IMAGE_URL_MAX,
   isRetailerImageUrl,
+  isRetailerId,
   PHOTO_AI_AGE_GRADES,
   productKey as productKeyOf,
   recallCheckIsRecent,
@@ -536,6 +538,46 @@ export async function setShopBarcode(adminId: string, raw: unknown): Promise<Sho
     await AuditLog.create([{ actorUserId: admin, action: "shop.barcode", targetType: "item", targetId: id, details: { op: upc ? "set" : "clear", via: "shop", replaced: Boolean(upc && stored) } }], { session });
     return { ok: true, upc } as const;
   });
+}
+
+// ── Admin: a gift's picture (owner 2026-12-26: "track products with no image") ───────────────────────────────────
+
+export const shopPictureSchema = z.strictObject({ itemId: z.string().max(40), /** "" = the picture named in the uploaded toy list */ imageUrl: z.string().trim().max(IMAGE_URL_MAX), /** we may show this picture */ allowed: z.literal(true) });
+export type ShopPictureResult = { ok: true } | { ok: false; error: "invalid" | "notFound" | "changed" | "noListPicture" | "image"; detail?: string };
+
+/**
+ * Add or change the picture of one PUBLIC house item. The file comes from the item's own retailer (fetchSellerPicture:
+ * exact hosts, size and time limits, re-encoded, stored by us). Compare-and-set on the old picture. The old file is NOT
+ * deleted: last season's copy of the item points at the same file.
+ */
+export async function setShopPicture(adminId: string, raw: unknown, deps: PictureDeps = {}): Promise<ShopPictureResult> {
+  const admin = normalizeObjectId(adminId);
+  const parsed = shopPictureSchema.safeParse(raw);
+  const id = parsed.success ? normalizeObjectId(parsed.data.itemId) : null;
+  if (!admin || !parsed.success || !id) return { ok: false, error: "invalid" };
+  await connectDb();
+  const houseId = await getHouseStoreId();
+  if (!houseId) return { ok: false, error: "notFound" };
+  const it = await Item.findOne({ _id: id, storeId: houseId, ...PUBLIC() }).select("retailer productKey photo.url").lean<{ retailer?: string; productKey?: string; photo?: { url?: string } | null }>();
+  if (!it || !isRetailerId(it.retailer)) return { ok: false, error: "notFound" };
+  const url = parsed.data.imageUrl || (it.productKey ? (await ShopCandidate.findById(it.productKey).select("imageUrl").lean())?.imageUrl : "") || "";
+  if (!url) return { ok: false, error: "noListPicture" };
+  const pic = await fetchSellerPicture(url, it.retailer, houseId, deps);
+  if (!pic.ok || !pic.photo) return { ok: false, error: "image", detail: pic.ok ? undefined : pic.detail };
+  const photo = pic.photo;
+  const old = it.photo?.url;
+  const saved = await withTransaction(async (session) => {
+    const r = await Item.updateOne({ _id: id, storeId: houseId, "photo.url": old ?? trusted({ $exists: false }), ...PUBLIC() }, { $set: { photo } }, { session, runValidators: true });
+    if (r.modifiedCount !== 1) return false;
+    await AuditLog.create([{ actorUserId: admin, action: "shop.picture", targetType: "item", targetId: id, details: { op: old ? "change" : "add", from: parsed.data.imageUrl ? "link" : "list" } }], { session });
+    return true;
+  }).catch(async (e: unknown) => {
+    await dropPicture(photo, houseId, deps);
+    throw e;
+  });
+  if (saved) return { ok: true };
+  await dropPicture(photo, houseId, deps);
+  return { ok: false, error: "changed" };
 }
 
 // ── Admin: share on/off, re-price ────────────────────────────────────────────────────────────────────────────────

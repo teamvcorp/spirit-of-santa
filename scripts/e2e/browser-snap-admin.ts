@@ -392,7 +392,7 @@ try {
     (await tryAddReady(rW)) === "added" && (await req(rW))?.status === "added" && ((w) => w?.status === "active" && w.fundedCentipoints === 2970 && w.costCentipoints === 2970 && !!w.priceCheckSince && !w.ref)(await waitRow()));
   check("…its item is queued for a priority check and the admin sees 'a child is waiting' for a private gift",
     !!(await Item.findById(waitItem).lean<{ soft?: { priorityAt?: Date } }>())?.soft?.priorityAt && (await adminPrivateWaiting()).some((p) => p.id === String(waitItem) && p.childrenWaiting === 1));
-  const pc = await runPriceChecks(new Date(), { client: fakeVisionClient(), itemIds: [String(waitItem)] });
+  const pc = await runPriceChecks(new Date(), { routine: "shop", client: fakeVisionClient(), itemIds: [String(waitItem)] });
   check("…the priority check reads its one page (old one-link private item) and the gift is secured at the validated price",
     pc.priority === 1 && pc.lookups === 1 && ((w) => w?.status === "fully_funded" && w.costCentipoints === 2970 && !!w.ref)(await waitRow()), JSON.stringify(pc));
   // (b) The manual re-price is still there (optional) for a request that is still waiting for Christmas Magic.

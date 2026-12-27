@@ -342,7 +342,7 @@ try {
   const p4WishBefore = await WishListItem.findOne({ kidId: wishers[0], itemId: P4 }).lean();
   const client = fakeVisionClient();
   // Soft prices (2026-12-25): the fake reads the price in the link ("price-1000" = $10.00, what the admin typed for P2).
-  const r1 = await runPriceChecks(new Date(), { client, itemIds: [P2, P4, P5, P6] });
+  const r1 = await runPriceChecks(new Date(), { routine: "shop", client, itemIds: [P2, P4, P5, P6] });
   check("price check run 1: 4 checked → 1 unchanged, 1 retry, 2 flagged", r1.checked === 4 && r1.same === 1 && r1.retry === 1 && r1.flagged === 2 && r1.lookups === 4, JSON.stringify(r1));
   const [i2, i4, i5, i6] = await Promise.all([itemOf(P2), itemOf(P4), itemOf(P5), itemOf(P6)]);
   check("a good read of the same price: check date moved, price unchanged", i2?.status === "active" && i2.priceCents === 1100 && i2.favorite!.checkedAt > eightDaysAgo && i2.favorite?.lastSeenCents === 1000 && i2.soft?.confirmedCents === 1100);
@@ -350,13 +350,13 @@ try {
   check("out of stock → hidden + flagged out_of_stock", i6?.status === "hidden" && i6.favorite?.flagReason === "out_of_stock");
   check("one failed fetch → still shown, tried again", i5?.status === "active" && i5.soft?.failCount === 1 && !i5.favorite?.flagReason && !i5.soft.flagReason);
   check("wish rows are never touched by the re-check", JSON.stringify(await WishListItem.findOne({ kidId: wishers[0], itemId: P4 }).lean()) === JSON.stringify(p4WishBefore));
-  const r2 = await runPriceChecks(new Date(), { client, itemIds: [P2, P4, P5, P6] });
+  const r2 = await runPriceChecks(new Date(), { routine: "shop", client, itemIds: [P2, P4, P5, P6] });
   const i5b = await itemOf(P5);
   check("re-check run 2: second failure in a row → hidden + fetch_failed; hidden/fresh ones skipped", r2.checked === 1 && r2.flagged === 1 && i5b?.status === "hidden" && i5b.favorite?.flagReason === "fetch_failed", JSON.stringify(r2));
   check("each check audited (shop.recheck)", (await AuditLog.countDocuments({ action: "shop.recheck", targetId: trusted({ $in: [P2, P4, P5, P6].map((x) => oid(x)) }) })) === 5);
   await Item.updateOne({ _id: P2 }, { $set: { "favorite.checkedAt": eightDaysAgo } });
-  check("a zero budget fetches nothing (Mongo's limit(0) would mean 'all')", (await runPriceChecks(new Date(), { client, itemIds: [P2], lookups: 0 })).checked === 0);
-  check("the per-run cap is obeyed (1 page read → 1 item)", ((r) => r.checked === 1 && r.same === 1 && r.lookups === 1)(await runPriceChecks(new Date(), { client, itemIds: [P2, P3], lookups: 1 })));
+  check("a zero budget fetches nothing (Mongo's limit(0) would mean 'all')", (await runPriceChecks(new Date(), { routine: "shop", client, itemIds: [P2], lookups: 0 })).checked === 0);
+  check("the per-run cap is obeyed (1 page read → 1 item)", ((r) => r.checked === 1 && r.same === 1 && r.lookups === 1)(await runPriceChecks(new Date(), { routine: "shop", client, itemIds: [P2, P3], lookups: 1 })));
   await adm.goto(`${adminBase}/shop`);
   await shopRow(P4).waitFor({ timeout: 60_000 });
   check("/shop: the over-price item is flagged first with the reason", (await shopRow(P4).getAttribute("data-share")) === "flagged" && (await shopRow(P4).locator('[data-testid="shop-flag"]').getAttribute("data-reason")) === "price_jump" && (await shopRow(P4).locator('[data-testid="shop-flag"]').innerText()).includes("$1,099.99"));
@@ -582,7 +582,7 @@ try {
   check("switch off: no Kids' favorites section, no age/retailer favorites", (await fam.locator('main:visible [data-testid="kids-favorites"]').count()) === 0);
   check("switch off: a favorite's gift page is not found", notFound(await famText(`${familyBase}/kids/${kKai}/gifts/${P2}`)));
   check("switch off: adds refused", ((r) => !r.ok && r.error === "itemUnavailable")(await addToList(B.parent, kMo, P2, undefined, gate)));
-  check("switch off: re-check skipped", (await runPriceChecks(new Date(), { client, itemIds: [P2] })).skipped === "switchOff");
+  check("switch off: re-check skipped", (await runPriceChecks(new Date(), { routine: "shop", client, itemIds: [P2] })).skipped === "switchOff");
   await adm.goto(`${adminBase}/shop`);
   check("switch off: /shop says so", await adm.locator("main:visible").getByText("switched off").first().waitFor({ timeout: 60_000 }).then(() => true, () => false));
   await switchTo(true);

@@ -178,6 +178,8 @@ try {
   await p.goto(`${base}/es/shop/to-check?q=${tag}`);
   await main.locator('[data-testid="toy"]').first().waitFor({ timeout: 20_000 });
   check("Spanish, on a phone, no sideways scrolling", (await main.innerText()).includes("Juguetes por revisar") && (await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)));
+  // React first: a screenshot before it runs hides the caret and causes a false hydration warning.
+  await p.locator("main:visible button:enabled").first().waitFor();
   if (shots) await p.screenshot({ path: path.join(shots, "toys-phone-es.png") });
   check("no page errors, no missing texts", problems.length === 0, problems.slice(0, 3).join(" | ").replace(/\s+/g, " ").slice(0, 1500));
 } finally {

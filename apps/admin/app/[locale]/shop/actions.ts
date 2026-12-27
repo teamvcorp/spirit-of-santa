@@ -12,7 +12,7 @@ import { randomUUID } from "node:crypto";
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { requireRole } from "@repo/auth";
-import { addToShop, findForShop, repriceFavorite, setFavoriteShared, setShopBarcode } from "@repo/families/elf-shop";
+import { addToShop, findForShop, repriceFavorite, setFavoriteShared, setShopBarcode, setShopPicture } from "@repo/families/elf-shop";
 import { addOffer, checkPriceNow, removeOffer, reviewFlaggedPrice } from "@repo/families/soft-price";
 import { parseDollarsToCents } from "@repo/lib/format";
 import { copyElfShopCatalog } from "@repo/stores/catalog-rollover";
@@ -204,6 +204,39 @@ export async function setShopBarcodeAction(_prev: BarcodeState, fd: FormData): P
   }
   refresh();
   return { status: "done", nonce: randomUUID() };
+}
+
+export type PictureState = { status: "idle" | "done" | "error"; error?: "invalid" | "notFound" | "changed" | "noListPicture" | "image"; /** group: how many got a picture / did not */ added?: number; failed?: number; nonce?: string };
+
+/** One gift's picture: a pasted link, or (blank) the one in the uploaded toy list. */
+export async function setPictureAction(_prev: PictureState, fd: FormData): Promise<PictureState> {
+  const admin = await requireRole(authOptions, "admin");
+  const r = await setShopPicture(admin.id, { itemId: formString(fd, "id").slice(0, 40), imageUrl: formString(fd, "imageUrl"), allowed: formString(fd, "allowed") === "yes" });
+  if (!r.ok) return { status: "error", error: r.error, nonce: randomUUID() };
+  refresh();
+  return { status: "done", nonce: randomUUID() };
+}
+
+/** The list's pictures for every gift on this page that has none. */
+export async function listPicturesAction(_prev: PictureState, fd: FormData): Promise<PictureState> {
+  const admin = await requireRole(authOptions, "admin");
+  const ids = z.array(idSchema).min(1).max(25).safeParse(fd.getAll("id"));
+  const allowed = formString(fd, "allowed") === "yes";
+  if (!ids.success || !allowed) return { status: "error", error: "invalid", nonce: randomUUID() };
+  const queue = [...new Set(ids.data)];
+  let added = 0;
+  let failed = 0;
+  // Three downloads at a time: quick, and gentle on the stores' sites.
+  const worker = async () => {
+    for (let id = queue.shift(); id; id = queue.shift()) {
+      const r = await setShopPicture(admin.id, { itemId: id, imageUrl: "", allowed }).catch(() => null);
+      if (r?.ok) added++;
+      else failed++;
+    }
+  };
+  await Promise.all([worker(), worker(), worker()]);
+  refresh();
+  return { status: "done", added, failed, nonce: randomUUID() };
 }
 
 // ── Soft prices (owner 2026-12-25, docs/plans/soft-prices.md): offers, review, check now ─────────────────────────────

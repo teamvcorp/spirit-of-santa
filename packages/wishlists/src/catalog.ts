@@ -42,7 +42,7 @@ import { waitingPhotoRequests } from "./slots.ts";
 export const GIFT_SORTS = ["price_asc", "price_desc", "name", "store", "most_wished"] as const;
 export type GiftSort = (typeof GIFT_SORTS)[number];
 export const GIFTS_PER_PAGE = 24;
-const MAX_PAGE = 100;
+const MAX_PAGE = 1000;
 const MAX_CATEGORIES = 100;
 
 /** URL search params of the gift browser. Bad values fall back to defaults (never an error page). */

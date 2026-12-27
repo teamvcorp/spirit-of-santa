@@ -25,9 +25,11 @@ import {
   addToShopAction,
   carryOverAction,
   checkNowAction,
+  listPicturesAction,
   removeOfferAction,
   repriceAction,
   reviewPriceAction,
+  setPictureAction,
   setShopBarcodeAction,
   shareAction,
   shopFindAction,
@@ -37,11 +39,13 @@ import {
   type CarryOverState,
   type CheckNowState,
   type OfferState,
+  type PictureState,
   type ReviewState,
   type ShopFindState,
   type ShopRowState,
 } from "./actions";
 
+const PICTURE_IDLE: PictureState = { status: "idle" };
 const FIND_IDLE: ShopFindState = { status: "idle" };
 const ADD_IDLE: AddShopState = { status: "idle" };
 const ROW_IDLE: ShopRowState = { status: "idle" };
@@ -240,6 +244,63 @@ export function BarcodeForm({ id, upc }: { id: string; upc: string | null }) {
         </form>
       )}
     </div>
+  );
+}
+
+function AllowedTick() {
+  const t = useTranslations("Shop.picture");
+  return (
+    <label className="flex items-start gap-2">
+      <input type="checkbox" name="allowed" value="yes" required className="mt-1 size-4" />
+      <span>{t("allowed")}</span>
+    </label>
+  );
+}
+
+/** Add or change one gift's picture. A blank link = the picture named in the uploaded toy list (when there is one). */
+export function PictureForm({ id, listPicture }: { id: string; listPicture: boolean }) {
+  const t = useTranslations("Shop.picture");
+  const [state, action, pending] = useActionState(setPictureAction, PICTURE_IDLE);
+  const hydrated = useHydrated();
+  return (
+    <form key={state.nonce ?? "first"} action={action} className="flex flex-col gap-3 text-sm" data-testid="picture-form">
+      {state.status === "error" && state.error && <Alert tone="error">{t(`errors.${state.error}`)}</Alert>}
+      <input type="hidden" name="id" value={id} />
+      <TextField label={t("link")} name="imageUrl" type="url" maxLength={1000} required={!listPicture} autoComplete="off" hint={t(listPicture ? "linkOrList" : "linkHint")} />
+      <AllowedTick />
+      <Button type="submit" size="sm" variant="secondary" pending={pending} disabled={!hydrated} className="self-start">
+        {t("save")}
+      </Button>
+    </form>
+  );
+}
+
+/** "No picture" page: use the list's pictures for all of these at once. */
+export function ListPicturesForm({ ids }: { ids: string[] }) {
+  const t = useTranslations("Shop.picture");
+  const [state, action, pending] = useActionState(listPicturesAction, PICTURE_IDLE);
+  const hydrated = useHydrated();
+  if (ids.length === 0 && state.status !== "done") return null;
+  return (
+    <form key={state.nonce ?? "first"} action={action} className="mb-4 flex flex-col gap-3 text-sm" data-testid="list-pictures">
+      {state.status === "error" && <Alert tone="error">{t("errors.invalid")}</Alert>}
+      {state.status === "done" && (
+        <Alert>
+          <span data-testid="list-pictures-done">{t("done", { added: state.added ?? 0, failed: state.failed ?? 0 })}</span>
+        </Alert>
+      )}
+      {ids.length > 0 && (
+        <>
+          {ids.map((id) => (
+            <input key={id} type="hidden" name="id" value={id} />
+          ))}
+          <AllowedTick />
+          <Button type="submit" pending={pending} disabled={!hydrated} className="self-start">
+            {t("useList", { count: ids.length })}
+          </Button>
+        </>
+      )}
+    </form>
   );
 }
 

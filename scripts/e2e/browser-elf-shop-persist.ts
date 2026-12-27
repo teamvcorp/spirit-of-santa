@@ -334,7 +334,7 @@ try {
   if (!hadReset) await SeasonReset.collection.insertOne({ seasonYear: year, status: "done", kidsReset: 0, centipointsReset: 0, retainedCents: 0, retainedCount: 0, finishedAt: jan1, createdAt: jan1, updatedAt: jan1 });
   const openJan2 = await getSeasonState(jan2);
   if (openJan2.phase === "open") {
-    const rc = await runPriceChecks(jan2, { client: fakeVisionClient(), itemIds: [String(c7copy?._id), String(c2copy?._id)] });
+    const rc = await runPriceChecks(jan2, { routine: "shop", client: fakeVisionClient(), itemIds: [String(c7copy?._id), String(c2copy?._id)] });
     check("Jan 2, season open: the daily re-check re-reads the stale copy (and leaves the hidden one alone)", rc.checked === 1 && rc.same === 1, JSON.stringify(rc));
     check("…and only THEN it is fresh for securing a gift (still shown)", (await shownAt(jan2)).includes(String(c7copy?._id)) && softItemFresh((await Item.findById(String(c7copy?._id)).lean()) as unknown as Parameters<typeof softItemFresh>[0], jan2));
   } else check("Jan 2 could be opened in the dev DB for the re-check part", false, openJan2.phase);
@@ -413,12 +413,6 @@ try {
   await adm.locator('main:visible [data-testid="shop-carry"]').waitFor({ timeout: 60_000 });
   await hydrated(adm);
   check("/shop offers 'Copy last season's Elf Shop items now' while last season's items are waiting", (await adm.locator('main:visible [data-testid="shop-carry"]').innerText()).includes("not been copied into this season yet"));
-  const dueCount = adm.locator('main:visible [data-testid="shop-due-count"]');
-  check("/shop counts the shared items whose routine price check is due and says a gift is only secured after a fresh check",
-    Number(await dueCount.getAttribute("data-count")) >= 1 && (await dueCount.innerText()).includes("Routine price check due:") && (await adm.locator('main:visible [data-testid="shop-items"]').innerText()).includes("a gift is only secured after a fresh price check"));
-  check("…and marks WHICH item is due (its re-price form is open); a freshly checked one is not marked",
-    (await shopRow(DRUM).getAttribute("data-due")) === "yes" && (await shopRow(DRUM).locator('[data-testid="shop-due"]').innerText()).includes("Routine price check due") && (await shopRow(DRUM).locator('[data-testid="shop-reprice-details"]').getAttribute("open")) !== null && (await shopRow(DRUM).locator('[data-testid="shop-barcode-details"]').getAttribute("open")) === null &&
-      (await shopRow(C1).getAttribute("data-due")) === "no" && (await shopRow(C1).locator('[data-testid="shop-due"]').count()) === 0);
   await adm.locator('main:visible [data-testid="carry-form"]').getByRole("button", { name: "Copy last season's Elf Shop items now" }).click();
   await adm.locator("main:visible").getByText(/Done: \d+ copied/).waitFor({ timeout: 60_000 });
   const lCopy = await copyOf(String(L1));

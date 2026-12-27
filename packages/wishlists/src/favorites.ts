@@ -14,22 +14,22 @@
  * private copies (one per asking child) are counted, never listed.
  */
 import "server-only";
-import { connectDb, Item, toObjectId, trusted, WishListItem } from "@repo/db";
+import { connectDb, Item, ShopCandidate, Store, toObjectId, trusted, WishListItem } from "@repo/db";
 import { ageGradesFor, checkedBarcode, isRetailerId, isRetailerProductUrl, type FavoriteFlagReason, type FavoriteSource, type RetailerId } from "@repo/lib/photo-gifts";
-import { FAVORITE_RECHECK_DAYS } from "@repo/lib/limits";
 import { offersOfItem, softPrice, type OfferIgnoredReason, type OfferVerdict } from "@repo/lib/soft-price";
-import { DAY_MS } from "@repo/lib/time";
+import { escapeRegex } from "@repo/lib/regex";
 import { getHouseStoreId } from "@repo/stores/house-store";
 import { getSeasonState } from "@repo/stores/season";
 import { catalogYear, toCard, type GiftCard, type GiftQuery } from "./catalog.ts";
 import { publicWishedBy, wishedByCounts } from "./wished-by.ts";
 
-/** Most favorites one section shows (no paging: the section is a showcase; filters narrow it). */
-export const FAVORITES_SHOWN = 24;
-/** Most public items read for one section (sorting "most wished" needs their totals before cutting to FAVORITES_SHOWN). */
-export const FAVORITES_READ = 300;
+/** Elf Shop gifts on one page of the gift browser (same as GIFTS_PER_PAGE). */
+export const FAVORITES_PER_PAGE = 24;
 
 export type FavoriteCard = GiftCard & { favorite: FavoriteSource; retailer: RetailerId | null };
+
+/** `items` is empty past the last page (`pages`, 0 = nothing found): the CALLER decides what to show then. */
+export type FavoritesPage = { items: FavoriteCard[]; total: number; pages: number };
 
 type RawFavorite = {
   _id: unknown;
@@ -50,10 +50,10 @@ type RawFavorite = {
  * its sort (price, name, most wished; "store" = by name). The CALLER decides whether the section shows at all (kill
  * switch on; no category / one-store filter, since favorites have neither).
  */
-export async function kidsFavorites(query: Pick<GiftQuery, "q" | "age" | "retailer" | "sort">, now = new Date(), maxShown = FAVORITES_SHOWN): Promise<FavoriteCard[]> {
+export async function kidsFavoritesPage(query: Pick<GiftQuery, "q" | "age" | "retailer" | "sort" | "page">, now = new Date()): Promise<FavoritesPage> {
   await connectDb();
   const [season, houseId] = await Promise.all([getSeasonState(now), getHouseStoreId()]);
-  if (!houseId) return [];
+  if (!houseId) return { items: [], total: 0, pages: 0 };
   const year = catalogYear(season);
   // $text must be in the FIRST $match. Values only (giftQuerySchema): never operators from the URL.
   const match: Record<string, unknown> = {
@@ -68,37 +68,46 @@ export async function kidsFavorites(query: Pick<GiftQuery, "q" | "age" | "retail
   if (query.q) match.$text = { $search: query.q };
   if (query.age) match.ageGrade = { $in: ageGradesFor(query.age) };
   if (query.retailer) match.retailer = query.retailer;
-  const rows = await Item.aggregate<RawFavorite>([
-    { $match: match },
-    // The house store must still be approved (its seed sets it; an admin can't change it, but fail closed anyway).
-    { $lookup: { from: "stores", localField: "storeId", foreignField: "_id", as: "store", pipeline: [{ $match: { status: "approved" } }, { $project: { _id: 0, name: 1 } }] } },
-    { $unwind: "$store" },
-    { $sort: { _id: 1 } },
-    { $limit: FAVORITES_READ },
-    { $project: { name: 1, nameEs: 1, category: 1, "photo.url": 1, priceCents: 1, inventory: 1, retailer: 1, productKey: 1, "favorite.source": 1, store: 1 } },
-  ]);
+  // The house store must still be approved (its seed sets it; an admin can't change it, but fail closed anyway).
+  const store = await Store.findOne({ _id: houseId, status: "approved" }).select("name").lean<{ name: string }>();
+  if (!store) return { items: [], total: 0, pages: 0 };
+  const skip = (query.page - 1) * FAVORITES_PER_PAGE;
+  const card = { name: 1, nameEs: 1, category: 1, "photo.url": 1, priceCents: 1, inventory: 1, retailer: 1, productKey: 1, "favorite.source": 1 } as const;
+  const sorts = { price_asc: { priceCents: 1, name: 1, _id: 1 }, price_desc: { priceCents: -1, name: 1, _id: 1 }, name: { name: 1, _id: 1 }, store: { name: 1, _id: 1 } } as const;
+  let rows: Omit<RawFavorite, "store">[];
+  let total: number;
+  if (query.sort !== "most_wished") {
+    // The database sorts and cuts: only this page's gifts are read, however many thousand toys the shop holds.
+    const [found] = await Item.aggregate<{ rows: Omit<RawFavorite, "store">[]; n: { n: number }[] }>([
+      { $match: match },
+      { $facet: { rows: [{ $sort: sorts[query.sort] }, { $skip: skip }, { $limit: FAVORITES_PER_PAGE }, { $project: card }], n: [{ $count: "n" }] } },
+    ]).collation({ locale: "en", strength: 2 });
+    rows = found?.rows ?? [];
+    total = found?.n[0]?.n ?? 0;
+  } else {
+    // "Most wished" needs every gift's total before it can cut: a tiny row per gift, then the page's cards.
+    // The ORDER uses the same public total as the card (below the minimum = 0), so even the sort can't tell a family
+    // that "1 or 2 children" want something (privacy rule: totals only, and only from PHOTO_GIFT_FAVORITE_MIN_COUNT up).
+    const all = await Item.aggregate<{ _id: unknown; name: string; priceCents: number; productKey?: string }>([{ $match: match }, { $project: { name: 1, priceCents: 1, productKey: 1 } }]);
+    const every = await wishedByCounts(all.flatMap((r) => (r.productKey ? [r.productKey] : [])), year);
+    const shown = (r: { productKey?: string }) => (r.productKey ? (publicWishedBy(every.get(r.productKey) ?? 0) ?? 0) : 0);
+    all.sort((x, y) => shown(y) - shown(x) || x.priceCents - y.priceCents || x.name.localeCompare(y.name));
+    total = all.length;
+    const ids = all.slice(skip, skip + FAVORITES_PER_PAGE).map((r) => r._id);
+    const found = await Item.aggregate<Omit<RawFavorite, "store">>([{ $match: { _id: { $in: ids } } }, { $project: card }]);
+    const byId = new Map(found.map((r) => [String(r._id), r]));
+    rows = ids.flatMap((id) => byId.get(String(id)) ?? []);
+  }
   const counts = await wishedByCounts(rows.flatMap((r) => (r.productKey ? [r.productKey] : [])), year);
-  const total = (r: RawFavorite) => (r.productKey ? (counts.get(r.productKey) ?? 0) : 0);
-  // The ORDER uses the same public total as the card (below the minimum = 0), so even the sort can't tell a family
-  // that "1 or 2 children" want something (privacy rule: totals only, and only from PHOTO_GIFT_FAVORITE_MIN_COUNT up).
-  const shown = (r: RawFavorite) => publicWishedBy(total(r)) ?? 0;
-  const byName = (a: RawFavorite, b: RawFavorite) => a.name.localeCompare(b.name);
-  const order: Record<GiftQuery["sort"], (a: RawFavorite, b: RawFavorite) => number> = {
-    price_asc: (a, b) => a.priceCents - b.priceCents || byName(a, b),
-    price_desc: (a, b) => b.priceCents - a.priceCents || byName(a, b),
-    name: byName,
-    store: byName,
-    most_wished: (a, b) => shown(b) - shown(a) || a.priceCents - b.priceCents || byName(a, b),
-  };
-  return rows
-    .sort(order[query.sort])
-    // `maxShown`: the showcase on the gift browser shows 24; the Elf Shop's own page (Our stores tile) shows them all.
-    .slice(0, Math.min(Math.max(1, maxShown), FAVORITES_READ))
-    .map((r) => {
-      const wishedBy = publicWishedBy(total(r));
-      return { ...toCard(r), favorite: r.favorite.source, retailer: isRetailerId(r.retailer) ? r.retailer : null, ...(wishedBy ? { wishedBy } : {}) };
-    });
+  const items = rows.map((r) => {
+    const wishedBy = publicWishedBy(r.productKey ? (counts.get(r.productKey) ?? 0) : 0);
+    return { ...toCard({ ...r, store: { name: store.name } }), favorite: r.favorite.source, retailer: isRetailerId(r.retailer) ? r.retailer : null, ...(wishedBy ? { wishedBy } : {}) };
+  });
+  return { items, total, pages: Math.ceil(total / FAVORITES_PER_PAGE) };
 }
+
+/** The first page's cards only. */
+export const kidsFavorites = async (query: Omit<Parameters<typeof kidsFavoritesPage>[0], "page">, now = new Date()): Promise<FavoriteCard[]> => (await kidsFavoritesPage({ ...query, page: 1 }, now)).items;
 
 // ── Admin: "Most wished" ranking + the shop list (totals only, never names) ──────────────────────────────────────
 
@@ -185,16 +194,12 @@ export type ShopRow = {
   share: ShareState;
   source: FavoriteSource;
   checkedAt: Date | null;
-  /**
-   * Shared, and its routine price check is DUE (older than FAVORITE_RECHECK_DAYS): the daily job will read its pages
-   * again. Since soft prices (2026-12-25) families still see it and may add it; a gift only becomes fully funded on a
-   * price validated within the funding window (rule 7). Typical right after the Jan 1 copy.
-   */
-  priceCheckDue: boolean;
   flagReason: FavoriteFlagReason | null;
   lastSeenCents: number | null;
   ageGrade: string | null;
   photoUrl: string | null;
+  /** The uploaded toy list names a picture for this product (one click on /shop uses it). */
+  listPicture: boolean;
   kids: number;
   /** The barcode number an admin bound to this item, or null (ADMIN page only; docs/plans/upc-match.md). */
   upc: string | null;
@@ -279,15 +284,14 @@ export type ShopOffer = {
 };
 
 /**
- * Admin /shop: every PUBLIC house item this season, with fresh totals. Order = what needs the admin first: flagged
- * (hidden by a price check), then shared ones whose routine price check is due, then the other shared ones, then
- * unshared.
+ * Admin /shop: PUBLIC house items of this season, with fresh totals. Order = what needs the admin first: flagged (hidden
+ * by a price check), then shared, then unshared. `ids` = only these items (one page of adminShopPage).
  */
-export async function adminShopItems(now = new Date()): Promise<ShopRow[]> {
+export async function adminShopItems(now = new Date(), ids?: string[]): Promise<ShopRow[]> {
   await connectDb();
   const [{ year }, houseId] = await Promise.all([getSeasonState(now), getHouseStoreId()]);
   if (!houseId) return [];
-  const items = await Item.find({ storeId: houseId, seasonYear: year, privateForKidId: null, "favorite.source": trusted({ $type: "string" }) })
+  const items = await Item.find({ ...(ids ? { _id: trusted({ $in: ids }) } : {}), storeId: houseId, seasonYear: year, privateForKidId: null, "favorite.source": trusted({ $type: "string" }) })
     .sort({ createdAt: -1 })
     .limit(1000)
     .select("name nameEs priceCents retailer productUrl productKey upc status favorite ageGrade photo.url offers soft")
@@ -309,10 +313,12 @@ export async function adminShopItems(now = new Date()): Promise<ShopRow[]> {
         soft?: { confirmedCents?: number; pendingCents?: number; flagReason?: FavoriteFlagReason; priorityAt?: Date; checkedAt?: Date };
       }[]
     >();
-  const [counts, active] = await Promise.all([wishedByCounts(items.flatMap((i) => (i.productKey ? [i.productKey] : [])), year, { fresh: true }), softRowCounts(year)]);
+  const keys = items.flatMap((i) => (i.productKey ? [i.productKey] : []));
+  const [counts, active, withPicture] = await Promise.all([wishedByCounts(keys, year, { fresh: true }), softRowCounts(year), ShopCandidate.find({ _id: trusted({ $in: keys }), imageUrl: trusted({ $type: "string" }) }).select("_id").lean()]);
+  const listed = new Set(withPicture.map((c) => c._id));
   const rank: Record<ShareState, number> = { flagged: 0, shared: 2, unshared: 3, none: 4 };
   // A flagged item a child is waiting on comes before every other one ("a child is waiting").
-  const order = (r: ShopRow) => (r.share === "flagged" && r.childrenWaiting > 0 ? -1 : r.priceCheckDue ? 1 : rank[r.share]);
+  const order = (r: ShopRow) => (r.share === "flagged" && r.childrenWaiting > 0 ? -1 : rank[r.share]);
   return items
     .map((i): ShopRow => {
       const retailer = isRetailerId(i.retailer) ? i.retailer : null;
@@ -334,7 +340,6 @@ export async function adminShopItems(now = new Date()): Promise<ShopRow[]> {
         share,
         source: i.favorite.source,
         checkedAt: checkedAt ? new Date(checkedAt) : null,
-        priceCheckDue: share === "shared" && (!checkedAt || new Date(checkedAt).getTime() < now.getTime() - FAVORITE_RECHECK_DAYS * DAY_MS),
         flagReason: i.soft?.flagReason ?? i.favorite.flagReason ?? null,
         offers: offers.map((o, index) => ({
           key: o.key,
@@ -356,10 +361,44 @@ export async function adminShopItems(now = new Date()): Promise<ShopRow[]> {
         lastSeenCents: i.favorite.lastSeenCents ?? null,
         ageGrade: i.ageGrade ?? null,
         photoUrl: i.photo?.url ?? null,
+        listPicture: !!i.productKey && listed.has(i.productKey),
         kids: i.productKey ? (counts.get(i.productKey) ?? 0) : 0,
         // Re-checked on the way out: hand-made data that is not a real barcode never reaches the page (or its form).
         upc: checkedBarcode(i.upc),
       };
     })
     .sort((a, b) => order(a) - order(b));
+}
+
+export const SHOP_ROWS_PER_PAGE = 25;
+export type ShopPage = { rows: ShopRow[]; page: number; pages: number; /** matching the search and filter */ total: number; /** everything in the shop */ all: number; /** shared gifts that have no picture */ noPicture: number };
+
+/**
+ * One page of the admin's shop list, for a shop of thousands: a tiny row per item decides the order and the counts, then
+ * only the page's own items are read in full. `noPicture` = only shared gifts without a picture (owner 2026-12-26).
+ */
+export async function adminShopPage(f: { q: string; page: number; noPicture: boolean }, now = new Date()): Promise<ShopPage> {
+  await connectDb();
+  const [{ year }, houseId] = await Promise.all([getSeasonState(now), getHouseStoreId()]);
+  if (!houseId) return { rows: [], page: 1, pages: 1, total: 0, all: 0, noPicture: 0 };
+  const base = { storeId: houseId, seasonYear: year, privateForKidId: null, "favorite.source": trusted({ $type: "string" as const }) };
+  const bare = { status: "active" as const, "photo.url": trusted({ $exists: false }) };
+  const text = f.q ? trusted({ $regex: escapeRegex(f.q), $options: "i" }) : null;
+  const [light, all, noPicture, waiting] = await Promise.all([
+    Item.find({ ...base, ...(f.noPicture ? bare : {}), ...(text ? { $or: [{ name: text }, { nameEs: text }] } : {}) })
+      .sort({ createdAt: -1, _id: 1 })
+      .select("status")
+      .lean<{ _id: unknown; status: string }[]>(),
+    Item.countDocuments(base),
+    Item.countDocuments({ ...base, ...bare }),
+    softRowCounts(year),
+  ]);
+  const rank: Record<ShareState, number> = { flagged: 1, shared: 2, unshared: 3, none: 4 };
+  const order = (i: { _id: unknown; status: string }) => (i.status === "hidden" && (waiting.get(String(i._id))?.waiting ?? 0) > 0 ? 0 : rank[shareStateOf(i.status, true)]);
+  light.sort((x, y) => order(x) - order(y));
+  const pages = Math.max(1, Math.ceil(light.length / SHOP_ROWS_PER_PAGE));
+  const page = Math.min(Math.max(1, f.page), pages);
+  const ids = light.slice((page - 1) * SHOP_ROWS_PER_PAGE, page * SHOP_ROWS_PER_PAGE).map((i) => String(i._id));
+  const byId = new Map((await adminShopItems(now, ids)).map((r) => [r.id, r]));
+  return { rows: ids.flatMap((id) => byId.get(id) ?? []), page, pages, total: light.length, all, noPicture };
 }

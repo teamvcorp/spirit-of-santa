@@ -8,6 +8,7 @@ products that are fully funded and should be ordered"
 - **What:** every Elf Shop gift that is locked (Christmas Magic spent) and not bought yet, whatever month it was funded in, grouped
   by store and product with quantities and the amount funded. Nothing to order = no email. Never a child or family name.
 - **Who:** every active admin, in their language. Button → admin Fulfilment, where the same grouped list is always up to date.
+- Prices of these gifts are read again from the 21st of the month (docs/plans/shop-pages.md).
 - Partner stores are not in it: they get their own daily order email.
 - `LOCKED_NOT_BOUGHT_ALERT_DAYS` 14 → 35: with monthly shopping, "late" means a monthly order was missed.
 - One mark (PlatformSettings.orderReminder.period) = sent. No new collection, index, cron entry or env name.

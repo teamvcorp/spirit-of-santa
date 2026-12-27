@@ -25,10 +25,13 @@ import { elfShopCarryPending } from "@repo/stores/catalog-rollover";
 import { shopAddSeason } from "@repo/stores/elf-shop-carry";
 import { getSeasonState } from "@repo/stores/season";
 import { Alert } from "@repo/ui/alert";
+import { Button } from "@repo/ui/button";
 import { Card } from "@repo/ui/card";
-import { adminPrivateWaiting, adminShopItems, type ShopRow } from "@repo/wishlists/favorites";
+import { adminPrivateWaiting, adminShopPage, type ShopRow } from "@repo/wishlists/favorites";
+import { TextField } from "@repo/ui/text-field";
 import { authOptions } from "@/auth";
-import { AddOfferForm, AddToShopTools, BarcodeForm, CarryOverPanel, CheckNowButton, RemoveOfferButton, RepriceForm, ReviewPriceButtons, ShareButton } from "./forms";
+import { Link } from "@/i18n/navigation";
+import { AddOfferForm, AddToShopTools, BarcodeForm, CarryOverPanel, CheckNowButton, ListPicturesForm, PictureForm, RemoveOfferButton, RepriceForm, ReviewPriceButtons, ShareButton } from "./forms";
 import { ShopNav } from "./shop-nav";
 
 /** "Find it" can take a few minutes (web search, resumed up to 3 times): the Server Actions on this page need it. */
@@ -39,15 +42,20 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: t("title"), robots: { index: false, follow: false } };
 }
 
+type Props = PageProps<"/[locale]/shop">;
+
 const STATUS: Record<ShopRow["share"], "active" | "hidden" | "archived"> = { shared: "active", flagged: "hidden", unshared: "archived", none: "archived" };
 
-async function Content() {
+const pageHref = (q: string, page: number, bare: boolean) => ({ pathname: "/shop", query: { ...(q ? { q } : {}), ...(bare ? { picture: "none" } : {}), ...(page > 1 ? { page: String(page) } : {}) } });
+
+async function Content({ searchParams }: Pick<Props, "searchParams">) {
   await connection();
   await requireRole(authOptions, "admin");
-  const [rows, privateRows, switchOn, season, carry, t, format] = await Promise.all([adminShopItems(), adminPrivateWaiting(), photoGiftsSwitchOn(), getSeasonState(), elfShopCarryPending(), getTranslations("Shop"), getFormatter()]);
-  // Shared items whose routine price check is due (after the Jan 1 copy that is most of the shop, until the daily
-  // check has worked through it). Families see them; a gift is only secured after a fresh check (soft prices rule 7).
-  const due = rows.filter((r) => r.priceCheckDue).length;
+  const sp = await searchParams;
+  const q = (typeof sp.q === "string" ? sp.q : "").trim().slice(0, 60);
+  const bare = sp.picture === "none";
+  const wanted = /^\d{1,5}$/.test(String(sp.page)) ? Number(sp.page) : 1;
+  const [{ rows, page, pages, total, all, noPicture }, privateRows, switchOn, season, carry, t, format] = await Promise.all([adminShopPage({ q, page: wanted, noPicture: bare }), adminPrivateWaiting(), photoGiftsSwitchOn(), getSeasonState(), elfShopCarryPending(), getTranslations("Shop"), getFormatter()]);
   const today = isoDay(calendarDateIn(new Date()));
   return (
     <div className="flex flex-col gap-6">
@@ -104,19 +112,43 @@ async function Content() {
       <Card data-testid="shop-items">
         <h2 className="mb-1 text-lg font-semibold">{t("itemsTitle")}</h2>
         <p className="mb-3 text-sm text-muted" data-testid="shop-stays-note">{t("staysNote")}</p>
-        {due > 0 && (
-          <div className="mb-4">
-            <Alert>
-              <strong data-testid="shop-due-count" data-count={due}>{t("dueCount", { count: due })}</strong> {t("dueNote")}
-            </Alert>
-          </div>
+        {all > 0 && (
+          <form method="get" className="mb-4 flex flex-wrap items-end gap-3" data-testid="shop-search">
+            <TextField label={t("search")} name="q" maxLength={60} autoComplete="off" defaultValue={q} />
+            <Button type="submit" variant="secondary">
+              {t("searchGo")}
+            </Button>
+            <p className="py-3 text-sm text-muted" data-testid="shop-count">
+              {t("count", { count: total })}
+            </p>
+            {bare && <input type="hidden" name="picture" value="none" />}
+          </form>
         )}
+        {/* Owner 2026-12-26: gifts families see without a picture, so they can be given the right one. */}
+        {(noPicture > 0 || bare) && (
+          <p className="mb-4 font-semibold" data-testid="no-picture-count" data-count={noPicture}>
+            {t("picture.missing", { count: noPicture })}{" "}
+            <Link href={pageHref("", 1, !bare)} className="underline" data-testid="no-picture-link">
+              {t(bare ? "picture.showAll" : "picture.showMissing")}
+            </Link>
+          </p>
+        )}
+        {bare && <ListPicturesForm ids={rows.filter((r) => r.listPicture).map((r) => r.id)} />}
         {rows.length === 0 ? (
-          <p className="text-muted">{t("none")}</p>
+          <p className="text-muted">{all === 0 ? t("none") : bare && !q ? t("picture.allDone") : t("noMatch")}</p>
         ) : (
           <ul className="flex flex-col gap-6">
             {rows.map((r) => (
-              <li key={r.id} className="flex flex-col gap-2 border-t border-current/20 pt-4 first:border-0 first:pt-0" data-testid="shop-row" data-id={r.id} data-share={r.share} data-due={r.priceCheckDue ? "yes" : "no"}>
+              <li key={r.id} className="flex flex-col gap-2 border-t border-current/20 pt-4 first:border-0 first:pt-0" data-testid="shop-row" data-id={r.id} data-share={r.share}>
+                {r.photoUrl ? (
+                  // The picture families see, so a wrong one is easy to spot.
+                  // eslint-disable-next-line @next/next/no-img-element -- a small admin preview of our own stored file
+                  <img src={r.photoUrl} alt="" width={96} height={96} loading="lazy" className="size-24 rounded-lg bg-white object-contain" data-testid="shop-picture" />
+                ) : (
+                  <p className="font-semibold text-berry" data-testid="shop-no-picture">
+                    {t("picture.none")}
+                  </p>
+                )}
                 <p className="font-semibold">
                   {r.name}
                   {r.nameEs && <span className="font-normal text-muted"> · {r.nameEs}</span>}
@@ -129,11 +161,6 @@ async function Content() {
                   {t("kids", { count: r.kids })} · {r.ageGrade ? t(`ages.${r.ageGrade}` as "ages.unknown") : t("ages.unknown")} ·{" "}
                   {r.checkedAt ? t("checked", { date: format.dateTime(r.checkedAt, { dateStyle: "medium" }) }) : t("neverChecked")}
                 </p>
-                {r.priceCheckDue && (
-                  <p className="text-sm font-semibold" data-testid="shop-due">
-                    {t("dueRow")}
-                  </p>
-                )}
                 {r.flagReason && (
                   <Alert tone="error">
                     <span data-testid="shop-flag" data-reason={r.flagReason}>
@@ -204,10 +231,16 @@ async function Content() {
                 <div className="flex flex-wrap items-start gap-6">
                   <ShareButton id={r.id} status={STATUS[r.share]} />
                   {r.share === "shared" && <CheckNowButton id={r.id} />}
-                  <details className="text-sm" data-testid="shop-reprice-details" open={r.share === "flagged" || r.priceCheckDue}>
+                  <details className="text-sm" data-testid="shop-reprice-details" open={r.share === "flagged"}>
                     <summary className="cursor-pointer font-semibold">{t("repriceTitle")}</summary>
                     <div className="mt-2">
                       <RepriceForm id={r.id} seenPriceCents={r.priceCents} today={today} />
+                    </div>
+                  </details>
+                  <details className="text-sm" data-testid="shop-picture-details">
+                    <summary className="cursor-pointer font-semibold">{t(r.photoUrl ? "picture.change" : "picture.add")}</summary>
+                    <div className="mt-2">
+                      <PictureForm key={r.photoUrl ?? ""} id={r.id} listPicture={r.listPicture} />
                     </div>
                   </details>
                   {/* Barcode (docs/plans/upc-match.md): closed by default; the summary already says whether one is saved. */}
@@ -222,12 +255,27 @@ async function Content() {
             ))}
           </ul>
         )}
+        {pages > 1 && (
+          <nav className="mt-6 flex items-center gap-4 text-sm" aria-label={t("pageOf", { page, pages })} data-testid="shop-pages">
+            {page > 1 && (
+              <Link href={pageHref(q, page - 1, bare)} className="py-2 underline" data-testid="shop-prev">
+                {t("prev")}
+              </Link>
+            )}
+            <span>{t("pageOf", { page, pages })}</span>
+            {page < pages && (
+              <Link href={pageHref(q, page + 1, bare)} className="py-2 underline" data-testid="shop-next">
+                {t("next")}
+              </Link>
+            )}
+          </nav>
+        )}
       </Card>
     </div>
   );
 }
 
-export default async function ShopPage() {
+export default async function ShopPage({ searchParams }: Props) {
   const t = await getTranslations("Shop");
   return (
     <main className="mx-auto w-full max-w-4xl flex-1 p-6">
@@ -235,7 +283,7 @@ export default async function ShopPage() {
       <p className="mb-4 text-muted">{t("intro", { limit: SOFT_PRICE_AUTO_MOVE_BPS / 100 })}</p>
       <ShopNav current="shop" />
       <Suspense fallback={null}>
-        <Content />
+        <Content searchParams={searchParams} />
       </Suspense>
     </main>
   );

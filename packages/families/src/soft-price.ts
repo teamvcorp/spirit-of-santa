@@ -23,7 +23,7 @@
 import "server-only";
 import { z } from "zod";
 import { hitRateLimit } from "@repo/auth/rate-limit";
-import { AuditLog, connectDb, Item, PhotoGiftRequest, trusted, withTransaction } from "@repo/db";
+import { AuditLog, connectDb, Item, PhotoGiftRequest, trusted, WishListItem, withTransaction } from "@repo/db";
 import type { ITEM_STATUSES } from "@repo/db";
 import { normalizeObjectId } from "@repo/lib/ids";
 import {
@@ -37,15 +37,17 @@ import {
   SOFT_PRICE_LOOKUPS_PER_RUN,
   SOFT_PRICE_MAX_OFFERS,
 } from "@repo/lib/limits";
-import { isRetailerProductUrl, MAX_ONLINE_COST_CENTS, PRODUCT_URL_MAX, productKey as productKeyOf, RETAILER_IDS, type FavoriteFlagReason, type RetailerId } from "@repo/lib/photo-gifts";
+import { isRetailerProductUrl, MAX_ONLINE_COST_CENTS, PRODUCT_URL_MAX, productKey as productKeyOf, RETAILER_IDS, UNREADABLE_RETAILERS, type FavoriteFlagReason, type RetailerId } from "@repo/lib/photo-gifts";
+import { orderCheckSince } from "@repo/lib/order-reminder";
 import { checkOutcome, isCheckFresh, offersOfItem, softPrice, verdictFromReading, type CheckOutcome, type OfferIgnoredReason, type OfferRow, type OfferVerdict, type PriceBuffer, type SoftOffer } from "@repo/lib/soft-price";
 import { DAY_MS } from "@repo/lib/time";
 import { getPriceBuffer, photoGiftsSwitchOn } from "@repo/payments/settings";
-import { getHouseStoreId } from "@repo/stores/house-store";
+import { getHouseStoreId, platformStoreIds } from "@repo/stores/house-store";
 import { isDateFrozen } from "@repo/lib/season";
 import { getSeasonState } from "@repo/stores/season";
 import { recheckListing, type VisionMessagesClient } from "@repo/vision";
 import { settleItemRows } from "@repo/wishlists/engine";
+import { toBuyFilter } from "@repo/wishlists/order-list";
 
 const HOUR_MS = 3_600_000;
 export const FUNDING_FRESH_MS = SOFT_PRICE_FUNDING_FRESH_HOURS * HOUR_MS;
@@ -372,14 +374,16 @@ export async function priceChanged(itemId: string, now: Date): Promise<void> {
  *  The Snap a Gift switch OFF = no page reads at all (that is what the switch is for). Gifts that already exist are
  *  not harmed by it: in the open season a covered Elf Shop gift waits, visibly ("checking the price"), with its
  *  Christmas Magic on it; from the freeze on it is secured at its stored amount and an unfinished one can be paid up.
- *  2. ROUTINE: shared public items whose last check is older than FAVORITE_RECHECK_DAYS (oldest first), at most
- *     FAVORITE_RECHECK_PER_RUN items. Only while the season is open (nothing can be added otherwise).
+ *  2. BEFORE WE ORDER (owner 2026-12-26: "price check monthly before we order, that's all"): from the 21st of the month
+ *     (and in the December pay-up days) each gift on the order list is read once, so Fulfilment can say "the price is
+ *     now …" before we buy. Never gifts of UNREADABLE_RETAILERS: their pages always fail, and two failures hide a gift.
+ *     The rest of the shop is not re-read any more: a gift's price is checked when a child is ready to fund it (1).
  * One cap for both, in page reads (`lookups`), priority served first, and one time budget.
  * `itemIds` limits it (E2E on a shared dev database).
  */
 export async function runPriceChecks(
   now = new Date(),
-  { client, itemIds, lookups = SOFT_PRICE_LOOKUPS_PER_RUN, routineItems = FAVORITE_RECHECK_PER_RUN, timeBudgetMs = CHECK_TIME_BUDGET_MS }: { client?: VisionMessagesClient; itemIds?: string[]; lookups?: number; routineItems?: number; timeBudgetMs?: number } = {},
+  { client, itemIds, lookups = SOFT_PRICE_LOOKUPS_PER_RUN, routineItems = FAVORITE_RECHECK_PER_RUN, timeBudgetMs = CHECK_TIME_BUDGET_MS, routine: mode = "order" }: { client?: VisionMessagesClient; itemIds?: string[]; lookups?: number; routineItems?: number; timeBudgetMs?: number; /** "shop" = every shared gift older than FAVORITE_RECHECK_DAYS (no job asks for it; scripts/e2e do) */ routine?: "order" | "shop" } = {},
 ): Promise<PriceCheckTotals> {
   const totals: PriceCheckTotals = { checked: 0, priority: 0, lookups: 0, borrowed: 0, same: 0, up: 0, down: 0, flagged: 0, retry: 0, changed: 0, left: 0 };
   await connectDb();
@@ -400,8 +404,16 @@ export async function runPriceChecks(
     .select("_id")
     .lean<{ _id: unknown }[]>();
   const routineCap = Math.max(0, Math.min(Math.floor(routineItems) || 0, FAVORITE_RECHECK_PER_RUN));
+  const since = mode === "order" ? orderCheckSince(now, season.dates) : null;
+  const toBuy = since && routineCap > 0 ? await WishListItem.distinct("itemId", toBuyFilter(await platformStoreIds())) : [];
   const routine =
-    season.phase === "open" && routineCap > 0
+    toBuy.length > 0
+      ? await Item.find({ $and: [base, { _id: trusted({ $in: toBuy }) }], retailer: trusted({ $nin: [...UNREADABLE_RETAILERS] }), $or: [{ "soft.checkedAt": trusted({ $lt: since }) }, { "soft.checkedAt": null }] })
+          .sort({ "soft.checkedAt": 1, _id: 1 })
+          .limit(routineCap)
+          .select("_id")
+          .lean<{ _id: unknown }[]>()
+      : mode === "shop" && season.phase === "open" && routineCap > 0
       ? await Item.find({ ...base, privateForKidId: null, "favorite.source": trusted({ $exists: true }), "favorite.checkedAt": trusted({ $lt: new Date(now.getTime() - FAVORITE_RECHECK_DAYS * DAY_MS) }) })
           .sort({ "favorite.checkedAt": 1, _id: 1 })
           .limit(routineCap)

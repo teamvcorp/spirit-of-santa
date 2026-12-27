@@ -104,7 +104,7 @@ const due = (id: string) => Item.collection.updateOne({ _id: oid(id) }, { $set: 
 /** One run of the REAL daily job, limited to one item (shared dev DB). */
 const runFor = async (id: string) => {
   await due(id);
-  return runPriceChecks(new Date(), { client, itemIds: [id] });
+  return runPriceChecks(new Date(), { routine: "shop", client, itemIds: [id] });
 };
 const lastAudit = (id: string) => AuditLog.findOne({ action: "shop.recheck", targetId: oid(id) }).sort({ createdAt: -1, _id: -1 }).lean<{ details?: Record<string, unknown> }>();
 
@@ -270,15 +270,15 @@ try {
   await Item.collection.insertOne({ _id: OLD2, ...old, name: `Old Bell ${tag}`, priceCents: 1100, productUrl: lego("bell-price-1000"), productKey: productKey(lego("bell-price-1000")), favorite: { source: "request", checkedAt: eightDaysAgo(), failCount: 0 } });
   created.push(String(OLD), String(OLD2));
   check("an old one-link item is listed for the admin as ONE offer (no data script)", ((r) => r?.offers.length === 1 && r.offers[0]?.verdict === "ok" && r.confirmedCents === 1100)((await adminShopItems()).find((x) => x.id === String(OLD))));
-  const oldRun = await runPriceChecks(new Date(), { client, itemIds: [String(OLD)] });
+  const oldRun = await runPriceChecks(new Date(), { routine: "shop", client, itemIds: [String(OLD)] });
   const od = await itemOf(String(OLD));
   check("…the daily check reads its one page: +5% → $11.55, and it now stores its offer", oldRun.checked === 1 && oldRun.lookups === 1 && oldRun.up === 1 && od?.priceCents === 1155 && od.offers?.length === 1 && od.soft?.confirmedCents === 1100, JSON.stringify(oldRun));
-  const old2Run = await runPriceChecks(new Date(), { client, itemIds: [String(OLD2)] });
+  const old2Run = await runPriceChecks(new Date(), { routine: "shop", client, itemIds: [String(OLD2)] });
   check("an old item whose price parts are unknown fails CLOSED: hidden for the admin, no paid page read, price unchanged", old2Run.flagged === 1 && old2Run.lookups === 0 && ((x) => x?.status === "hidden" && x.priceCents === 1100 && x.soft?.flagReason === "no_valid_offer")(await itemOf(String(OLD2))), JSON.stringify(old2Run));
 
   // ── 6. A partner store's item is never touched ────────────────────────────────────────────────────────────────
   const pBefore = JSON.stringify(await Item.collection.findOne({ _id: PARTNER }));
-  const pRun = await runPriceChecks(new Date(), { client, itemIds: [String(PARTNER)] });
+  const pRun = await runPriceChecks(new Date(), { routine: "shop", client, itemIds: [String(PARTNER)] });
   const pOne = await checkItemPrice(String(PARTNER), { client });
   check("partner item: the daily job does not pick it, a direct check refuses it, no page is read", pRun.checked === 0 && pRun.lookups === 0 && pOne.lookups === 0 && pOne.outcome !== "price" && pOne.outcome !== "flag", JSON.stringify({ pRun, pOne }));
   check("partner item: offers can't be added, reviews refused", ((r) => !r.ok && r.error === "notFound")(await addOffer(admin.id, String(PARTNER), offerInput({ retailer: "walmart", productUrl: walmart("p-price-1000", 2), listPriceCents: 1000, seenPriceCents: 1000 }))) && ((r) => !r.ok)(await reviewFlaggedPrice(admin.id, String(PARTNER), { decision: "accept", seenPriceCents: 1000, seenPendingCents: 5500 })));

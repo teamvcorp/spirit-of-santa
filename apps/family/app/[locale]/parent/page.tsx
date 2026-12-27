@@ -273,7 +273,7 @@ async function Content() {
                         </Link>
                       </>
                     )}
-                    {snap.switchOn && snapStale.has(k.id) && <> · <span data-testid={`snap-stale-${k.id}`}>{snapT("dashboardConfirm")}</span></>}
+                    {snap.switchOn && snapStale.has(k.id) && <> · <Link href={`/parent/kids/${k.id}#snap`} className="underline underline-offset-4" data-testid={`snap-stale-${k.id}`}>{snapT("dashboardConfirm")}</Link></>}
                   </p>
                   {k.registered && (
                     <div className="mt-2 flex flex-wrap items-center gap-3">

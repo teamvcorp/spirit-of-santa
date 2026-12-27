@@ -12,7 +12,7 @@
     "message": "For grown-ups: link this browser"
   },
   "linkWhat": {
-    "message": "When your child taps the button, we get the link of the open page (without search words), and the present's name, price, picture address and barcode number if the page shows them, and which child is asking. Nothing is sent without that tap, and never the pages your child visits."
+    "message": "When your child taps the button, we get the link of the open page (without search words), and the present's name, price, picture address and barcode number if the page shows them, and which child is asking. Opening this window only signs this browser in. Nothing about the page is sent without that tap, and never a list of the pages your child visits."
   },
   "linkHow": {
     "message": "Nothing goes to the elves until you say yes in the parent area."

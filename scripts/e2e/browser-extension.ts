@@ -17,6 +17,7 @@ import { chromium, type CDPSession, type Page } from "playwright-core";
 import { hashSecret } from "@repo/auth/password";
 import { AuditLog, connectDb, ExtensionDevice, ExtensionLinkCode, Family, Kid, Lock, PageRequest, PhotoGiftRequest, PlatformSettings, RateLimit, Season, User } from "@repo/db";
 import { callerFromToken, linkBrowser, listBrowsers, makeLinkCode, newChallenge, newToken, unlinkBrowser } from "@repo/families/extension";
+import { cleanUpPageRequests } from "@repo/families/page-request-cleanup";
 import { parentPageRequests } from "@repo/families/page-requests";
 import { setSnapOptIn } from "@repo/families/photo-gifts";
 import { EXTENSION_IDS, extSignText, pageRequestsLock } from "@repo/lib/page-requests";
@@ -104,6 +105,8 @@ try {
   const link1 = await api("link", { code: await code(A, [mia]), publicKey: k.publicKey });
   const dev = String(link1.body.deviceId);
   check("answers are for our add-on only and never cached", link1.cors === ORIGIN && link1.cache === "no-store");
+  const repeat = await api("link", { code: "ABCD2345", publicKey: k.publicKey });
+  check("the answer got lost: the same key asks again and is still linked, once", repeat.body.deviceId === dev && (await ExtensionDevice.countDocuments({ familyId: A.familyId })) === 1);
   const otherOrigin = await api("challenge", { deviceId: dev }, { origin: "https://evil.example" });
   const pre = async (origin: string) => (await fetch(`${base}/api/ext/v1/requests`, { method: "OPTIONS", headers: { origin, "access-control-request-method": "POST" } })).status;
   check("a web page's origin is refused, also in the browser's own question first", otherOrigin.status === 403 && !otherOrigin.cors && (await pre("https://evil.example")) === 403 && (await pre(ORIGIN)) === 204);
@@ -119,6 +122,12 @@ try {
   const sent = await ask({ price: "$12.50" });
   const [w] = await waiting(mia);
   check("a request waits for the parent, marked as coming from this browser", sent.body.ok === true && sent.body.kind === "sent" && w?.source === "extension" && String(w.deviceId) === dev && w.page.priceCents === 1250 && (await PhotoGiftRequest.countDocuments({ kidId: mia })) === 0, JSON.stringify(sent.body));
+  const raw = await ExtensionDevice.collection.findOne({ _id: new mongoose.Types.ObjectId(dev) });
+  check("no exact time of use is kept beside the short sign-in", !raw?.updatedAt && (raw?.expiresAt as Date).getUTCMinutes() === 0 && (raw?.expiresAt as Date).getUTCSeconds() === 0, JSON.stringify([raw?.expiresAt, raw?.updatedAt]));
+  const amazon = [await ask({ url: "https://www.amazon.com/Toy-Boat/dp/B0ABCD1234/ref=sr_1_1", title: "Boat" }), await ask({ url: "https://www.amazon.com/Toy-Boat/dp/B0ABCD1234/ref=sr_1_3", title: "Boat" })];
+  check("one Amazon toy behind two links is asked for once", amazon[0]!.body.kind === "sent" && amazon[1]!.body.kind === "listed", JSON.stringify(amazon.map((r) => r.body)));
+  check("search words inside a link's path are refused", (await ask({ url: "https://www.barnesandnoble.com/s/gift%20for%20mia" })).body.error === "badLink" && (await ask({ url: "https://shop.com/search/my+words" })).body.error === "badLink");
+  await PageRequest.deleteMany({ kidId: mia });
   check("not for a brother this browser isn't linked for, or another family", (await ask({ kidId: leo })).status === 404 && (await ask({ kidId: zoe })).status === 404);
   const thing = [await ask({ url: "https://odd.shop/view.php", linkCut: true, title: "A" }), await ask({ url: "https://odd.shop/view.php", linkCut: true, title: "B" })];
   check("two pages whose links we had to cut the same are two requests", thing.every((r) => r.body.kind === "sent"), JSON.stringify(thing.map((r) => r.body)));
@@ -128,6 +137,9 @@ try {
   check("the add-on's token opens nothing on the site", page.status !== 500 && !pageText.includes(mia) && !pageText.includes("Red kite"));
   await ExtensionDevice.updateOne({ _id: dev }, { $set: { tokenExpiresAt: new Date(Date.now() - 1000) } });
   check("an old token stops working; signing in again helps", (await ask({ url: "https://tinytoys.shop/p/b" })).body.error === "token" && !!(await callerFromToken(await apiToken(dev, k.privateKey))));
+  await ExtensionDevice.updateOne({ _id: dev }, { $set: { tokenExpiresAt: new Date(Date.now() - 1000) } });
+  await cleanUpPageRequests(new Date(), { familyIds: [A.familyId] });
+  check("the daily job forgets old sign-ins", !(await ExtensionDevice.collection.findOne({ _id: new mongoose.Types.ObjectId(dev) }))?.tokenExpiresAt);
   await User.updateOne({ _id: A.id }, { $set: { status: "suspended" } });
   const sus = await newChallenge(dev, ip);
   const susToken = sus.ok ? await newToken({ deviceId: dev, challenge: sus.challenge, signature: signed(dev, sus.challenge, k.privateKey) }, ip) : sus;
@@ -156,6 +168,8 @@ try {
     "/toy/sizes": `<title>t</title>${ld({ "@type": "ProductGroup", name: "Bike", hasVariant: [{ "@type": "Product", name: "Bike small", offers: { price: "50", url: "/toy/sizes?variant=1" } }, { "@type": "Product", name: "Bike big", offers: { price: "80", priceCurrency: "USD", url: "/toy/sizes?variant=2" } }] })}`,
     "/toy/range": `<title>t</title>${ld({ "@type": ["Product"], name: "Doll", offers: { "@type": "AggregateOffer", lowPrice: 5, highPrice: 9 } })}`,
     "/toy/tags": `<title>t</title><meta property="og:type" content="product"><meta property="og:title" content="Tag Toy"><meta property="product:price:amount" content="7.00"><meta property="product:price:currency" content="USD">`,
+    "/toy/related": `<title>t</title>${ld([{ "@type": "Product", name: "Toy A", url: "/toy/a", gtin13: upc, offers: { price: 5 } }])}<meta property="og:title" content="Toy B"><h1>Toy B</h1>`,
+    "/collections/x/products/kite": `<title>t</title>${ld([{ "@type": "Product", name: "Doll", url: "/products/doll" }, { "@type": "Product", name: "LEGO&#174; Kite &amp; Co", url: "/products/kite", offers: { priceCurrency: "USD", priceSpecification: [{ price: 50, priceType: "https://schema.org/ListPrice" }, { price: 30 }] } }])}`,
     "/plain": `<title>Plain page</title><script type="application/ld+json">{broken</script><h1>Grandma's bears</h1>`,
   };
   const { readPage } = await import("../../apps/extension/src/page.ts");
@@ -218,6 +232,10 @@ try {
       is("reads the chosen size; no price when there are several", sizes.title === "Bike big" && sizes.price === "80" && range.price === "" && range.title === "Doll", JSON.stringify([sizes, range]));
       is("share tags, and a page that isn't a product", tags.title === "Tag Toy" && tags.price === "7.00" && tags.product && plain.title === "Grandma's bears" && !plain.product, JSON.stringify([tags, plain]));
 
+      const [related, kite] = [await read("/toy/related"), await read("/collections/x/products/kite")];
+      is("never takes the name or barcode of another toy on the page", related.title === "Toy B" && related.barcode === "" && related.price === "" && !related.product, JSON.stringify(related));
+      is("same present under a longer address; real price, readable name", kite.title === "LEGO® Kite & Co" && kite.price === "30" && kite.product, JSON.stringify(kite));
+
       /** Press the add-on's button on the shop tab, as a person does, and get its window. */
       const press = async (): Promise<Page> => {
         await shop.bringToFront();
@@ -263,7 +281,7 @@ try {
       let pop = await press();
       await screen(pop, "link");
       if (shots) await pop.screenshot({ path: path.join(shots, `ext-${channel}-1-link.png`), fullPage: true });
-      is("before linking it says what is sent and asks a grown-up", (await pop.locator("main").innerText()).includes("Nothing is sent without that tap"));
+      is("before linking it says what is sent and asks a grown-up", (await pop.locator("main").innerText()).includes("Nothing about the page is sent without that tap"));
       await pop.fill("#code", "WRONG234");
       await pop.click("button[type=submit]");
       await pop.locator('[role=alert][data-error="badCode"]').waitFor({ timeout: 30_000 });
@@ -291,6 +309,10 @@ try {
       await pop.click("button.big");
       await screen(pop, "listed");
       is("the same present again: already on its way, one request", (await waiting(leo)).length === 1);
+      await goShop("/search/gift%20for%20mia");
+      pop = await press();
+      await screen(pop, "no-page");
+      is("a search page: asks for a present's page, nothing to send", (await pop.locator("button.big").count()) === 0);
       await goShop("/plain");
       pop = await press();
       await screen(pop, "ask");

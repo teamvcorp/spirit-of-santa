@@ -2594,6 +2594,16 @@ dollars per gift, but let that amount be set and changed in admin".
 - Test: scripts/e2e/browser-monthly-order.ts <adminUrl> (any season; emails only printed).
 
 ## "Request from Santa": browser extension + pasted links (owner 2026-12-26, plan docs/plans/browser-extension.md; local branch browser-extension)
+**The add-on (2026-12-26, branch browser-addon):**
+- `apps/extension`: src/popup.ts (screens), src/api.ts (key, sign-in, calls), src/page.ts (`readPage`, runs in the shop's page), static/ (texts EN+ES,
+  icons), build.mjs → dist/dev (localhost:3010), dist/unpacked (live, loaded by hand), dist/store; `npm run package -w extension` = the zip.
+- API `apps/family/app/api/ext/v1/[op]/route.ts` (link, challenge, token, requests, unlink) → rules `packages/families/src/extension.ts`.
+- Parent page `/parent/browser` (code, linked browsers, `addonDevice` advice). Linked from /parent only once EXTENSION_STORE_LINKS is set.
+- `packages/lib/src/page-url.ts`: `cleanPageUrl`, import-free because the add-on ships the same file. Store ids: `EXTENSION_IDS` (page-requests.ts).
+- Review fixes (2026-12-26): `isProductPage` (page-url.ts) is asked by the add-on AND the server; page.ts takes product data only when it belongs to THIS page
+  (link, heading, or the only one without a link); a lost link answer is retried with the same key; one toy behind two links = `page.productKey`;
+  consent + linked browser re-checked inside the submit transaction; no exact time of use kept (day-rounded `expiresAt`, no updatedAt, daily job clears old sign-ins).
+- E2E `PW_CHROMIUM_ATTACH_TO_OTHER=1 … scripts/e2e/browser-extension.ts <familyUrl> [shots]` (real Chrome + Edge). Release: docs/plans/extension-release.md.
 - **Flow:** child asks from any https shop page → PageRequest "waiting" (no slot, no magic, admins can't see it) → parent approves
   → joins the Snap a Gift admin queue. Buying stays on PHOTO_GIFT_RETAILERS; add a store there when needed (owner).
 - **E1 (data) built:** @repo/lib/page-requests = every rule for page data: `cleanPageProduct` (the ONLY way to make a stored

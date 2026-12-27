@@ -47,3 +47,21 @@ export function cleanPageUrl(raw: unknown): { url: string; host: string } | null
   const url = `https://${host}${u.pathname}${query ? `?${query}` : ""}`;
   return url.length <= PRODUCT_URL_MAX ? { url, host } : null;
 }
+
+/** Last part of the path on pages that never show ONE product: a front page, search results, a cart, an account. */
+const NOT_A_PRODUCT_PAGE = new Set(["", "s", "search", "searchpage", "searchresults", "results", "cart", "basket", "checkout", "account", "login", "signin", "wishlist"]);
+/** Anywhere in the path = a search page, and the words after it may be a name ("/search/gift for mia"). */
+const SEARCH_PARTS = new Set(["search", "sch", "searchpage", "searchresults"]);
+
+/**
+ * May this CLEANED link be one product's page? Refused pages are never sent: the add-on asks this before it shows its
+ * button, the server asks it again. Barnes & Noble puts search words right in the path ("/s/words"); at other shops
+ * (Nordstrom) "/s/name/id" is a product, so that rule is for its address only.
+ */
+export function isProductPage(cleaned: string): boolean {
+  const u = new URL(cleaned);
+  const parts = u.pathname.toLowerCase().split("/").filter(Boolean);
+  if (parts.some((p) => SEARCH_PARTS.has(p)) || (parts[0] === "s" && /(?:^|\.)barnesandnoble\.com$/.test(u.hostname))) return false;
+  if (u.search) return true; // cleanPageUrl keeps product ids only
+  return !NOT_A_PRODUCT_PAGE.has((parts.at(-1) ?? "").replace(/\.[a-z]{2,5}$/, ""));
+}

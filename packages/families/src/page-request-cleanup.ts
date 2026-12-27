@@ -55,6 +55,10 @@ export async function cleanUpPageRequests(now = new Date(), { familyIds, seasonS
       console.error("[page-requests] expire failed (retried tomorrow):", e instanceof Error ? e.name : "unknown");
     }
   }
+  // Old sign-ins of linked browsers: their times would show when a child was online, so they don't stay.
+  for (const [at, hash] of [["tokenExpiresAt", "tokenHash"], ["challengeExpiresAt", "challengeHash"]] as const) {
+    await ExtensionDevice.updateMany({ ...scope, [at]: trusted({ $lte: now }) }, { $unset: { [at]: "", [hash]: "" } });
+  }
   const purged = (await PageRequest.deleteMany({ ...scope, status: trusted({ $ne: "waiting" }), purgeAt: trusted({ $lte: now }) })).deletedCount ?? 0;
   return { expired, purged, failed };
 }

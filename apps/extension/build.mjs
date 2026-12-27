@@ -6,7 +6,7 @@
  * Load by hand: chrome://extensions or edge://extensions → Developer mode → Load unpacked → pick the folder.
  */
 import { execFileSync } from "node:child_process";
-import { cpSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 
@@ -45,5 +45,12 @@ for (const [name, site, key] of [["dev", "http://localhost:3010", KEY], ["unpack
   cpSync(path.join(here, "static"), out, { recursive: true });
   writeFileSync(path.join(out, "js/apps/extension/src/config.js"), `export const SITE = ${JSON.stringify(site)};\n`);
   writeFileSync(path.join(out, "manifest.json"), `${JSON.stringify(manifest(site, key), null, 2)}\n`);
+}
+if (process.argv.includes("--zip")) {
+  // Windows' own tar writes real .zip files (Git Bash has another "tar" that can't, hence the full path).
+  const tar = process.platform === "win32" ? "C:/Windows/System32/tar.exe" : "bsdtar";
+  const zip = path.join(dist, `request-from-santa-${version}.zip`);
+  execFileSync(tar, ["-a", "-c", "-f", zip, "-C", path.join(dist, "store"), ...readdirSync(path.join(dist, "store"))], { stdio: "inherit" });
+  console.log(zip);
 }
 console.log(`add-on ${version} built: ${dist}`);

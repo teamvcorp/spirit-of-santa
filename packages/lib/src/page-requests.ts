@@ -14,7 +14,7 @@ import { z } from "zod";
 import { OBJECT_ID_RE } from "./ids.ts";
 import { MAX_KIDS_PER_FAMILY } from "./limits.ts";
 import { checkedBarcode, IMAGE_URL_MAX, isRetailerImageUrl, MAX_ONLINE_COST_CENTS, PHOTO_GIFT_TITLE_MAX, productKey, productUrlRetailer } from "./photo-gifts.ts";
-import { cleanPageUrl } from "./page-url.ts";
+import { cleanPageUrl, isProductPage } from "./page-url.ts";
 
 export { cleanPageUrl };
 
@@ -182,17 +182,6 @@ export type PageProduct = {
   imageUrl: string | null;
 };
 
-/** Last part of the path on pages that never show ONE product: search results, a cart, an account. */
-const NOT_A_PRODUCT_PAGE = new Set(["", "s", "search", "searchpage", "searchresults", "results", "cart", "basket", "checkout", "account", "login", "signin", "wishlist"]);
-
-/** A cleaned link to a shop's front page, search or cart: useless once its search words are gone, so it is refused. */
-function isProductPage(cleaned: string): boolean {
-  const u = new URL(cleaned);
-  if (u.search) return true; // cleanPageUrl keeps product ids only
-  const last = u.pathname.replace(/\/+$/, "").split("/").pop()!.toLowerCase().replace(/\.[a-z]{2,5}$/, "");
-  return !NOT_A_PRODUCT_PAGE.has(last);
-}
-
 /**
  * Does the CLEANED link still say which product it is? Not when we dropped something from "shop.com/view.php?thing=12":
  * two different toys then look the same, so such a link must not be used to answer "you already asked for this".
@@ -201,7 +190,8 @@ export function linkNamesProduct(raw: string, cleaned: string, cut = false): boo
   const u = new URL(cleaned);
   let dropped = true;
   try {
-    dropped = cut || new URL(raw.trim()).search !== "";
+    const r = new URL(raw.trim());
+    dropped = cut || r.search !== "" || r.hash !== ""; // "shop.com/#/p/12": some shops keep the product after the #
   } catch {
     // not readable: treat as "something was dropped"
   }

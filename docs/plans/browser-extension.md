@@ -175,7 +175,10 @@ lists iPhone Safari as not supporting it, so pasting stays the main way.
 - **E3 Parent approval and handoff** to the admin queue; notifications (page + existing daily email).
 - **E4 Paste a link** on the child page. Useful by itself, before any store approves the extension.
 - **E5 Extension:** `apps/extension`, English + Spanish, Chrome + Edge.
-- **E6 Release:** legal text, store listings (unlisted first), your own family as testers, then public.
+  **E2 + E5 DONE 2026-12-26** (branch browser-addon). Different from this plan: one permission fewer (no `storage`); `/profiles` is part of
+  `/token`; the present's name and shop are always shown before the tap; same switch and parent consent as Snap a Gift; the parent page
+  tells phones to paste a link and Safari/Firefox to get Chrome or Edge. Chrome and Edge behaved the same in every test.
+- **E6 Release** (steps and texts: extension-release.md): legal text, store listings (unlisted first), your own family as testers, then public.
 
 The owner does: Chrome Web Store account (one-time fee, 2-step verification) and Microsoft Partner Center account (no
 registration fee); lawyer review; switching it on. Chrome says most reviews take a few days, sometimes a few weeks;

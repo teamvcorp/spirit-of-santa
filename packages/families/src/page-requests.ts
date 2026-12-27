@@ -14,11 +14,11 @@ import "server-only";
 import { z } from "zod";
 import { ownFamilyId, type Parent } from "@repo/auth/family-owner";
 import { ipKey, takeRateLimit } from "@repo/auth/rate-limit";
-import { AuditLog, connectDb, type DbSession, ensureLock, Item, Kid, PageRequest, PhotoGiftRequest, ShopCandidate, takeLock, trusted, WishListItem, withTransaction } from "@repo/db";
+import { AuditLog, connectDb, type DbSession, ensureLock, ExtensionDevice, Item, Kid, PageRequest, PhotoGiftRequest, ShopCandidate, takeLock, trusted, WishListItem, withTransaction } from "@repo/db";
 import { normalizeObjectId } from "@repo/lib/ids";
 import { PAGE_REQUEST_MAX_WAITING, PAGE_REQUEST_PER_FAMILY_DAY, PAGE_REQUEST_PER_IP_DAY, PAGE_REQUEST_PER_KID_DAY, PAGE_REQUEST_RETENTION_DAYS } from "@repo/lib/limits";
 import { cleanPageProduct, cleanPageText, pageRequestInputSchema, linkNamesProduct, pageRequestsLock, titleFromUrl, type PageProduct, type PageRequestSource } from "@repo/lib/page-requests";
-import { PHOTO_AI_NAME_MAX, PHOTO_GIFT_TITLE_MAX, productUrlRetailer, snapSeason, type PhotoAiAgeGrade } from "@repo/lib/photo-gifts";
+import { hasCurrentSnapConsent, PHOTO_AI_NAME_MAX, PHOTO_GIFT_TITLE_MAX, productUrlRetailer, snapSeason, type PhotoAiAgeGrade } from "@repo/lib/photo-gifts";
 import { DAY_MS } from "@repo/lib/time";
 import { getHouseStoreId } from "@repo/stores/house-store";
 import { getSeasonState } from "@repo/stores/season";
@@ -52,10 +52,10 @@ async function shopItemFor(page: PageProduct, seasonYear: number): Promise<{ id:
  * Is this present already on its way for this child, by barcode or by link? `url` = null when the cleaned link no
  * longer says which product it is (linkNamesProduct): then only the barcode can answer.
  */
-async function alreadyOnItsWay(kidId: string, seasonYear: number, { url, upc }: { url: string | null; upc: string | null }): Promise<boolean> {
-  const same = [...(url ? [{ "page.url": url }] : []), ...(upc ? [{ "page.upc": upc }] : [])];
+async function alreadyOnItsWay(kidId: string, seasonYear: number, { url, key, upc }: { url: string | null; key: string | null; upc: string | null }): Promise<boolean> {
+  const same = [...(url ? [{ "page.url": url }] : []), ...(key ? [{ "page.productKey": key }] : []), ...(upc ? [{ "page.upc": upc }] : [])];
   if (same.length > 0 && (await PageRequest.exists({ kidId, seasonYear, status: "waiting", $or: same }))) return true;
-  return alreadyAsked(kidId, seasonYear, upc ?? "", url ? { url } : {});
+  return alreadyAsked(kidId, seasonYear, upc ?? "", { ...(url ? { url } : {}), key });
 }
 
 /** Is the shop's own toy (same store link or barcode) on this child's list already? For the parent's yes. */
@@ -117,14 +117,19 @@ export async function submitPageRequest(
   const priceCents = page.priceCents; // only what the PAGE said: the parent reads it as such (our list's price may be old)
   const imageUrl = page.imageUrl ?? known?.imageUrl ?? null;
 
+  const named = linkNamesProduct(parsed.data.url, page.url, parsed.data.linkCut);
   const lock = pageRequestsLock(fid);
   await ensureLock(lock);
   return withTransaction(async (session): Promise<PageRequestResult> => {
     // The lock makes "is it there already?" + "save it" one step for this family, and a child being deleted waits.
     await takeLock(lock, session);
-    if (!(await ownKid(parent, kidId, session))) return { ok: false, error: "notFound" };
+    // Again, now that nobody else can change them: the child, the parent's permission and the linked browser.
+    const again = await ownKid(parent, kidId, session);
+    if (!again) return { ok: false, error: "notFound" };
+    if (!hasCurrentSnapConsent(again.kid.photoGifts)) return { ok: false, error: "off" };
+    if (deviceId && !(await ExtensionDevice.exists({ _id: deviceId, familyId: fid, kidIds: kidId }).session(session))) return { ok: false, error: "notFound" };
     if (await PageRequest.exists({ kidId, clientRequestId: parsed.data.clientRequestId }).session(session)) return { ok: true, kind: "sent" };
-    if (await alreadyOnItsWay(kidId, win.seasonYear, { url: linkNamesProduct(parsed.data.url, page.url, parsed.data.linkCut) ? page.url : null, upc: page.upc })) return { ok: true, kind: "listed" };
+    if (await alreadyOnItsWay(kidId, win.seasonYear, named ? { url: page.url, key: page.productKey, upc: page.upc } : { url: null, key: null, upc: page.upc })) return { ok: true, kind: "listed" };
     if ((await PageRequest.countDocuments({ kidId, status: "waiting" }).session(session)) >= PAGE_REQUEST_MAX_WAITING) return { ok: false, error: "tooManyWaiting" };
     const [r] = await PageRequest.create(
       [
@@ -200,7 +205,7 @@ export async function decidePageRequest(parent: Parent, rawId: string, raw: unkn
       const p = row.page;
       // While the link waited, the child may have scanned the same toy or added it from the shop. We buy with real
       // money, so never twice. (The link itself was checked when it was sent.)
-      if ((p.upc && (await alreadyAsked(kidId, row.seasonYear, p.upc, { session }))) || (await toyOnList(kidId, row.seasonYear, p, session))) return { ok: false, error: "already" };
+      if ((await alreadyAsked(kidId, row.seasonYear, p.upc ?? "", { key: p.productKey, session })) || (await toyOnList(kidId, row.seasonYear, p, session))) return { ok: false, error: "already" };
       const known = p.productKey ? await ShopCandidate.findById(p.productKey).select("ageGrade priceCents").session(session).lean<{ ageGrade?: PhotoAiAgeGrade; priceCents?: number }>() : null;
       const retailer = productUrlRetailer(p.url);
       const [made] = await PhotoGiftRequest.create(
@@ -211,7 +216,7 @@ export async function decidePageRequest(parent: Parent, rawId: string, raw: unkn
             seasonYear: row.seasonYear,
             status: "pending_admin",
             ai: { category: "other", screenPhoto: false, brand: "", productName: cleanPageText(title, PHOTO_AI_NAME_MAX), visibleIdentifiers: [], ...(p.upc ? { upc: p.upc } : {}), ageGrade: known?.ageGrade ?? "unknown", confidence: "high" },
-            page: { url: p.url, host: p.host, ...(p.priceCents ? { priceCents: p.priceCents } : {}) },
+            page: { url: p.url, host: p.host, ...(p.productKey ? { productKey: p.productKey } : {}), ...(p.priceCents ? { priceCents: p.priceCents } : {}) },
             ...(retailer ? { search: { at: now, outcome: "ok", candidates: [{ retailer, url: p.url, title, priceCents: p.priceCents ?? known?.priceCents ?? null, imageUrl: p.imageUrl ?? null, inStock: null }] } } : {}),
           },
         ],

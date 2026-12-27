@@ -84,8 +84,8 @@ export function snapMatchGate(upc: string): FavoriteGate {
  * (A gift the parent removed again does not count: its wish row is no longer in a list status.)
  * Rides the existing `{ kidId, seasonYear, status }` index: no new index.
  */
-export async function alreadyAsked(kidId: string, seasonYear: number, upc: string, { url, session = null }: { /** or: this very page */ url?: string; session?: DbSession | null } = {}): Promise<boolean> {
-  const same = [...(upc ? [{ "ai.upc": upc }] : []), ...(url ? [{ "page.url": url }] : [])];
+export async function alreadyAsked(kidId: string, seasonYear: number, upc: string, { url, key, session = null }: { /** or: this very page */ url?: string; /** or: the same product at one of our stores (one toy has many links) */ key?: string | null; session?: DbSession | null } = {}): Promise<boolean> {
+  const same = [...(upc ? [{ "ai.upc": upc }] : []), ...(url ? [{ "page.url": url }] : []), ...(key ? [{ "page.productKey": key }] : [])];
   if (same.length === 0) return false;
   const rows = await PhotoGiftRequest.find({ kidId, seasonYear, $or: same, status: trusted({ $in: [...PHOTO_GIFT_OPEN_STATUSES, "added"] }) })
     .limit(20)

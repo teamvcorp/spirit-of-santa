@@ -66,6 +66,16 @@ target of type "tab"). `Extensions.getStorageItems` failed ("No associated brows
 Limits of the proof: the action was triggered by the test protocol, not a hand click, and the server was on this computer,
 not our HTTPS site. Check both by hand in E5.
 
+## Phones (searched 2026-12-26; news and blog pages, not official ones)
+Chrome on iPhone/iPad has no add-ons. Edge on iPhone allows only a short list picked by Microsoft, behind a setting
+(https://www.ghacks.net/2025/07/03/microsoft-edge-for-ios-now-lets-you-install-extensions/). So a phone is sent to "Paste a link",
+never told to download a browser. Safari add-ons are sold inside App Store apps: needs a Mac and a paid Apple account; not planned.
+
+## Learned while building (E5)
+- No `storage` permission needed: the key lives in IndexedDB, the token in the window's memory, the last child in localStorage.
+- Playwright sees an add-on's window only with PW_CHROMIUM_ATTACH_TO_OTHER=1.
+- A preflight request can't follow a redirect: use https://www.spiritofsanta.com, not the short address.
+
 ## Not confirmed: check before release
 1. Edge gives the store version its own id (then both ids go on the allow list).
 2. Microsoft Family Safety rules for extensions on child accounts.

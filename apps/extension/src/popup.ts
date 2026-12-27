@@ -2,7 +2,7 @@
  * "Request from Santa": the add-on's window. Three screens: link this browser → pick a child and send → the answer.
  * Page text is only ever put on screen with textContent, never as HTML, so a shop's page can't inject anything here.
  */
-import { cleanPageUrl } from "../../../packages/lib/src/page-url.ts";
+import { cleanPageUrl, isProductPage } from "../../../packages/lib/src/page-url.ts";
 import { forgetLink, link, savedLink, sendRequest, signIn, unlink, type Kid } from "./api.ts";
 import { SITE } from "./config.ts";
 import { readPage, type RawPage } from "./page.ts";
@@ -44,8 +44,8 @@ function linkScreen(note = "") {
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     go.disabled = true;
-    const r = await link(code.value);
-    if (r.ok) return start();
+    const r = await link(code.value).catch(() => ({ ok: false, error: "other" }) as const);
+    if (r.ok) return void begin();
     go.disabled = false;
     fail(box, r.error);
   });
@@ -59,7 +59,7 @@ async function openPage(): Promise<{ raw: RawPage; url: string; host: string } |
     if (tab?.id === undefined) return null;
     const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: readPage });
     const clean = r?.result && cleanPageUrl(r.result.url);
-    return clean && clean.host !== new URL(SITE).hostname ? { raw: r.result!, ...clean } : null;
+    return clean && isProductPage(clean.url) && clean.host !== new URL(SITE).hostname ? { raw: r.result!, ...clean } : null;
   } catch {
     return null;
   }
@@ -78,10 +78,10 @@ function unlinkButton(l: Linked) {
     }
     b.disabled = true;
     const r = await unlink(l);
-    // Offline: keep the link, or the parent's list would still show this browser as linked.
-    if (!r.ok && r.error === "offline") {
+    // Our server didn't do it: keep the link, or the parent's list would still show this browser as linked.
+    if (!r.ok && r.error !== "unlinked") {
       b.disabled = false;
-      b.textContent = errorText("offline");
+      b.textContent = errorText(r.error);
       return;
     }
     await forgetLink();
@@ -108,7 +108,7 @@ function askScreen(l: Linked, kids: Kid[], page: NonNullable<Awaited<ReturnType<
     go.disabled = true;
     const { title, price, currency, image, barcode, url } = page.raw;
     // Only the CLEANED link leaves the browser; linkCut says that something was dropped, never what.
-    const r = await sendRequest(l, { kidId, clientRequestId, url: page.url, linkCut: new URL(url).search !== "", title, price, currency, image, barcode });
+    const r = await sendRequest(l, { kidId, clientRequestId, url: page.url, linkCut: new URL(url).search !== "" || new URL(url).hash !== "", title, price, currency, image, barcode });
     if (!r.ok) {
       if (r.error === "unlinked") return lostLink();
       go.disabled = false;
@@ -133,7 +133,10 @@ async function start() {
   if (!me.ok) {
     if (me.error === "unlinked") return lostLink();
     const again = el("button", { type: "button" }, t("tryAgain"));
-    again.addEventListener("click", start);
+    again.addEventListener("click", () => {
+      again.disabled = true; // a second sign-in at the same moment would spoil the first
+      void begin();
+    });
     return show("error", t("oops"), p(errorText(me.error)), again);
   }
   if (me.kids.length === 0) return show("no-kids", t("oops"), p(t("error_off")), unlinkButton(l));
@@ -141,6 +144,9 @@ async function start() {
   askScreen(l, me.kids, page);
 }
 
+/** Something unexpected (the browser's storage is broken or full): say so instead of showing "…" for ever. */
+const begin = () => start().catch(() => show("error", t("oops"), p(errorText("other"))));
+
 document.documentElement.lang = t("lang");
 document.title = t("name");
-void start();
+void begin();

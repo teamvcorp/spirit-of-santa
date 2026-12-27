@@ -10,7 +10,16 @@ export function readPage(): RawPage {
   type Obj = Record<string, unknown>;
   const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
   const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : v == null ? [] : [v]);
-  const text = (v: unknown, max: number) => (typeof v === "string" || typeof v === "number" ? String(v).replace(/\s+/g, " ").trim().slice(0, max) : "");
+  /** "Barbie &amp; Ken" in product data → "Barbie & Ken". DOMParser runs no scripts and loads nothing. */
+  const decode = (s: string) => {
+    if (!/&#?\w{2,8};/.test(s)) return s;
+    try {
+      return new DOMParser().parseFromString(s.replace(/</g, "&lt;"), "text/html").documentElement.textContent ?? s;
+    } catch {
+      return s;
+    }
+  };
+  const text = (v: unknown, max: number) => (typeof v === "string" || typeof v === "number" ? decode(String(v).slice(0, 5000)).replace(/\s+/g, " ").trim().slice(0, max) : "");
   const meta = (...names: string[]) => {
     for (const n of names) {
       const c = document.querySelector<HTMLMetaElement>(`meta[property="${n}"], meta[name="${n}"]`)?.content.trim();
@@ -19,11 +28,13 @@ export function readPage(): RawPage {
     return "";
   };
   const has = (o: Obj, type: RegExp) => list(o["@type"]).some((t) => typeof t === "string" && type.test(t));
-  const herePath = location.pathname.replace(/\/+$/, "");
+  // The last part of the path is enough: "/collections/toys/products/a" and "/products/a" are the same present.
+  const lastPart = (path: string) => path.replace(/\/+$/, "").split("/").pop()!.toLowerCase();
+  const here = lastPart(location.pathname);
   const isHere = (u: unknown) => {
     try {
       const x = new URL(String(u), location.href);
-      return x.pathname.replace(/\/+$/, "") === herePath && (x.search === "" || x.search === location.search);
+      return here !== "" && lastPart(x.pathname) === here && (x.search === "" || x.search === location.search);
     } catch {
       return false;
     }
@@ -46,8 +57,13 @@ export function readPage(): RawPage {
     }
   }
   const offersOf = (p: Obj) => list(p.offers).filter(isObj);
-  const atThisPage = (p: Obj) => [p.url, p["@id"], ...offersOf(p).map((o) => o.url)].some((u) => u != null && isHere(u));
-  const main = found.find(atThisPage) ?? found[0];
+  const linksOf = (p: Obj) => [p.url, p["@id"], ...offersOf(p).map((o) => o.url)].filter((u) => u != null);
+  const atThisPage = (p: Obj) => linksOf(p).some(isHere);
+  // Pages also describe OTHER toys ("you may also like"), and some keep the last page's data. Taking the wrong one would
+  // send its name and barcode. So: the product that links to this page, else the one named like this page's heading,
+  // else a single product that doesn't say it lives elsewhere, else none (the share tags are used).
+  const heading = text(document.querySelector("h1")?.textContent, 300).toLowerCase();
+  const main = found.find(atThisPage) ?? found.find((p) => heading !== "" && text(p.name, 300).toLowerCase() === heading) ?? (found.length === 1 && linksOf(found[0]!).length === 0 ? found[0] : undefined);
   // Sizes and colours: the one this page shows, if the shop says which.
   const p = (main && list(main.hasVariant).filter(isObj).find(atThisPage)) ?? main;
 
@@ -58,7 +74,8 @@ export function readPage(): RawPage {
     // One clear price only. Different prices for different sizes or sellers = no price (better none than a wrong one).
     const prices = new Set<string>();
     for (const o of offersOf(p)) {
-      const spec = list(o.priceSpecification).find(isObj);
+      // Not the crossed-out price.
+      const spec = list(o.priceSpecification).filter(isObj).find((s) => !/ListPrice|SRP|MSRP|Strikethrough/i.test(text(s.priceType, 100)));
       const one = has(o, /AggregateOffer$/) ? (text(o.lowPrice, 40) === text(o.highPrice, 40) ? o.lowPrice : "") : (o.price ?? spec?.price);
       prices.add(text(one, 40));
       currency ||= text(o.priceCurrency ?? spec?.priceCurrency, 10);
@@ -85,6 +102,6 @@ export function readPage(): RawPage {
     currency: text(currency, 10),
     image: image.length <= 1000 ? image : "",
     barcode,
-    product: !!p || /product/i.test(meta("og:type")) || !!document.querySelector('[itemtype$="/Product"]'),
+    product: !!p || /product/i.test(meta("og:type")) || !!document.querySelector('[itemtype$="/Product"], #productTitle'), // #productTitle = Amazon, which has no product data
   };
 }

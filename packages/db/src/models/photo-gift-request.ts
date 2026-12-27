@@ -151,6 +151,8 @@ const photoGiftRequestSchema = new Schema(
         {
           url: { type: String, required: true, maxlength: 500, validate: { validator: (v: unknown) => cleanPageUrl(v)?.url === v, message: "link is not in its cleaned form" } },
           host: { type: String, required: true, maxlength: 253 },
+          /** Our own stores only: finds the same toy behind another link. */
+          productKey: { type: String, maxlength: 520 },
           priceCents: { ...centsField(false), min: 1 },
         },
         { _id: false },

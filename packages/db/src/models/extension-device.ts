@@ -74,11 +74,12 @@ const extensionDeviceSchema = new Schema(
     tokenHash: secretHash,
     tokenExpiresAt: Date,
     lastUsedOn: { type: String, match: /^\d{4}-\d{2}-\d{2}$/ },
-    /** Moved forward on use; EXTENSION_DEVICE_IDLE_DAYS without use → deleted (TTL). */
+    /** A day's start, never a time of use. Moved forward on use; EXTENSION_DEVICE_IDLE_DAYS without use → deleted (TTL). */
     expiresAt: { type: Date, required: true },
     revokedAt: Date,
   },
-  { timestamps: true, versionKey: false },
+  // No updatedAt: it would be the exact time of last use.
+  { timestamps: { createdAt: true, updatedAt: false }, versionKey: false },
 );
 extensionDeviceSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 extensionDeviceSchema.index({ familyId: 1, createdAt: 1 }); // the parent's list, per-family cap, erase

@@ -31,13 +31,16 @@ import {
 } from "@repo/lib/limits";
 import { extCodeInputSchema, extSignText, LINK_CODE_ALPHABET, LINK_CODE_LENGTH, normalizeLinkCode, pageRequestsLock, type ExtensionDeviceLabel } from "@repo/lib/page-requests";
 import { hasCurrentSnapConsent, type SnapConsentRecord } from "@repo/lib/photo-gifts";
-import { calendarDateIn, isoDay } from "@repo/lib/season";
+import { calendarDateIn, isoDay, startOfDayInZone } from "@repo/lib/season";
 import { DAY_MS } from "@repo/lib/time";
 
 const MINUTE_MS = 60_000;
 const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 const codeHash = (code: string) => createHmac("sha256", sessionPurposeKey("sos/ext-link-code/v1")).update(code).digest("hex");
-const idleUntil = (now: Date) => new Date(now.getTime() + EXTENSION_DEVICE_IDLE_DAYS * DAY_MS);
+/** The START of a day, so the row never tells at what time the browser was used (+1: at least the full number of days). */
+const idleUntil = (now: Date) => startOfDayInZone(isoDay(calendarDateIn(new Date(now.getTime() + (EXTENSION_DEVICE_IDLE_DAYS + 1) * DAY_MS))));
+/** Linked browsers that still count. An expired row may wait for its automatic deletion and must not fill a place. */
+const linkedCount = (familyId: string, now: Date, session: DbSession) => ExtensionDevice.countDocuments({ familyId, expiresAt: trusted({ $gt: now }) }).session(session);
 
 /** Of these children, the ones the add-on may ask for: this family's, registered, Snap a Gift on (current wording). */
 async function allowedKids(familyId: string, kidIds: string[], session?: DbSession): Promise<{ id: string; displayName: string }[]> {
@@ -65,7 +68,7 @@ export async function makeLinkCode(parent: Parent, raw: unknown, now = new Date(
   return withTransaction(async (session): Promise<LinkCodeResult> => {
     await takeLock(lock, session);
     if ((await allowedKids(fid, kidIds, session)).length !== kidIds.length) return { ok: false, error: "kids" };
-    if ((await ExtensionDevice.countDocuments({ familyId: fid }).session(session)) >= EXTENSION_DEVICES_PER_FAMILY) return { ok: false, error: "tooMany" };
+    if ((await linkedCount(fid, now, session)) >= EXTENSION_DEVICES_PER_FAMILY) return { ok: false, error: "tooMany" };
     await ExtensionLinkCode.deleteMany({ familyId: fid }, { session });
     await ExtensionLinkCode.create([{ familyId: fid, createdByUserId: parent.id, kidIds, label, codeHash: codeHash(code), expiresAt: new Date(now.getTime() + EXTENSION_CODE_MINUTES * MINUTE_MS) }], { session });
     return { ok: true, code };
@@ -116,7 +119,15 @@ export async function linkBrowser(input: { code: string; publicKey: { x: string;
   if (!code || !publicKeyOf(input.publicKey)) return { ok: false, error: "badCode" };
   const match = { codeHash: codeHash(code), expiresAt: trusted({ $gt: now }) };
   const found = await ExtensionLinkCode.findOne(match).select("familyId").lean<{ familyId: unknown }>();
-  if (!found) return { ok: false, error: "badCode" };
+  if (!found) {
+    // The add-on's window closed (or the internet dropped) before our answer arrived: the code is used up, but the
+    // browser IS linked. The same new key within the code's lifetime gets the same answer again. Safe without a code: a
+    // device id alone opens nothing, only the owner of the private key can sign in with it.
+    const mine = await ExtensionDevice.findOne({ "publicKey.x": input.publicKey.x, "publicKey.y": input.publicKey.y, createdAt: trusted({ $gt: new Date(now.getTime() - EXTENSION_CODE_MINUTES * MINUTE_MS) }) }).select("_id").lean<{ _id: unknown }>();
+    if (!mine) return { ok: false, error: "badCode" };
+    await attempt.undo();
+    return { ok: true, deviceId: String(mine._id) };
+  }
   const fid = String(found.familyId);
   const lock = pageRequestsLock(fid);
   await ensureLock(lock);
@@ -129,7 +140,7 @@ export async function linkBrowser(input: { code: string; publicKey: { x: string;
     if (!(await activeParent(by, fid, session))) return { ok: false, error: "badCode" };
     const kids = await allowedKids(fid, row.kidIds.map(String), session);
     if (kids.length === 0) return { ok: false, error: "badCode" };
-    if ((await ExtensionDevice.countDocuments({ familyId: fid }).session(session)) >= EXTENSION_DEVICES_PER_FAMILY) return { ok: false, error: "tooMany" };
+    if ((await linkedCount(fid, now, session)) >= EXTENSION_DEVICES_PER_FAMILY) return { ok: false, error: "tooMany" };
     const [d] = await ExtensionDevice.create([{ familyId: fid, linkedByUserId: by, kidIds: kids.map((k) => k.id), label: row.label, publicKey: input.publicKey, expiresAt: idleUntil(now) }], { session });
     await AuditLog.create([{ actorUserId: by, action: "extension.link", targetType: "extension_device", targetId: String(d!._id), details: { kids: kids.length } }], { session });
     return { ok: true, deviceId: String(d!._id) };

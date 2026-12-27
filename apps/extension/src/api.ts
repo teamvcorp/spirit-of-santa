@@ -27,6 +27,8 @@ function store<T>(mode: IDBTransactionMode, work: (s: IDBObjectStore) => IDBRequ
   });
 }
 export const savedLink = () => store<Link | undefined>("readonly", (s) => s.get("me"));
+/** A key made for a link that isn't finished: this window closes on any click outside it, even while we wait. */
+const pendingKey = () => store<{ pair: CryptoKeyPair; madeAt: number } | undefined>("readonly", (s) => s.get("pending"));
 export const forgetLink = () => store("readwrite", (s) => s.delete("me"));
 
 // ── Calls ───────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -52,10 +54,16 @@ const b64url = (b: ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(b)
 
 /** The parent's one-time code → this browser is linked. */
 export async function link(code: string): Promise<Answer> {
-  const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
+  // Saved BEFORE we ask, and used again on the next try: if the answer got lost, our server recognises the key.
+  const old = await pendingKey();
+  const pair = old && Date.now() - old.madeAt < 10 * 60_000 ? old.pair : await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
+  if (pair !== old?.pair) await store("readwrite", (s) => s.put({ pair, madeAt: Date.now() }, "pending"));
   const { x, y } = await crypto.subtle.exportKey("jwk", pair.publicKey);
   const r = await call<{ deviceId: string }>("link", { code, publicKey: { x, y } });
-  if (r.ok) await store("readwrite", (s) => s.put({ key: pair.privateKey, deviceId: r.deviceId } satisfies Link, "me"));
+  if (r.ok) {
+    await store("readwrite", (s) => s.put({ key: pair.privateKey, deviceId: r.deviceId } satisfies Link, "me"));
+    await store("readwrite", (s) => s.delete("pending")); // the next link gets a key of its own
+  }
   return r;
 }
 

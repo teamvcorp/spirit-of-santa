@@ -113,7 +113,7 @@ export function readPage(): RawPage {
   const picture = list(p?.image)[0];
   let image = "";
   try {
-    const src = text(isObj(picture) ? (picture.url ?? picture.contentUrl) : picture, 2000) || meta("og:image");
+    const src = text(isObj(picture) ? (picture.url ?? picture.contentUrl) : picture, 2000) || meta("og:image") || (document.querySelector<HTMLImageElement>("#landingImage")?.src ?? "");
     if (src) image = new URL(src, location.href).href;
   } catch {
     // no usable picture address
@@ -122,9 +122,11 @@ export function readPage(): RawPage {
   const h1 = text(document.querySelector("h1")?.textContent, 300);
   const og = text(meta("og:title"), 300);
   const shareTitle = h1 !== "" && og.toLowerCase().startsWith(h1.toLowerCase()) ? h1 : og;
+  // Amazon has no share tags, and its first heading is a general one ("Product summary…"): it marks the name itself.
+  const amazonName = text(document.querySelector("#productTitle")?.textContent, 300);
   return {
     url: location.href,
-    title: text(p?.name, 300) || text(main?.name, 300) || shareTitle || text(document.querySelector("h1")?.textContent, 300) || text(document.title, 300),
+    title: text(p?.name, 300) || text(main?.name, 300) || amazonName || shareTitle || text(document.querySelector("h1")?.textContent, 300) || text(document.title, 300),
     price: text(price, 40),
     currency: text(currency, 10),
     image: image.length <= 1000 ? image : "",

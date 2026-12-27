@@ -173,6 +173,7 @@ try {
     "/ip/Whack-Game/14062453718": `<title>t</title><meta property="og:type" content="product.item"><meta property="og:title" content="Whack Game - Walmart.com"><h1>Whack Game</h1><span itemprop="price" data-seo-id="hero-price">Now $24.97</span><span itemprop="price">$9.00</span><script id="__NEXT_DATA__" type="application/json">${JSON.stringify({ props: { pageProps: { initialData: { data: { product: { usItemId: "14062453718", upc } } } } } })}</script>`,
     "/ip/Other/999": `<title>t</title><h1>Other</h1><script id="__NEXT_DATA__" type="application/json">${JSON.stringify({ props: { pageProps: { initialData: { data: { product: { usItemId: "14062453718", upc } } } } } })}</script>`,
     "/p/doll/-/A-95230083": `<title>t</title><meta property="og:type" content="product"><meta property="og:title" content="Doll"><h1>Big Doll</h1><div data-test="product-price">$10.00 - $20.00</div><script>var d="{\\"tcin\\":\\"95230083\\",\\"primary_barcode\\":\\"${upc}\\"}"</script>`,
+    "/dp/B0ABCD1234": `<title>Amazon.com: Toy Boat</title><h1>Product summary presents key product information</h1><h1><span id="productTitle">   Toy Boat, Red   </span></h1><img id="landingImage" src="/boat.jpg"><div id="corePrice_feature_div"><span class="a-price"><span class="a-offscreen">$12.49</span><span aria-hidden="true">$12.49</span></span></div>`,
     "/two-prices": `<title>t</title><h1>List</h1><b itemprop="price">$5.00</b><b itemprop="price">$6.00</b>`,
     "/plain": `<title>Plain page</title><script type="application/ld+json">{broken</script><h1>Grandma's bears</h1>`,
   };
@@ -250,6 +251,8 @@ try {
       is("Walmart and Target: the barcode of this page's toy", realWm.barcode === upc && realTg.barcode === upc, JSON.stringify([realWm, realTg]));
       const other = await at("https://www.walmart.com", "/ip/Other/999");
       is("Walmart: never the last toy's barcode", other.barcode === "", JSON.stringify(other));
+      const am = await read("/dp/B0ABCD1234");
+      is("Amazon's layout: its own name, not the general heading; price and picture", am.title === "Toy Boat, Red" && am.price === "$12.49" && am.image === "https://tinytoys.shop/boat.jpg" && am.product, JSON.stringify(am));
       const [related, kite] = [await read("/toy/related"), await read("/collections/x/products/kite")];
       is("never takes the name or barcode of another toy on the page", related.title === "Toy B" && related.barcode === "" && related.price === "" && !related.product, JSON.stringify(related));
       is("same present under a longer address; real price, readable name", kite.title === "LEGO® Kite & Co" && kite.price === "30" && kite.product, JSON.stringify(kite));

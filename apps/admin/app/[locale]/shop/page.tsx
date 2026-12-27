@@ -14,6 +14,7 @@
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import { getFormatter, getTranslations } from "next-intl/server";
+import Image from "next/image";
 import { Suspense } from "react";
 import { requireRole } from "@repo/auth";
 import { SOFT_PRICE_AUTO_MOVE_BPS, SOFT_PRICE_MAX_OFFERS } from "@repo/lib/limits";
@@ -142,8 +143,8 @@ async function Content({ searchParams }: Pick<Props, "searchParams">) {
               <li key={r.id} className="flex flex-col gap-2 border-t border-current/20 pt-4 first:border-0 first:pt-0" data-testid="shop-row" data-id={r.id} data-share={r.share}>
                 {r.photoUrl ? (
                   // The picture families see, so a wrong one is easy to spot.
-                  // eslint-disable-next-line @next/next/no-img-element -- a small admin preview of our own stored file
-                  <img src={r.photoUrl} alt="" width={96} height={96} loading="lazy" className="size-24 rounded-lg bg-white object-contain" data-testid="shop-picture" />
+                  // next/image serves it from our own address: the site's security policy (CSP) blocks other picture hosts.
+                  <Image src={r.photoUrl} alt="" width={96} height={96} className="size-24 rounded-lg bg-white object-contain" data-testid="shop-picture" />
                 ) : (
                   <p className="font-semibold text-berry" data-testid="shop-no-picture">
                     {t("picture.none")}

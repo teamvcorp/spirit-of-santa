@@ -1145,9 +1145,9 @@
     "checked": "Precio revisado el {date}",
     "neverChecked": "Precio nunca revisado",
     "flags": {
-      "over_price": "La revisión diaria leyó {seen}: el precio ya no lo cubre. Revisa la página de la tienda y pon un nuevo precio.",
-      "out_of_stock": "La revisión diaria lo encontró agotado. Pon un nuevo precio cuando vuelva.",
-      "fetch_failed": "La revisión diaria no pudo leer la página dos veces seguidas. Revisa el enlace y pon un nuevo precio.",
+      "over_price": "La revisión de precio leyó {seen}: el precio ya no lo cubre. Revisa la página de la tienda y pon un nuevo precio.",
+      "out_of_stock": "La revisión de precio lo encontró agotado. Pon un nuevo precio cuando vuelva.",
+      "fetch_failed": "La revisión de precio no pudo leer la página dos veces seguidas. Revisa el enlace y pon un nuevo precio.",
       "price_jump": "Una revisión de precio encontró {pending}: más de un {limit}% de diferencia con el último precio que confirmó un administrador ({confirmed}). El precio anterior se queda hasta que decidas.",
       "no_valid_offer": "Ninguna oferta de tienda pasó la revisión de precio (mira las ofertas abajo). Ponle un nuevo precio o corrige las ofertas."
     },

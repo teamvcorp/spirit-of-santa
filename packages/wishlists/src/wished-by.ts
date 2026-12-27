@@ -16,6 +16,7 @@
  * never waits for an old one to expire. The admin page always asks fresh.
  */
 import "server-only";
+import { createHash } from "node:crypto";
 import { connectDb, Item, PhotoGiftRequest, toObjectId, trusted, WishListItem } from "@repo/db";
 import { FAVORITE_COUNT_CACHE_MS, PHOTO_GIFT_FAVORITE_MIN_COUNT } from "@repo/lib/limits";
 import { PHOTO_GIFT_APPROVED_STATUSES } from "@repo/lib/photo-gifts";
@@ -27,7 +28,8 @@ export function publicWishedBy(n: number): number | null {
   return n >= PHOTO_GIFT_FAVORITE_MIN_COUNT ? n : null;
 }
 
-const MAX_KEYS = 500;
+/** A safety stop only, far above the shop's size: a key left out here would count as 0 ("Most wished" ranks ALL gifts). */
+const MAX_KEYS = 20_000;
 const CACHE_MAX_ENTRIES = 100;
 const cache = new Map<string, { at: number; counts: Map<string, number> }>();
 
@@ -39,7 +41,8 @@ export async function wishedByCounts(rawKeys: string[], year: number, { fresh = 
   const keys = [...new Set(rawKeys.filter((k) => typeof k === "string" && k.length > 0))].sort().slice(0, MAX_KEYS);
   const out = new Map<string, number>(keys.map((k) => [k, 0]));
   if (keys.length === 0) return out;
-  const cacheKey = `${year}|${keys.join("\n")}`;
+  // Hashed: thousands of product keys would otherwise be kept as one long text per cache entry.
+  const cacheKey = createHash("sha256").update(`${year}|${keys.join("\n")}`).digest("base64url");
   const hit = cache.get(cacheKey);
   if (!fresh && hit && Date.now() - hit.at < FAVORITE_COUNT_CACHE_MS) return new Map(hit.counts);
   await connectDb();

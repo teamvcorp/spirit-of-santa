@@ -376,7 +376,8 @@ export async function priceChanged(itemId: string, now: Date): Promise<void> {
  *  Christmas Magic on it; from the freeze on it is secured at its stored amount and an unfinished one can be paid up.
  *  2. BEFORE WE ORDER (owner 2026-12-26: "price check monthly before we order, that's all"): from the 21st of the month
  *     (and in the December pay-up days) each gift on the order list is read once, so Fulfilment can say "the price is
- *     now …" before we buy. Never gifts of UNREADABLE_RETAILERS: their pages always fail, and two failures hide a gift.
+ *     now …" before we buy. Never gifts with an offer of UNREADABLE_RETAILERS: those pages always fail, and two failures
+ *     hide a gift. Never flagged gifts either: they wait for the admin, and would be read and paid for again every day.
  *     The rest of the shop is not re-read any more: a gift's price is checked when a child is ready to fund it (1).
  * One cap for both, in page reads (`lookups`), priority served first, and one time budget.
  * `itemIds` limits it (E2E on a shared dev database).
@@ -408,7 +409,7 @@ export async function runPriceChecks(
   const toBuy = since && routineCap > 0 ? await WishListItem.distinct("itemId", toBuyFilter(await platformStoreIds())) : [];
   const routine =
     toBuy.length > 0
-      ? await Item.find({ $and: [base, { _id: trusted({ $in: toBuy }) }], retailer: trusted({ $nin: [...UNREADABLE_RETAILERS] }), $or: [{ "soft.checkedAt": trusted({ $lt: since }) }, { "soft.checkedAt": null }] })
+      ? await Item.find({ $and: [base, { _id: trusted({ $in: toBuy }) }], "soft.flagReason": null, retailer: trusted({ $nin: [...UNREADABLE_RETAILERS] }), "offers.retailer": trusted({ $nin: [...UNREADABLE_RETAILERS] }), $or: [{ "soft.checkedAt": trusted({ $lt: since }) }, { "soft.checkedAt": null }] })
           .sort({ "soft.checkedAt": 1, _id: 1 })
           .limit(routineCap)
           .select("_id")
@@ -441,7 +442,9 @@ export async function runPriceChecks(
       break;
     }
     const q = queue[i]!;
-    const r = await checkItemPrice(q.id, { now, client, maxLookups: lookupsLeft, timeoutMs: remaining, buffer, allowUp, houseId });
+    // Gifts we are about to buy may follow a rise even in the December pay-up days: hiding them would only hide today's
+    // price from Fulfilment. No child pays more: the engine never raises an existing gift once the season is frozen.
+    const r = await checkItemPrice(q.id, { now, client, maxLookups: lookupsLeft, timeoutMs: remaining, buffer, allowUp: allowUp || (!q.priority && mode === "order"), houseId });
     totals.lookups += r.lookups;
     if (r.outcome === "noOffers") continue;
     if (r.outcome === "busy" || r.outcome === "changed") {

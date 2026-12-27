@@ -18,7 +18,7 @@ order, that's all we need" · "track products with no image, they need to be che
 - The daily whole-shop check is gone. From the **21st** of each month (`ORDER_CHECK_FROM_DAY`), and in the December pay-up days, the daily money
   job reads each gift ON THE ORDER LIST once (`orderCheckSince`), so Fulfilment shows today's price before the order on the 1st.
 - KEPT: the check when a child has enough Christmas Magic to fund a gift (a gift is never secured on an old price).
-- Never read by the monthly check: `UNREADABLE_RETAILERS` (Amazon, Walmart, Macy's, Nordstrom, Belk). Their pages refuse our reader, and two failures
+- Never read by the monthly check: gifts already flagged for the admin, and gifts with any offer from `UNREADABLE_RETAILERS` (Amazon, Walmart, Macy's, Nordstrom, Belk). Their pages refuse our reader, and two failures
   would hide the gift. Check those prices by eye when buying.
 - Limit: one page at a time, 90 s a day (about 6 gifts), so about 60 different products a month. Raise it when orders get bigger.
 

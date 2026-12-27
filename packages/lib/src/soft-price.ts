@@ -167,7 +167,9 @@ export function checkOutcome(input: { confirmedCents: number; result: SoftPriceR
   if (input.currentCents !== undefined && result.priceCents < input.currentCents && result.ignored.some((i) => i.reason === "fetch_failed")) return retryOrFlag();
   const move = softMove(input.confirmedCents, result.priceCents, input.limitBps);
   if (move.kind === "same") return { kind: "price", priceCents: result.priceCents, moved: "same" };
-  if (move.kind === "beyond" || (move.direction === "up" && !input.allowUp)) return { kind: "flag", reason: "price_jump", pendingCents: result.priceCents };
+  // A price that already rose earlier and is simply unchanged is not a new rise: measure "up" from the price now.
+  const rises = result.priceCents > Math.max(input.confirmedCents, input.currentCents ?? 0);
+  if (move.kind === "beyond" || (rises && !input.allowUp)) return { kind: "flag", reason: "price_jump", pendingCents: result.priceCents };
   return { kind: "price", priceCents: result.priceCents, moved: move.direction === "up" ? "up" : "down" };
 }
 

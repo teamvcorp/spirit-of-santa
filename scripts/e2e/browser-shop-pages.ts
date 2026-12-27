@@ -14,6 +14,8 @@ import { hashSecret } from "@repo/auth/password";
 import { AuditLog, connectDb, Family, Item, Kid, PlatformSettings, SeasonReset, ShopCandidate, User, WishListItem } from "@repo/db";
 import { setShopPicture } from "@repo/families/elf-shop";
 import { runPriceChecks } from "@repo/families/soft-price";
+import { blobStoreIds } from "@repo/storage/blob-env";
+import { blobPublicHost } from "@repo/storage/image-rules";
 import { ensureHouseStore } from "@repo/stores/house-store";
 import { getSeasonState } from "@repo/stores/season";
 import { HOUSE_STORE_SLUG } from "@repo/lib/store";
@@ -66,11 +68,22 @@ try {
     const [a, b] = await Promise.all([1, 2].map((n) => kidsFavoritesPage(parseGiftQuery({ q: tag, sort, page: String(n) }))));
     check(`sort ${sort}: two full, different pages`, a!.items.length === 24 && b!.items.length === 24 && a!.total === MANY && !a!.items.some((x) => b!.items.some((y) => y.id === x.id)));
   }
+  // The product whose key sorts last, wished by 6 children: first in "Most wished" (every key must be counted).
+  const late = [...docs].sort((x, y) => (x.productKey < y.productKey ? -1 : 1)).at(-1)!;
+  for (let i = 0; i < 6; i++) {
+    const _id = new O();
+    wishIds.push(_id);
+    await WishListItem.collection.insertOne({ _id, kidId: new O(), familyId: new O(), itemId: late._id, storeId, seasonYear: year, priceCents: 1000, costCentipoints: 1000, fundedCentipoints: 0, status: "active", familyDeletedAt: null, createdAt: new Date(), updatedAt: new Date() } as never);
+  }
+  const { wishedByCounts } = await import("@repo/wishlists/wished-by");
+  await wishedByCounts(docs.map((d) => d.productKey), year, { fresh: true }); // refreshes the 2-minute cache the sort above filled
+  const top = (await kidsFavoritesPage(parseGiftQuery({ q: tag, sort: "most_wished" }))).items[0];
+  check("most wished: a gift 6 children want is first, whatever its name", top?.id === String(late._id) && top.wishedBy === 6, JSON.stringify([top?.name, top?.wishedBy]));
   check("past the end: empty, never an error", (await kidsFavoritesPage(parseGiftQuery({ q: tag, page: "999" }))).items.length === 0);
 
   // 2. The kids' shop in the browser, on a phone.
   const p = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
-  const watch = (x: typeof p) => { x.setDefaultTimeout(45_000); x.on("pageerror", (e) => problems.push(e.message)); x.on("console", (m) => m.type() === "error" && /MISSING_MESSAGE|FORMATTING|ydrat/.test(m.text()) && problems.push(m.text().slice(0, 300))); };
+  const watch = (x: typeof p) => { x.setDefaultTimeout(45_000); x.on("pageerror", (e) => problems.push(e.message)); x.on("console", (m) => m.type() === "error" && /MISSING_MESSAGE|FORMATTING|ydrat|Content Security Policy/.test(m.text()) && problems.push(m.text().slice(0, 300))); };
   watch(p);
   await p.goto(`${base}/signin`);
   await p.waitForFunction(() => { const b = document.querySelector<HTMLButtonElement>("main button[type=submit]"); return !!b && !b.disabled; });
@@ -101,7 +114,7 @@ try {
   // 3. Admin: pages, search, pictures.
   const [first, second] = [docs[0]!, docs[1]!];
   await ShopCandidate.collection.insertOne({ _id: first.productKey as never, position: 1, status: "added", retailer: "kohls", name: first.name, brand: "", imageUrl: "https://media.kohlsimg.com/is/image/kohls/1", createdAt: new Date(), updatedAt: new Date() });
-  const png = { url: `https://e2efakeblob.public.blob.vercel-storage.com/items/${String(storeId)}/x.webp`, pathname: `items/${String(storeId)}/x.webp` };
+  const png = { url: `https://${blobPublicHost(blobStoreIds()[0]!)}/items/${String(storeId)}/x.webp`, pathname: `items/${String(storeId)}/x.webp` };
   let fetched = "";
   const deps = { fetchImpl: (async (x: unknown) => ((fetched = String(x)), new Response(new Uint8Array([137, 80, 78, 71]), { headers: { "content-type": "image/png" } }))) as never, upload: async () => png as never };
   const give = (id: unknown, imageUrl: string, allowed: unknown = true) => setShopPicture(admin.id, { itemId: String(id), imageUrl, allowed }, deps);
@@ -134,6 +147,8 @@ try {
   await rows.first().waitFor();
   check("admin: a gift without a picture says so", (await rows.count()) === 1 && (await rows.locator('[data-testid="shop-no-picture"]').count()) === 1);
   await rows.locator('[data-testid="shop-picture-details"] summary').click();
+  const own = await (await a.request.get(`${adminBase}/shop?q=${encodeURIComponent(`${tag} Toy 0001`)}`)).text();
+  check("admin: pictures come from our own address (the security policy blocks other hosts)", /<img[^>]+src="\/_next\/image/.test(own));
   const form = rows.locator('[data-testid="picture-form"]');
   await form.locator('[name="imageUrl"]').fill("https://evil.example/a.png");
   await form.locator('[name="allowed"]').check();
@@ -159,13 +174,18 @@ try {
   const buy = mk(9001, { productUrl: `https://www.kohls.com/product/prd-${num}9001/price-1050.jsp` });
   const notBuying = mk(9002, {});
   const blocked = mk(9003, { retailer: "walmart", productKey: `walmart:/ip/${num}`, productUrl: `https://www.walmart.com/ip/${num}` });
-  await Item.collection.insertMany([buy, notBuying, blocked] as never[]);
-  for (const it of [buy, blocked]) {
+  // A flagged private gift (it stays active) and a gift with an Amazon offer are on the order list too: never read.
+  const offer = (retailer: string, url: string, key: string) => ({ retailer, url, key, listPriceCents: 1000, taxShipCents: 0, checkedAt: old.checkedAt, verdict: "ok" });
+  const flagged = mk(9004, { soft: { ...old, flagReason: "out_of_stock", flaggedAt: old.checkedAt } });
+  const mixed = mk(9005, {});
+  Object.assign(mixed, { offers: [offer("kohls", mixed.productUrl, mixed.productKey), offer("amazon", "https://www.amazon.com/dp/B0TESTPAGE", "amazon:B0TESTPAGE")] });
+  await Item.collection.insertMany([buy, notBuying, blocked, flagged, mixed] as never[]);
+  for (const it of [buy, blocked, flagged, mixed]) {
     const _id = new O();
     wishIds.push(_id);
     await WishListItem.collection.insertOne({ _id, kidId: new O(), familyId: new O(), itemId: it._id, storeId, seasonYear: 2027, priceCents: 1100, costCentipoints: 1100, fundedCentipoints: 1100, status: "locked", lockedAt: day("2027-03-02T08:00:00Z"), fullyFundedAt: day("2027-03-02T08:00:00Z"), familyDeletedAt: null, createdAt: new Date(), updatedAt: new Date() } as never);
   }
-  const ids = [buy, notBuying, blocked].map((d) => String(d._id));
+  const ids = [buy, notBuying, blocked, flagged, mixed].map((d) => String(d._id));
   const run = (iso: string) => runPriceChecks(day(iso), { client: fakeVisionClient(), itemIds: ids });
   const mid = await run("2027-03-15T08:00:00Z");
   check("mid-month: no page is read (nothing is paid for)", !mid.skipped && mid.checked === 0 && mid.lookups === 0, JSON.stringify(mid));

@@ -118,6 +118,13 @@ test("the limit is measured from the ADMIN-confirmed price: automatic steps can'
   assert.equal(softMove(1150, 1323, L).kind, "within");
 });
 
+test("checkOutcome: frozen, an earlier automatic rise that is simply unchanged is not flagged; a new rise still is", () => {
+  const frozen = { confirmedCents: 2000, failsBefore: 0, maxFails: 2, limitBps: 2000, allowUp: false, currentCents: 2200 };
+  const at = (priceCents: number) => ({ ok: true as const, priceCents, baseCents: priceCents, winner: 0, ignored: [] });
+  assert.equal(checkOutcome({ ...frozen, result: at(2200) }).kind, "price");
+  assert.deepEqual(checkOutcome({ ...frozen, result: at(2300) }), { kind: "flag", reason: "price_jump", pendingCents: 2300 });
+});
+
 test("checkOutcome: within the limit the price follows, up or down; the same price just refreshes", () => {
   const result = (cents: number) => softPrice([offer({ listPriceCents: cents })], { buffer: { bps: 0, minCents: 0 }, now: NOW });
   const base = { confirmedCents: 2000, failsBefore: 0, maxFails: FAVORITE_RECHECK_MAX_FAILS, limitBps: SOFT_PRICE_AUTO_MOVE_BPS, allowUp: true };

@@ -11,12 +11,13 @@ export const ORDER_CHECK_FROM_DAY = 21;
 /**
  * Is it time to check the prices of the gifts we are about to buy? Returns the moment the window opened (a gift checked
  * since then is done), or null. The last days of every month, plus the pay-up days before the final December order.
+ * Not later in December: that final order bought everything, and nothing new can be funded until January 1.
  */
 export function orderCheckSince(now: Date, dates: { freeze: string }): Date | null {
   const { opensAt, closesAt } = payUpPeriod(dates);
   if (now >= opensAt && now < closesAt) return opensAt;
   const today = calendarDateIn(now);
-  return today.day >= ORDER_CHECK_FROM_DAY ? startOfDayInZone(isoDay({ ...today, day: ORDER_CHECK_FROM_DAY })) : null;
+  return today.month !== 12 && today.day >= ORDER_CHECK_FROM_DAY ? startOfDayInZone(isoDay({ ...today, day: ORDER_CHECK_FROM_DAY })) : null;
 }
 
 /** `key` is stored once the list was sent, so each period is sent once. */

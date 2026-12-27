@@ -132,8 +132,8 @@ const isCarryStatus = (s: string): s is CarryStatus => (ELF_SHOP_CARRY_STATUSES 
  *    points at it (photo-gift-cleanup.ts deleteFileIfUnused looks at every item of every season);
  *  - `favorite.checkedAt` (when a person or the daily check last confirmed the price). SAFETY: it is deliberately NOT
  *    reset to "today". Families only see, and children can only add, an item whose price was confirmed within
- *    PHOTO_GIFT_LISTING_DAYS (favoriteGate / kidsFavorites). A copy with an old check stays out of sight until the daily
- *    re-check re-reads the retailer page (or an admin re-prices it), exactly like an item nobody checked in-season.
+ *    PHOTO_GIFT_LISTING_DAYS (favoriteGate / kidsFavorites). (SUPERSEDED: that gate is gone. The price is
+ *    read again when a child is ready to fund the gift, and before the monthly order: docs/plans/shop-pages.md.)
  *  - the re-check flag (`flagReason`, `flaggedAt`, `lastSeenCents`, `failCount`) with status "hidden".
  *  - SOFT PRICES (2026-12-25): every retailer offer as it is (verdicts and read dates included) and the price state:
  *    the ADMIN-confirmed price (so the 20% automatic limit keeps its base across the year), the last check date, a

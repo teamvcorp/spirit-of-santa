@@ -20,6 +20,7 @@ test("prices are checked from the 21st, and again in the pay-up days before the 
   assert.equal(since("2027-04-01T08:00:00Z"), null);
   assert.equal(since("2027-12-03T08:00:00Z"), "2027-12-01T06:00:00.000Z");
   assert.equal(since("2027-12-04T08:00:00Z"), null);
+  assert.equal(since("2027-12-22T08:00:00Z"), null, "the final order bought everything");
 });
 
 test("December: November's list on the 1st, then the final list once pay-up is over", () => {

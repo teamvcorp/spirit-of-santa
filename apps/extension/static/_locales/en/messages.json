@@ -1,0 +1,125 @@
+{
+  "name": {
+    "message": "Request from Santa"
+  },
+  "description": {
+    "message": "Found a present online? Ask Spirit of Santa for it with one tap. A grown-up says yes first."
+  },
+  "lang": {
+    "message": "en"
+  },
+  "linkTitle": {
+    "message": "For grown-ups: link this browser"
+  },
+  "linkWhat": {
+    "message": "When your child taps the button, we get the link of the open page (without search words), and the present's name, price, picture address and barcode number if the page shows them, and which child is asking. Nothing is sent without that tap, and never the pages your child visits."
+  },
+  "linkHow": {
+    "message": "Nothing goes to the elves until you say yes in the parent area."
+  },
+  "codeLabel": {
+    "message": "Code from the parent area"
+  },
+  "agree": {
+    "message": "I agree, link this browser"
+  },
+  "codeWhere": {
+    "message": "Get a code in the parent area"
+  },
+  "privacy": {
+    "message": "Privacy Policy"
+  },
+  "linkAgain": {
+    "message": "This browser isn't linked any more. A grown-up can link it again."
+  },
+  "askTitle": {
+    "message": "Ask for this present?"
+  },
+  "isPresent": {
+    "message": "Is this a present? We couldn't tell from the page."
+  },
+  "noName": {
+    "message": "This page"
+  },
+  "who": {
+    "message": "Who is it for?"
+  },
+  "send": {
+    "message": "Request from Santa"
+  },
+  "askNote": {
+    "message": "A grown-up looks at it first."
+  },
+  "sentTitle": {
+    "message": "Sent!"
+  },
+  "sent": {
+    "message": "A grown-up needs to say yes first. Then the elves look for it."
+  },
+  "goodNews": {
+    "message": "Good news!"
+  },
+  "listed": {
+    "message": "This present is already on its way to your list."
+  },
+  "inShop": {
+    "message": "We have this present in our gift shop. You can add it to your list there."
+  },
+  "inShopLink": {
+    "message": "See it in the gift shop"
+  },
+  "noPageTitle": {
+    "message": "Find a present first"
+  },
+  "noPage": {
+    "message": "Open a present's page in an online shop, then press this button again."
+  },
+  "unlink": {
+    "message": "Unlink this browser"
+  },
+  "unlinkSure": {
+    "message": "Really unlink? Tap again."
+  },
+  "unlinked": {
+    "message": "This browser is unlinked."
+  },
+  "oops": {
+    "message": "That didn't work"
+  },
+  "tryAgain": {
+    "message": "Try again"
+  },
+  "error_badCode": {
+    "message": "That code doesn't work. It works once, for 10 minutes: check it or make a new one."
+  },
+  "error_limit": {
+    "message": "That's enough for now. Try again later."
+  },
+  "error_tooMany": {
+    "message": "Your family has the most linked browsers allowed. Unlink one in the parent area first."
+  },
+  "error_badLink": {
+    "message": "We can't use this page. Open the page of one present and try again."
+  },
+  "error_tooManyWaiting": {
+    "message": "A grown-up still needs to look at the presents you sent. Ask them, then send more!"
+  },
+  "error_off": {
+    "message": "Snap a Gift isn't turned on. Ask a grown-up."
+  },
+  "error_closed": {
+    "message": "The time to ask for new presents is over for this year."
+  },
+  "error_full": {
+    "message": "Your wish list is full."
+  },
+  "error_notFound": {
+    "message": "This child can't ask from this browser. Ask a grown-up."
+  },
+  "error_offline": {
+    "message": "We can't reach Spirit of Santa. Check the internet and try again."
+  },
+  "error_other": {
+    "message": "Something went wrong. Close this window and try again."
+  }
+}

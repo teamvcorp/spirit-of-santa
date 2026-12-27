@@ -1,0 +1,125 @@
+{
+  "name": {
+    "message": "Pídeselo a Santa"
+  },
+  "description": {
+    "message": "¿Encontraste un regalo en internet? Pídelo a Spirit of Santa con un toque. Primero un adulto dice que sí."
+  },
+  "lang": {
+    "message": "es"
+  },
+  "linkTitle": {
+    "message": "Para adultos: vincula este navegador"
+  },
+  "linkWhat": {
+    "message": "Cuando tu hijo toca el botón, recibimos el enlace de la página abierta (sin palabras de búsqueda) y el nombre del regalo, su precio, la dirección de su imagen y su número de código de barras si la página los muestra, y qué niño lo pide. Nada se envía sin ese toque, y nunca las páginas que visita tu hijo."
+  },
+  "linkHow": {
+    "message": "Nada llega a los duendes hasta que digas que sí en el área de padres."
+  },
+  "codeLabel": {
+    "message": "Código del área de padres"
+  },
+  "agree": {
+    "message": "Acepto, vincular este navegador"
+  },
+  "codeWhere": {
+    "message": "Obtén un código en el área de padres"
+  },
+  "privacy": {
+    "message": "Política de Privacidad"
+  },
+  "linkAgain": {
+    "message": "Este navegador ya no está vinculado. Un adulto puede vincularlo otra vez."
+  },
+  "askTitle": {
+    "message": "¿Quieres pedir este regalo?"
+  },
+  "isPresent": {
+    "message": "¿Esto es un regalo? La página no lo dice claramente."
+  },
+  "noName": {
+    "message": "Esta página"
+  },
+  "who": {
+    "message": "¿Para quién es?"
+  },
+  "send": {
+    "message": "Pídeselo a Santa"
+  },
+  "askNote": {
+    "message": "Primero lo ve un adulto."
+  },
+  "sentTitle": {
+    "message": "¡Enviado!"
+  },
+  "sent": {
+    "message": "Primero un adulto tiene que decir que sí. Después los duendes lo buscan."
+  },
+  "goodNews": {
+    "message": "¡Buenas noticias!"
+  },
+  "listed": {
+    "message": "Este regalo ya va en camino a tu lista."
+  },
+  "inShop": {
+    "message": "Tenemos este regalo en nuestra tienda de regalos. Puedes agregarlo a tu lista ahí."
+  },
+  "inShopLink": {
+    "message": "Verlo en la tienda de regalos"
+  },
+  "noPageTitle": {
+    "message": "Primero encuentra un regalo"
+  },
+  "noPage": {
+    "message": "Abre la página de un regalo en una tienda en internet y toca este botón otra vez."
+  },
+  "unlink": {
+    "message": "Desvincular este navegador"
+  },
+  "unlinkSure": {
+    "message": "¿Seguro? Toca otra vez para desvincular."
+  },
+  "unlinked": {
+    "message": "Este navegador quedó desvinculado."
+  },
+  "oops": {
+    "message": "Eso no funcionó"
+  },
+  "tryAgain": {
+    "message": "Intentar otra vez"
+  },
+  "error_badCode": {
+    "message": "Ese código no funciona. Sirve una sola vez, durante 10 minutos: revísalo o crea uno nuevo."
+  },
+  "error_limit": {
+    "message": "Ya es suficiente por ahora. Inténtalo más tarde."
+  },
+  "error_tooMany": {
+    "message": "Tu familia ya tiene el máximo de navegadores vinculados. Primero desvincula uno en el área de padres."
+  },
+  "error_badLink": {
+    "message": "No podemos usar esta página. Abre la página de un solo regalo e inténtalo otra vez."
+  },
+  "error_tooManyWaiting": {
+    "message": "Un adulto todavía tiene que ver los regalos que enviaste. ¡Pídeselo y después envía más!"
+  },
+  "error_off": {
+    "message": "Foto de un regalo no está activada. Pregúntale a un adulto."
+  },
+  "error_closed": {
+    "message": "Se acabó el tiempo para pedir regalos nuevos este año."
+  },
+  "error_full": {
+    "message": "Tu lista de deseos está llena."
+  },
+  "error_notFound": {
+    "message": "Este niño no puede pedir regalos desde este navegador. Pregúntale a un adulto."
+  },
+  "error_offline": {
+    "message": "No podemos conectar con Spirit of Santa. Revisa el internet e inténtalo otra vez."
+  },
+  "error_other": {
+    "message": "Algo salió mal. Cierra esta ventana e inténtalo otra vez."
+  }
+}

@@ -12,6 +12,7 @@
  * and checking the link's host against the list means a pasted link can never send an admin to a look-alike site or a
  * `javascript:` URL.
  */
+import { PRODUCT_URL_MAX } from "./page-url.ts";
 import { z } from "zod";
 import { OBJECT_ID_RE } from "./ids.ts";
 import { PHOTO_GIFT_ABSORB_CENTS, PHOTO_GIFT_BUFFER_BPS, PHOTO_GIFT_LISTING_DAYS, PHOTO_GIFT_RECALL_CHECK_DAYS, PHOTO_GIFT_SNAP_CLOSE_DAYS_BEFORE_FREEZE } from "./limits.ts";
@@ -57,7 +58,7 @@ export function retailerName(id: unknown): string {
 }
 
 /** Longest product link we store (real retailer links are far shorter; tracking junk is not needed). */
-export const PRODUCT_URL_MAX = 500;
+export { PRODUCT_URL_MAX };
 
 /**
  * The retailer a product link belongs to, or null when the link is not acceptable:

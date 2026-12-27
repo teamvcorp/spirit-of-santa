@@ -21,6 +21,7 @@ import { buttonClass } from "@repo/ui/button";
 import { parentPageRequests } from "@repo/families/page-requests";
 import { parentSnapView } from "@repo/families/photo-gifts";
 import { formatCents, formatPoints } from "@repo/lib/format";
+import { EXTENSION_STORE_LINKS } from "@repo/lib/page-requests";
 import { barcodeOnlyUpc } from "@repo/lib/photo-gifts";
 import { intlLocale } from "@repo/lib/locales";
 import { itemPriceCentsToCentipoints } from "@repo/lib/points";
@@ -94,6 +95,12 @@ async function Content() {
           {pushPublicKey() && (
             <Link href="/parent/reminders" className="rounded-lg border border-current px-4 py-2 font-semibold" data-testid="reminders-link">
               {t("remindersLink")}
+            </Link>
+          )}
+          {/* The browser add-on: linked from here once it is in a store. */}
+          {(EXTENSION_STORE_LINKS.chrome || EXTENSION_STORE_LINKS.edge) && (
+            <Link href="/parent/browser" className="rounded-lg border border-current px-4 py-2 font-semibold" data-testid="browser-link">
+              {(await getTranslations("BrowserButton"))("title")}
             </Link>
           )}
           <Link href="/parent/notifications" className="rounded-lg border border-current px-4 py-2 font-semibold">

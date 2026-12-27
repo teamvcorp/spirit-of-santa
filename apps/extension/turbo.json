@@ -1,0 +1,9 @@
+{
+  "$schema": "https://turborepo.dev/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "build": { "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/packages/lib/src/page-url.ts"], "outputs": ["dist/**"] },
+    "check-types": { "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/packages/lib/src/page-url.ts"] },
+    "test": { "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/packages/lib/src/**"], "outputs": [] }
+  }
+}

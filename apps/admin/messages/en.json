@@ -527,6 +527,8 @@
     "page_request_approve": "Parent approved a link to a present",
     "page_request_decline": "Parent said no to a link to a present",
     "page_request_expire": "Link to a present closed (no parent answer)",
+    "extension_link": "Parent linked a browser (add-on)",
+    "extension_unlink": "Browser unlinked (add-on)",
     "kid_add": "Child added",
     "kid_update": "Child edited",
     "kid_delete": "Child deleted",

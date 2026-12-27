@@ -1,0 +1,30 @@
+/* Winter Night colours, copied from packages/ui/src/theme.css (contrast measured there). */
+:root { color-scheme: light dark; --ground: #f8fafc; --text: #1b2a4a; --card: #fff; --muted: #42537a; --line: #6b7a99; --main: #1b2a4a; --on-main: #f8fafc; --danger: #c8102e; --link: #1b2a4a; }
+@media (prefers-color-scheme: dark) {
+  :root { --ground: #0f1a33; --text: #f8fafc; --card: #16244a; --muted: #b8c4db; --line: #8fa3c7; --main: #f5c451; --on-main: #1b2a4a; --danger: #ff8a80; --link: #f5c451; }
+}
+* { box-sizing: border-box; }
+body { width: 340px; margin: 0; background: var(--ground); color: var(--text); font: 16px/1.45 "Nunito Sans", system-ui, sans-serif; }
+header { display: flex; align-items: center; gap: 8px; padding: 10px 16px; background: #0f1a33; color: #f8fafc; font-family: Georgia, serif; font-weight: 700; }
+main { display: flex; flex-direction: column; gap: 12px; padding: 16px; }
+h1 { margin: 0; font: 700 22px/1.25 Georgia, serif; }
+h1:focus { outline: none; }
+p { margin: 0; }
+form { display: flex; flex-direction: column; gap: 12px; }
+label { font-weight: 600; }
+#code { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--text); font: 700 22px ui-monospace, Consolas, monospace; letter-spacing: 0.12em; text-transform: uppercase; }
+button { min-height: 44px; padding: 8px 16px; border: 0; border-radius: 10px; background: var(--main); color: var(--on-main); font: inherit; font-weight: 700; cursor: pointer; }
+button.big { min-height: 56px; font-size: 18px; }
+button.quiet { align-self: start; min-height: 32px; padding: 4px 0; background: none; color: var(--muted); font-weight: 400; font-size: 14px; text-decoration: underline; }
+button:disabled { opacity: 0.6; cursor: default; }
+:focus-visible { outline: 3px solid var(--link); outline-offset: 2px; }
+a { color: var(--link); text-underline-offset: 3px; }
+fieldset { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; border: 0; }
+legend { margin-bottom: 6px; padding: 0; font-weight: 600; }
+.kid { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); cursor: pointer; }
+.kid input { width: 18px; height: 18px; accent-color: #c8102e; }
+.present { display: flex; flex-direction: column; gap: 2px; padding: 12px; border-radius: 10px; background: var(--card); box-shadow: 0 1px 4px rgb(15 26 51 / 0.2); overflow-wrap: anywhere; }
+.present strong { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 4; }
+.present span, .small { color: var(--muted); font-size: 14px; }
+.note { padding: 10px 12px; border-left: 4px solid #e0a526; background: var(--card); }
+.error { color: var(--danger); font-weight: 600; }

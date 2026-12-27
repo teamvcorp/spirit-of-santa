@@ -124,7 +124,7 @@ export async function submitPageRequest(
     await takeLock(lock, session);
     if (!(await ownKid(parent, kidId, session))) return { ok: false, error: "notFound" };
     if (await PageRequest.exists({ kidId, clientRequestId: parsed.data.clientRequestId }).session(session)) return { ok: true, kind: "sent" };
-    if (await alreadyOnItsWay(kidId, win.seasonYear, { url: linkNamesProduct(parsed.data.url, page.url) ? page.url : null, upc: page.upc })) return { ok: true, kind: "listed" };
+    if (await alreadyOnItsWay(kidId, win.seasonYear, { url: linkNamesProduct(parsed.data.url, page.url, parsed.data.linkCut) ? page.url : null, upc: page.upc })) return { ok: true, kind: "listed" };
     if ((await PageRequest.countDocuments({ kidId, status: "waiting" }).session(session)) >= PAGE_REQUEST_MAX_WAITING) return { ok: false, error: "tooManyWaiting" };
     const [r] = await PageRequest.create(
       [

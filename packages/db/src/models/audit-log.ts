@@ -149,6 +149,9 @@ export const AUDIT_ACTIONS = [
   "page_request.approve",
   "page_request.decline",
   "page_request.expire",
+  // A parent linked / unlinked a browser (the add-on). details: kids count, by. Never the code or a key.
+  "extension.link",
+  "extension.unlink",
   "settings.update",
   "donations.split",
   /**
@@ -169,7 +172,7 @@ const auditLogSchema = new Schema(
     /** Who did it. Absent = the system (e.g. the daily job deleting addresses no gift needs). */
     actorUserId: objectId("User", false),
     action: { type: String, enum: AUDIT_ACTIONS, required: true },
-    targetType: { type: String, enum: ["store", "user", "item", "season", "deed_type", "kid", "family", "deed", "settings", "donation_split", "wish_list_item", "photo_gift_request", "deed_offer", "family_helper", "payment", "push_device", "page_request"], required: true },
+    targetType: { type: String, enum: ["store", "user", "item", "season", "deed_type", "kid", "family", "deed", "settings", "donation_split", "wish_list_item", "photo_gift_request", "deed_offer", "family_helper", "payment", "push_device", "page_request", "extension_device"], required: true },
     targetId: { type: Schema.Types.ObjectId, required: true },
     /** Small JSON of what changed, e.g. { from: "pending", to: "approved", discountBps: 2000 }. */
     details: { type: Schema.Types.Mixed },

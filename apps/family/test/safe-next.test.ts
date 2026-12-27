@@ -18,6 +18,7 @@ const ALLOWED = [
   "/parent/notifications",
   "/parent/helpers",
   "/parent/reminders",
+  "/parent/browser",
   "/parent/delete-account",
   "/parent/our-data",
   "/parent/bonus",

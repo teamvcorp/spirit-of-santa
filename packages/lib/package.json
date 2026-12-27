@@ -31,6 +31,7 @@
     "./toy-list": "./src/toy-list.ts",
     "./photo-gifts": "./src/photo-gifts.ts",
     "./page-requests": "./src/page-requests.ts",
+    "./page-url": "./src/page-url.ts",
     "./barcode-scan": "./src/barcode-scan.ts",
     "./soft-price": "./src/soft-price.ts",
     "./gift-cost": "./src/gift-cost.ts",

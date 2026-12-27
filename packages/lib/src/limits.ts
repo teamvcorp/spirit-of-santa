@@ -354,3 +354,12 @@ export const PAGE_REQUEST_PER_IP_DAY = 60;
 export const PAGE_REQUEST_JOB_LIMIT = 500;
 /** A linked browser that isn't used for this long is deleted (the parent can link it again). */
 export const EXTENSION_DEVICE_IDLE_DAYS = 90;
+export const EXTENSION_DEVICES_PER_FAMILY = 5;
+/** One-time link code, signing challenge and token of the add-on. */
+export const EXTENSION_CODE_MINUTES = 10;
+export const EXTENSION_CHALLENGE_SECONDS = 120;
+export const EXTENSION_TOKEN_MINUTES = 10;
+/** Codes a parent may make per hour; WRONG codes per network in 15 minutes; sign-ins of add-ons per network and hour. */
+export const EXTENSION_CODES_PER_HOUR = 10;
+export const EXTENSION_LINK_TRIES = 5;
+export const EXTENSION_AUTH_PER_IP_HOUR = 300;

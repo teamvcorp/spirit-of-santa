@@ -74,7 +74,7 @@ export type EmailTemplates = {
    * Monthly order (owner 2026-12-26), to every ADMIN: funded gifts to buy, grouped by store. Products and amounts only,
    * never a child or family. kind = month (that month closed) | final (pay-up ended: must ship by {shipBy}).
    */
-  ordersDue: { link: string; kind: string; month: string; shipBy: string; count: string; total: string; lines: string };
+  ordersDue: { link: string; kind: string; month: string; shipBy: string; count: string; total: string; /** how many products are marked ⚠ */ looks: string; lines: string };
   /**
    * To the PARENT when Spirit of Santa sends a gift on to the family (Phase 6 slice 3b). kidName =
    * the child's first name as the parent typed it; itemName typed by the store. Link = the kid's page.

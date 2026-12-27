@@ -98,6 +98,7 @@ const offerSchema = new Schema(
  *  partialAt     the last check ended in "try again" because a page did not load, and the offers that DID load were
  *                saved with exactly this read date: the next run uses them instead of paying for those pages again
  *                (review 2, L7). Cleared by every check that reaches a decision. No index.
+ *  triedAt       the last finished check, also when it ended in "try again" (the weekly check waits for another day).
  * Old items have none of this: they are read as one offer from retailer / productUrl / favorite.* (see
  * @repo/families/soft-price itemOffers), no data migration.
  */
@@ -113,6 +114,7 @@ const softSchema = new Schema(
     failCount: { type: Number, default: 0, min: 0 },
     checkingAt: Date,
     partialAt: Date,
+    triedAt: Date,
   },
   { _id: false },
 );

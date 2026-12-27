@@ -80,6 +80,11 @@ async function Content() {
       <Card data-testid="order-list">
         <h2 className="mb-1 text-lg font-semibold">{t("orderTitle", { count: order.gifts, total: formatCents(order.cents) })}</h2>
         <p className="mb-3 text-sm text-muted">{t("orderIntro")}</p>
+        {order.gifts > 0 && (
+          <p className="mb-3 text-sm font-semibold" data-testid="order-looks" data-count={order.looks}>
+            {t("orderLooks", { count: order.looks })}
+          </p>
+        )}
         {order.gifts === 0
           ? empty
           : order.stores.map((s) => (
@@ -89,6 +94,11 @@ async function Content() {
                   {s.products.map((p, i) => (
                     <li key={i}>
                       <span className="font-semibold">{p.quantity} ×</span> {p.name} ({formatCents(p.cents)})
+                      {p.look && (
+                        <span className="ml-2 rounded border border-current px-2 py-0.5 text-xs font-bold" data-testid="order-look">
+                          {t("orderLook")}
+                        </span>
+                      )}
                     </li>
                   ))}
                 </ul>

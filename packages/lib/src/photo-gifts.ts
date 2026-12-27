@@ -783,4 +783,4 @@ export type FavoriteRepriceInput = z.infer<typeof favoriteRepriceSchema>;
  */
 export const UNREADABLE_RETAILERS: readonly RetailerId[] = ["amazon", "walmart", "macys", "nordstrom", "belk"];
 
-export type RecheckReading = { kind: "read"; priceCents: number | null; inStock: boolean | null; samePage: boolean; firstParty: boolean | null } | { kind: "failed" };
+export type RecheckReading = { kind: "read"; priceCents: number | null; inStock: boolean | null; samePage: boolean; firstParty: boolean | null } | { kind: "failed"; /** the AI service refused or was busy: says NOTHING about the page, so it never counts against the gift */ busy?: true };

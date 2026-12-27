@@ -39,7 +39,7 @@
  *     are copied into the new season once (copyElfShopCatalog: shared + flagged-hidden ones; never private photo gifts,
  *     never un-shared ones; idempotent). So the shop stays year to year.
  *  6. Elf Shop SOFT PRICES (owner 2026-12-25, docs/plans/soft-prices.md): the price check (runPriceChecks). First the
- *     items a child is waiting on; then, from the 21st, the gifts on the monthly order list (once each); at most
+ *     items a child is waiting on (the gifts on the order list have their own nightly job: /api/cron/prices); at most
  *     SOFT_PRICE_LOOKUPS_PER_RUN paid page reads and a 90 s budget. The price follows the HIGHEST validated retailer
  *     offer + the admin's buffer, at most 20% from the last admin-confirmed price; beyond that (or with no valid
  *     offer) the item is hidden for the admin and its old price stays. A fully funded gift never changes.
@@ -152,7 +152,7 @@ export async function GET(request: Request): Promise<Response> {
   const elfShop = await settle(() => copyElfShopCatalog());
   // Elf Shop soft prices (after everything else: optional work with a 90 s budget): the price check (paid AI page
   // reads, capped per run). A hidden item is the job WORKING (the admin reviews it on /shop), not a failure.
-  const favorites = await settle(() => runPriceChecks());
+  const favorites = await settle(() => runPriceChecks(new Date(), { only: "funding" }));
   // Owner 2026-12-25 (margin watch): Elf Shop gifts secured long ago and still not bought. A count, no personal data.
   const lockedNotBought = await settle(() => lockedNotBoughtCount());
   const result = {

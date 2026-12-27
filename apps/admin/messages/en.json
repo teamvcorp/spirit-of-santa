@@ -861,6 +861,8 @@
     "noWrap": "NO WRAP",
     "orderTitle": "Monthly order: {count, plural, one {# gift} other {# gifts}}, {total}",
     "orderIntro": "Fully funded gifts that are not bought yet, by store. Every admin gets this list by email on the 1st of each month, and once more when the December pay-up ends. The amounts are what was funded, without wrapping.",
+    "orderLooks": "{count, plural, =0 {Every price was checked in the last week.} one {# toy is marked \"Check price\". We could not check it this week, so look at the store''s price before you buy.} other {# toys are marked \"Check price\". We could not check them this week, so look at the store''s price before you buy.}}",
+    "orderLook": "Check price",
     "orderStore": "{store}: {count, plural, one {# gift} other {# gifts}}, {total}"
   },
   "Payouts": {

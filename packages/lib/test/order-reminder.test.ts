@@ -12,15 +12,12 @@ test("the order list is due on the first days of a month, for the month before (
   assert.equal(at("2028-01-01T08:00:00Z", "2028-12-01"), "2027-12", "over the new year");
 });
 
-test("prices are checked from the 21st, and again in the pay-up days before the last order", () => {
+test("prices of gifts to buy are due weekly, until the final December order", () => {
   const since = (iso: string) => orderCheckSince(new Date(iso), { freeze: "2027-12-01" })?.toISOString() ?? null;
-  assert.equal(since("2027-03-21T04:00:00Z"), null, "still March 20 in Chicago");
-  assert.equal(since("2027-03-21T08:00:00Z"), "2027-03-21T05:00:00.000Z");
-  assert.equal(since("2027-03-31T08:00:00Z"), "2027-03-21T05:00:00.000Z");
-  assert.equal(since("2027-04-01T08:00:00Z"), null);
-  assert.equal(since("2027-12-03T08:00:00Z"), "2027-12-01T06:00:00.000Z");
-  assert.equal(since("2027-12-04T08:00:00Z"), null);
-  assert.equal(since("2027-12-22T08:00:00Z"), null, "the final order bought everything");
+  assert.equal(since("2027-03-10T05:00:00Z"), "2027-03-03T17:00:00.000Z");
+  assert.equal(since("2027-01-01T08:00:00Z"), "2026-12-25T20:00:00.000Z");
+  assert.equal(since("2027-12-03T08:00:00Z"), "2027-11-26T20:00:00.000Z", "pay-up days: still checked");
+  assert.equal(since("2027-12-05T08:00:00Z"), null);
 });
 
 test("December: November's list on the 1st, then the final list once pay-up is over", () => {

@@ -861,6 +861,8 @@
     "noWrap": "SIN ENVOLTURA",
     "orderTitle": "Pedido del mes: {count, plural, one {# regalo} other {# regalos}}, {total}",
     "orderIntro": "Regalos completos que todavía no se han comprado, por tienda. Cada administrador recibe esta lista por correo el día 1 de cada mes, y una vez más cuando termina el período para completar regalos en diciembre. Los montos son lo que se reunió, sin la envoltura.",
+    "orderLooks": "{count, plural, =0 {Todos los precios se revisaron en la última semana.} one {# juguete dice \"Revisa el precio\". No pudimos revisarlo esta semana; mira el precio en la tienda antes de comprar.} other {# juguetes dicen \"Revisa el precio\". No pudimos revisarlos esta semana; mira el precio en la tienda antes de comprar.}}",
+    "orderLook": "Revisa el precio",
     "orderStore": "{store}: {count, plural, one {# regalo} other {# regalos}}, {total}"
   },
   "Payouts": {

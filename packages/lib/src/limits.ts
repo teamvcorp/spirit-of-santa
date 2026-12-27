@@ -229,6 +229,15 @@ export const SOFT_PRICE_FUNDING_FRESH_HOURS = 36;
  * (funding) checks are served first; routine re-checks get what is left, and never more than FAVORITE_RECHECK_PER_RUN items.
  */
 export const SOFT_PRICE_LOOKUPS_PER_RUN = 60;
+/**
+ * The nightly order-price job (family /api/cron/prices, three runs a night): items checked at the same time. Five keeps the
+ * AI account's per-minute limit far away; more would only turn into "busy" answers.
+ */
+export const ORDER_CHECK_PARALLEL = 5;
+/** Its time budget per run (the route may run 300 s). */
+export const ORDER_CHECK_BUDGET_MS = 240_000;
+/** A gift whose check ended in "try again" is not tried again the same night: two failures must be two different days. */
+export const ORDER_CHECK_RETRY_HOURS = 20;
 /** Whole-site daily cap on "Check prices now" (the admin's button; each check reads up to SOFT_PRICE_MAX_OFFERS pages). */
 export const SOFT_PRICE_INLINE_CHECKS_PER_DAY = 300;
 /**

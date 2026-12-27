@@ -163,7 +163,7 @@ try {
   await a.locator('main:visible [data-testid="no-picture-count"]').evaluate((e) => e.scrollIntoView());
   if (shots) await a.screenshot({ path: path.join(shots, "pages-admin.png") });
 
-  // 4. Prices are read once a month, only for what we are about to buy.
+  // 4. Prices are read once a week, only for what we are about to buy.
   if (!(await SeasonReset.collection.findOne({ seasonYear: 2026 }))) {
     resetMade = true;
     const t = day("2027-01-01T08:00:00Z");
@@ -179,22 +179,35 @@ try {
   const flagged = mk(9004, { soft: { ...old, flagReason: "out_of_stock", flaggedAt: old.checkedAt } });
   const mixed = mk(9005, {});
   Object.assign(mixed, { offers: [offer("kohls", mixed.productUrl, mixed.productKey), offer("amazon", "https://www.amazon.com/dp/B0TESTPAGE", "amazon:B0TESTPAGE")] });
-  await Item.collection.insertMany([buy, notBuying, blocked, flagged, mixed] as never[]);
-  for (const it of [buy, blocked, flagged, mixed]) {
+  const copy = mk(9006, { productKey: buy.productKey, productUrl: buy.productUrl });
+  const broken = mk(9007, { productUrl: `https://www.kohls.com/product/prd-${num}9007/recheck-fail.jsp` });
+  const busy = mk(9008, { productUrl: `https://www.kohls.com/product/prd-${num}9008/recheck-busy.jsp` });
+  await Item.collection.insertMany([buy, notBuying, blocked, flagged, mixed, copy, broken, busy] as never[]);
+  for (const it of [buy, blocked, flagged, mixed, copy, broken, busy]) {
     const _id = new O();
     wishIds.push(_id);
     await WishListItem.collection.insertOne({ _id, kidId: new O(), familyId: new O(), itemId: it._id, storeId, seasonYear: 2027, priceCents: 1100, costCentipoints: 1100, fundedCentipoints: 1100, status: "locked", lockedAt: day("2027-03-02T08:00:00Z"), fullyFundedAt: day("2027-03-02T08:00:00Z"), familyDeletedAt: null, createdAt: new Date(), updatedAt: new Date() } as never);
   }
-  const ids = [buy, notBuying, blocked, flagged, mixed].map((d) => String(d._id));
-  const run = (iso: string) => runPriceChecks(day(iso), { client: fakeVisionClient(), itemIds: ids });
-  const mid = await run("2027-03-15T08:00:00Z");
-  check("mid-month: no page is read (nothing is paid for)", !mid.skipped && mid.checked === 0 && mid.lookups === 0, JSON.stringify(mid));
-  const due = await run("2027-03-22T08:00:00Z");
+  const ids = [buy, notBuying, blocked, flagged, mixed, copy, broken, busy].map((d) => String(d._id));
+  const run = (iso: string) => runPriceChecks(day(iso), { client: fakeVisionClient(), itemIds: ids, only: "order", parallel: 5 });
+  // A second child's own copy of the same toy, a page that can't be read, and "our AI service is busy".
+  const due = await run("2027-03-15T05:00:00Z");
   const now = await Item.findById(buy._id).lean();
-  check("from the 21st: only the gift we are about to buy is read, and its price follows the store", due.checked === 1 && due.lookups === 1 && now!.priceCents > 1100 && now!.status === "active", JSON.stringify([due, now?.priceCents]));
-  check("a store that blocks our reader is left alone, never hidden", (await Item.findById(blocked._id).lean())?.status === "active");
-  const again = await run("2027-03-23T08:00:00Z");
-  check("once a month: the next day reads nothing again", again.checked === 0, JSON.stringify(again));
+  check("weekly: only gifts we are about to buy are read, and the price follows the store", due.checked === 3 && due.lookups === 3 && due.borrowed === 1 && now!.priceCents > 1100 && now!.status === "active", JSON.stringify([due, now?.priceCents]));
+  check("a second copy of the same toy costs no second page read", String((await Item.findById(copy._id).lean())?.soft?.checkedAt) === String(now!.soft?.checkedAt));
+  check("a store that blocks our reader, and a flagged gift, are left alone", (await Item.findById(blocked._id).lean())?.status === "active" && !(await Item.findById(flagged._id).lean())?.soft?.triedAt);
+  const busyNow = await Item.findById(busy._id).lean();
+  check("AI service busy: the gift is untouched and nothing counts against it", due.aiBusy === 1 && busyNow!.status === "active" && busyNow!.soft?.failCount === 0 && !busyNow!.soft?.triedAt, JSON.stringify(busyNow?.soft));
+  check("an unreadable page: one failed try, not hidden", (await Item.findById(broken._id).lean())?.soft?.failCount === 1 && (await Item.findById(broken._id).lean())?.status === "active");
+  const sameNight = await run("2027-03-15T07:00:00Z");
+  check("same night again: only the gift the AI service was too busy for", sameNight.checked === 0 && sameNight.aiBusy === 1 && (await Item.findById(broken._id).lean())?.soft?.failCount === 1, JSON.stringify(sameNight));
+  await Item.collection.deleteMany({ _id: { $in: [busy._id, broken._id] } });
+  check("three days later: nothing is due", (await run("2027-03-18T05:00:00Z")).lookups === 0);
+  const week = await run("2027-03-22T01:00:00Z");
+  check("a week later: read again", week.checked === 2 && week.lookups === 1, JSON.stringify(week));
+  check("the money job reads nothing for the order list", (await runPriceChecks(day("2027-04-05T08:00:00Z"), { client: fakeVisionClient(), itemIds: ids, only: "funding" })).lookups === 0);
+  const cron = await fetch(`${base}/api/cron/prices`);
+  check("the job's address is closed to everyone but Vercel", cron.status === 401);
   check("no page errors, no missing texts", problems.length === 0, problems.join(" | ").slice(0, 600));
 } catch (e) {
   check("ran to the end", false, (e instanceof Error ? e.message : String(e)).slice(0, 600));

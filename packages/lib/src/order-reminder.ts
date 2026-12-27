@@ -1,23 +1,23 @@
 /** When is the "gifts to order" list due? PURE (docs/plans/monthly-order.md; owner 2026-12-26: shop at the close of every month). */
-import { calendarDateIn, isoDay, payUpPeriod, startOfDayInZone } from "./season.ts";
+import { calendarDateIn, payUpPeriod } from "./season.ts";
 import { DAY_MS } from "./time.ts";
 
 /** A run that failed is caught up on the next days, this many days at most. */
 export const ORDER_REMINDER_DAYS = 7;
 
-/** From this day of the month the prices of the gifts on the order list are read again (owner 2026-12-26). */
-export const ORDER_CHECK_FROM_DAY = 21;
+/** The price of every gift on the order list is read again about once a week (owner 2026-12-26). */
+export const ORDER_CHECK_EVERY_DAYS = 7;
+/** On the order list a price checked longer ago than this is marked "check price" (a week, plus a day for a missed run). */
+export const ORDER_PRICE_FRESH_DAYS = ORDER_CHECK_EVERY_DAYS + 1;
 
 /**
- * Is it time to check the prices of the gifts we are about to buy? Returns the moment the window opened (a gift checked
- * since then is done), or null. The last days of every month, plus the pay-up days before the final December order.
- * Not later in December: that final order bought everything, and nothing new can be funded until January 1.
+ * The weekly price check of the gifts we are about to buy: a price last read BEFORE the returned moment is due. Half a
+ * day of slack, so a nightly run doesn't slip to every eighth day. null = no checks: after the final December order
+ * everything is bought, and nothing new can be funded until January 1.
  */
 export function orderCheckSince(now: Date, dates: { freeze: string }): Date | null {
-  const { opensAt, closesAt } = payUpPeriod(dates);
-  if (now >= opensAt && now < closesAt) return opensAt;
-  const today = calendarDateIn(now);
-  return today.month !== 12 && today.day >= ORDER_CHECK_FROM_DAY ? startOfDayInZone(isoDay({ ...today, day: ORDER_CHECK_FROM_DAY })) : null;
+  if (calendarDateIn(now).month === 12 && now >= payUpPeriod(dates).closesAt) return null;
+  return new Date(now.getTime() - (ORDER_CHECK_EVERY_DAYS - 0.5) * DAY_MS);
 }
 
 /** `key` is stored once the list was sent, so each period is sent once. */

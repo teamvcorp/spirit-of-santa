@@ -234,7 +234,7 @@
     "ordersDue": {
       "subject": "Regalos para comprar: {count} ({total})",
       "heading": "Es hora de comprar los regalos",
-      "body": "{kind, select, final {Terminó el período para completar regalos. Este es el último pedido para esta Navidad: haz el pedido hoy, porque los regalos se envían a más tardar el {shipBy}.} other {Ya cerró {month}. Estos regalos están completos y todavía no se han comprado.}}\n\nPara comprar: {count} regalos, {total} reunidos.\n\n{lines}\n\nMarca cada regalo como comprado en el panel de administración para que salga de esta lista.",
+      "body": "{kind, select, final {Terminó el período para completar regalos. Este es el último pedido para esta Navidad: haz el pedido hoy, porque los regalos se envían a más tardar el {shipBy}.} other {Ya cerró {month}. Estos regalos están completos y todavía no se han comprado.}}\n\nPara comprar: {count} regalos, {total} reunidos.\n\n{looks, select, 0 {Todos los precios se revisaron en la última semana.} other {Juguetes marcados con ⚠: {looks}. No pudimos revisar su precio esta semana. Mira el precio en la tienda antes de comprar.}}\n\n{lines}\n\nMarca cada regalo como comprado en el panel de administración para que salga de esta lista.",
       "button": "Abrir la lista de compras"
     }
   }

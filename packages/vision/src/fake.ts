@@ -91,7 +91,8 @@ export function fakeFindAnswer(body: CreateParams): Message {
  * What the fake page check reads, picked by markers in the product LINK (so an E2E chooses the outcome per OFFER; an
  * item with three offers gets three different readings just by using three links):
  *   "recheck-over"  → retail $999.99          "recheck-gone"  → out of stock
- *   "recheck-other" → a different product     "recheck-fail"  → 529 overloaded (a failed fetch)
+ *   "recheck-other" → a different product     "recheck-fail"  → no usable answer (a failed fetch)
+ *   "recheck-busy"  → 529 overloaded (the AI service, not the page)
  *   "recheck-3p"    → sold by a marketplace seller (not the retailer)
  *   "price-<cents>" → that retail price, e.g. ".../price-2750" reads $27.50 (soft prices: any price a test needs)
  *   anything else   → $1.00, in stock, sold by the retailer.
@@ -102,7 +103,8 @@ export function fakeRecheckAnswer(body: CreateParams): Message {
   const first = body.messages[0]?.content;
   const text = Array.isArray(first) ? first.map((b) => (b.type === "text" ? b.text : "")).join(" ") : String(first ?? "");
   const url = /"url":"([^"]*)"/.exec(text)?.[1] ?? "";
-  if (url.includes("recheck-fail")) overloaded();
+  if (url.includes("recheck-fail")) return findMessage("end_turn", []);
+  if (url.includes("recheck-busy")) overloaded();
   const typed = /price-(\d{1,7})(?!\d)/.exec(url)?.[1];
   const listing = {
     is_this_product: !url.includes("recheck-other"),

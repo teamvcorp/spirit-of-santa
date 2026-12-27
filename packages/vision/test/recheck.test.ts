@@ -90,6 +90,7 @@ test("dev fake: outcome by a marker in the link", async () => {
     assert.equal(((await recheckListing({ ...Q, url: `${URL_OK}-recheck-gone` }, { client: c })) as { inStock: boolean }).inStock, false);
     assert.equal(((await recheckListing({ ...Q, url: `${URL_OK}-recheck-other` }, { client: c })) as { samePage: boolean }).samePage, false);
     assert.deepEqual(await recheckListing({ ...Q, url: `${URL_OK}-recheck-fail` }, { client: c }), { kind: "failed" });
+    assert.deepEqual(await recheckListing({ ...Q, url: `${URL_OK}-recheck-busy` }, { client: c }), { kind: "failed", busy: true }, "AI trouble is not the page's fault");
     // Soft prices: a marketplace seller, and any price a test asks for (per OFFER link).
     assert.equal(((await recheckListing({ ...Q, url: `${URL_OK}-recheck-3p` }, { client: c })) as { firstParty: boolean }).firstParty, false);
     assert.equal(((await recheckListing({ ...Q, url: `${URL_OK}-price-2750` }, { client: c })) as { priceCents: number }).priceCents, 2750);

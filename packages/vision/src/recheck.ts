@@ -95,7 +95,7 @@ export async function runRecheck(
   const title = rawQuery.title.replace(/[\p{Cc}\p{Cf}]/gu, " ").slice(0, PHOTO_GIFT_TITLE_MAX);
   if (!client) {
     log("[vision] recheck: ANTHROPIC_API_KEY is not set");
-    return { kind: "failed" };
+    return { kind: "failed", busy: true };
   }
   const body = buildRecheckRequest({ ...rawQuery, title });
   const started = Date.now();
@@ -128,6 +128,8 @@ export async function runRecheck(
     const name = e instanceof Error ? e.constructor.name : typeof e;
     const status = typeof (e as { status?: unknown })?.status === "number" ? ` ${String((e as { status: number }).status)}` : "";
     log(`[vision] recheck failed: ${name}${status}`);
-    return { kind: "failed" };
+    // An HTTP error from the AI service (busy, rate limit, key, credit) is OUR trouble, not the page's. A timeout has no
+    // status and still counts as a failed page: a page that always hangs must reach the admin some day.
+    return status ? { kind: "failed", busy: true } : { kind: "failed" };
   }
 }

@@ -34,6 +34,8 @@ import {
   SOFT_PRICE_AUTO_MOVE_BPS,
   SOFT_PRICE_FUNDING_FRESH_HOURS,
   SOFT_PRICE_INLINE_CHECKS_PER_DAY,
+  ORDER_CHECK_PARALLEL,
+  ORDER_CHECK_RETRY_HOURS,
   SOFT_PRICE_LOOKUPS_PER_RUN,
   SOFT_PRICE_MAX_OFFERS,
 } from "@repo/lib/limits";
@@ -146,6 +148,8 @@ export type PriceCheckTotals = {
   retry: number;
   /** Lost a compare-and-set (an admin changed the item meanwhile) or another run holds it. */
   changed: number;
+  /** The AI service was busy or refused (nothing changed; many in one run = look at the AI account). */
+  aiBusy: number;
   /** Still due when the cap or the time budget ran out (next run). */
   left: number;
 };
@@ -154,9 +158,11 @@ export type PriceCheckTotals = {
 const CHECK_TIME_BUDGET_MS = 90_000;
 /** Don't START an item with less time than this left (a page read takes ~10-30 s; a cut-short read "fails"). */
 const CHECK_MIN_START_MS = 20_000;
+/** This many "AI busy" answers in one run = stop the run. */
+const AI_BUSY_STOP = 5;
 
 type Reading = { verdict: OfferVerdict; listPriceCents: number | null; seenCents: number | null; at: Date };
-export type ItemCheckResult = { outcome: CheckOutcome["kind"] | "changed" | "busy" | "noOffers"; lookups: number; borrowed: boolean; priceCents?: number; moved?: "same" | "up" | "down" };
+export type ItemCheckResult = { outcome: CheckOutcome["kind"] | "changed" | "busy" | "noOffers"; lookups: number; borrowed: boolean; /** nothing was decided because the AI service was busy or refused */ aiBusy?: true; priceCents?: number; moved?: "same" | "up" | "down" };
 
 /**
  * May a check RAISE an item's price by itself right now? While the season is OPEN, and during an admin's emergency
@@ -251,6 +257,11 @@ export async function checkItemPrice(
     // All of this item's pages at once: the wait is one page's time, not the sum. Outside any transaction.
     const read = await Promise.all(toRead.map((o) => recheckListing({ retailer: o.retailer, url: o.url, title: it.name }, { client, totalTimeoutMs: timeoutMs })));
     lookups = toRead.length;
+    // Our AI service was busy: nothing is known about the pages. Leave the gift exactly as it was; a later run asks again.
+    if (read.some((r) => r.kind === "failed" && r.busy)) {
+      await release();
+      return { outcome: "busy", lookups, borrowed: false, aiBusy: true };
+    }
     toRead.forEach((o, i) => {
       const r = read[i]!;
       const verdict = verdictFromReading(r);
@@ -277,7 +288,7 @@ export async function checkItemPrice(
   const winner = result.ok ? after[result.winner]! : null;
 
   // 3. The write (one short transaction) + audit. Compare-and-set on what we read.
-  const set: Record<string, unknown> = { "soft.confirmedCents": confirmed };
+  const set: Record<string, unknown> = { "soft.confirmedCents": confirmed, "soft.triedAt": now };
   // partialAt is cleared by every check that reaches a decision, and set again below when this one does not.
   const unset: Record<string, ""> = { "soft.checkingAt": "", "soft.partialAt": "" };
   if (outcome.kind === "retry") {
@@ -374,19 +385,19 @@ export async function priceChanged(itemId: string, now: Date): Promise<void> {
  *  The Snap a Gift switch OFF = no page reads at all (that is what the switch is for). Gifts that already exist are
  *  not harmed by it: in the open season a covered Elf Shop gift waits, visibly ("checking the price"), with its
  *  Christmas Magic on it; from the freeze on it is secured at its stored amount and an unfinished one can be paid up.
- *  2. BEFORE WE ORDER (owner 2026-12-26: "price check monthly before we order, that's all"): from the 21st of the month
- *     (and in the December pay-up days) each gift on the order list is read once, so Fulfilment can say "the price is
- *     now …" before we buy. Never gifts with an offer of UNREADABLE_RETAILERS: those pages always fail, and two failures
- *     hide a gift. Never flagged gifts either: they wait for the admin, and would be read and paid for again every day.
- *     The rest of the shop is not re-read any more: a gift's price is checked when a child is ready to fund it (1).
+ *  2. EVERY WEEK, WHAT WE ARE ABOUT TO BUY (owner 2026-12-26): each gift on the order list is read about once a week
+ *     (its own nightly job, /api/cron/prices), so Fulfilment and the monthly email know today's price. Never gifts with
+ *     an offer of UNREADABLE_RETAILERS: those pages always fail, and two failures hide a gift. Never flagged gifts: they
+ *     wait for the admin. Both are marked "check price" on the order list instead (@repo/wishlists/order-list).
+ *     The rest of the shop is not re-read: a gift's price is checked when a child is ready to fund it (1).
  * One cap for both, in page reads (`lookups`), priority served first, and one time budget.
  * `itemIds` limits it (E2E on a shared dev database).
  */
 export async function runPriceChecks(
   now = new Date(),
-  { client, itemIds, lookups = SOFT_PRICE_LOOKUPS_PER_RUN, routineItems = FAVORITE_RECHECK_PER_RUN, timeBudgetMs = CHECK_TIME_BUDGET_MS, routine: mode = "order" }: { client?: VisionMessagesClient; itemIds?: string[]; lookups?: number; routineItems?: number; timeBudgetMs?: number; /** "shop" = every shared gift older than FAVORITE_RECHECK_DAYS (no job asks for it; scripts/e2e do) */ routine?: "order" | "shop" } = {},
+  { client, itemIds, lookups = SOFT_PRICE_LOOKUPS_PER_RUN, routineItems = FAVORITE_RECHECK_PER_RUN, timeBudgetMs = CHECK_TIME_BUDGET_MS, routine: mode = "order", only, parallel = 1 }: { client?: VisionMessagesClient; itemIds?: string[]; lookups?: number; routineItems?: number; timeBudgetMs?: number; /** "shop" = every shared gift older than FAVORITE_RECHECK_DAYS (no job asks for it; scripts/e2e do) */ routine?: "order" | "shop"; /** just one of the two steps (each cron job does its own) */ only?: "funding" | "order"; /** items checked at the same time */ parallel?: number } = {},
 ): Promise<PriceCheckTotals> {
-  const totals: PriceCheckTotals = { checked: 0, priority: 0, lookups: 0, borrowed: 0, same: 0, up: 0, down: 0, flagged: 0, retry: 0, changed: 0, left: 0 };
+  const totals: PriceCheckTotals = { checked: 0, priority: 0, lookups: 0, borrowed: 0, same: 0, up: 0, down: 0, flagged: 0, retry: 0, changed: 0, aiBusy: 0, left: 0 };
   await connectDb();
   const season = await getSeasonState(now);
   if (season.phase !== "open" && season.phase !== "frozen") return { ...totals, skipped: "seasonNotOpen" };
@@ -399,22 +410,45 @@ export async function runPriceChecks(
   const scope = itemIds ? { _id: trusted({ $in: itemIds }) } : {};
   const base = { storeId: houseId, seasonYear: season.year, status: "active" as const, ...scope };
   // Priority: `$gt: epoch` (not `$ne: null`) so the small partial index on soft.priorityAt can serve it.
-  const waiting = await Item.find({ ...base, "soft.priorityAt": trusted({ $gt: new Date(0) }) })
+  const waiting = only === "order" ? [] : await Item.find({ ...base, "soft.priorityAt": trusted({ $gt: new Date(0) }) })
     .sort({ "soft.priorityAt": 1, _id: 1 })
     .limit(500)
     .select("_id")
     .lean<{ _id: unknown }[]>();
-  const routineCap = Math.max(0, Math.min(Math.floor(routineItems) || 0, FAVORITE_RECHECK_PER_RUN));
+  const routineCap = only === "funding" ? 0 : Math.max(0, Math.min(Math.floor(routineItems) || 0, FAVORITE_RECHECK_PER_RUN));
   const since = mode === "order" ? orderCheckSince(now, season.dates) : null;
   const toBuy = since && routineCap > 0 ? await WishListItem.distinct("itemId", toBuyFilter(await platformStoreIds())) : [];
-  const routine =
-    toBuy.length > 0
-      ? await Item.find({ $and: [base, { _id: trusted({ $in: toBuy }) }], "soft.flagReason": null, retailer: trusted({ $nin: [...UNREADABLE_RETAILERS] }), "offers.retailer": trusted({ $nin: [...UNREADABLE_RETAILERS] }), $or: [{ "soft.checkedAt": trusted({ $lt: since }) }, { "soft.checkedAt": null }] })
+  const due =
+    since && toBuy.length > 0
+      ? await Item.find({
+          $and: [
+            base,
+            { _id: trusted({ $in: toBuy }) },
+            { $or: [{ "soft.checkedAt": trusted({ $lt: since }) }, { "soft.checkedAt": null }] },
+            { $or: [{ "soft.triedAt": trusted({ $lt: new Date(now.getTime() - ORDER_CHECK_RETRY_HOURS * HOUR_MS) }) }, { "soft.triedAt": null }] },
+          ],
+          "soft.flagReason": null,
+          retailer: trusted({ $nin: [...UNREADABLE_RETAILERS] }),
+          "offers.retailer": trusted({ $nin: [...UNREADABLE_RETAILERS] }),
+        })
           .sort({ "soft.checkedAt": 1, _id: 1 })
-          .limit(routineCap)
-          .select("_id")
-          .lean<{ _id: unknown }[]>()
-      : mode === "shop" && season.phase === "open" && routineCap > 0
+          .limit(500)
+          .select("productKey")
+          .lean<{ _id: unknown; productKey?: string }[]>()
+      : [];
+  // Ten children's own copies of one toy: read it once, then the other nine borrow that reading for free. So every
+  // product goes first, its copies last.
+  const products = new Set<string>();
+  const copies: typeof due = [];
+  const firsts = due.filter((d) => {
+    if (!d.productKey || !products.has(d.productKey)) return products.add(d.productKey ?? String(d._id));
+    copies.push(d);
+    return false;
+  });
+  const routine: { _id: unknown }[] =
+    mode === "order"
+      ? [...firsts, ...copies]
+      : season.phase === "open" && routineCap > 0
       ? await Item.find({ ...base, privateForKidId: null, "favorite.source": trusted({ $exists: true }), "favorite.checkedAt": trusted({ $lt: new Date(now.getTime() - FAVORITE_RECHECK_DAYS * DAY_MS) }) })
           .sort({ "favorite.checkedAt": 1, _id: 1 })
           .limit(routineCap)
@@ -433,32 +467,42 @@ export async function runPriceChecks(
     }
   const [buffer, allowUp] = [await getPriceBuffer(), await risesAllowed(now)];
   const started = Date.now();
-  for (let i = 0; i < queue.length; i++) {
-    const remaining = timeBudgetMs - (Date.now() - started);
-    const lookupsLeft = cap - totals.lookups;
-    // The budget bounds the WHOLE step; an item is not started with too little time left (it would "fail" unfairly).
-    if (remaining <= 0 || remaining < Math.min(CHECK_MIN_START_MS, timeBudgetMs / 2) || lookupsLeft <= 0) {
-      totals.left = queue.length - i;
-      break;
+  let next = 0;
+  let reserved = 0; // page reads the running checks may still pay for, so parallel checks can't pass the cap together
+  const worker = async () => {
+    while (next < queue.length) {
+      const remaining = timeBudgetMs - (Date.now() - started);
+      const lookupsLeft = Math.min(cap - totals.lookups - reserved, SOFT_PRICE_MAX_OFFERS);
+      // The budget bounds the WHOLE step; an item is not started with too little time left (it would "fail" unfairly).
+      if (remaining <= 0 || remaining < Math.min(CHECK_MIN_START_MS, timeBudgetMs / 2) || lookupsLeft <= 0) return;
+      // The AI service keeps refusing: stop asking, the next run tries again.
+      if (totals.aiBusy >= AI_BUSY_STOP) return;
+      const q = queue[next++]!;
+      reserved += lookupsLeft;
+      // Gifts we are about to buy may follow a rise even in the December pay-up days: hiding them would only hide today's
+      // price from Fulfilment. No child pays more: the engine never raises an existing gift once the season is frozen.
+      const r = await checkItemPrice(q.id, { now, client, maxLookups: lookupsLeft, timeoutMs: remaining, buffer, allowUp: allowUp || (!q.priority && mode === "order"), houseId }).finally(() => (reserved -= lookupsLeft));
+      totals.lookups += r.lookups;
+      if (r.outcome === "noOffers") continue;
+      if (r.aiBusy) {
+        totals.aiBusy += 1;
+        continue;
+      }
+      if (r.outcome === "busy" || r.outcome === "changed") {
+        totals.changed += 1;
+        continue;
+      }
+      totals.checked += 1;
+      if (q.priority) totals.priority += 1;
+      if (r.borrowed) totals.borrowed += 1;
+      if (r.outcome === "retry") totals.retry += 1;
+      else if (r.outcome === "flag") totals.flagged += 1;
+      else totals[r.moved ?? "same"] += 1;
+      if (r.outcome === "price" || r.outcome === "flag") await priceChanged(q.id, now);
     }
-    const q = queue[i]!;
-    // Gifts we are about to buy may follow a rise even in the December pay-up days: hiding them would only hide today's
-    // price from Fulfilment. No child pays more: the engine never raises an existing gift once the season is frozen.
-    const r = await checkItemPrice(q.id, { now, client, maxLookups: lookupsLeft, timeoutMs: remaining, buffer, allowUp: allowUp || (!q.priority && mode === "order"), houseId });
-    totals.lookups += r.lookups;
-    if (r.outcome === "noOffers") continue;
-    if (r.outcome === "busy" || r.outcome === "changed") {
-      totals.changed += 1;
-      continue;
-    }
-    totals.checked += 1;
-    if (q.priority) totals.priority += 1;
-    if (r.borrowed) totals.borrowed += 1;
-    if (r.outcome === "retry") totals.retry += 1;
-    else if (r.outcome === "flag") totals.flagged += 1;
-    else totals[r.moved ?? "same"] += 1;
-    if (r.outcome === "price" || r.outcome === "flag") await priceChanged(q.id, now);
-  }
+  };
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(Math.floor(parallel) || 1, ORDER_CHECK_PARALLEL)) }, worker));
+  totals.left = queue.length - next;
   return totals;
 }
 

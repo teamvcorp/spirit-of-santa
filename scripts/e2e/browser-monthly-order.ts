@@ -56,12 +56,17 @@ try {
   const bought = await mk("Castle", "lego", "lego:/product/1");
   await mk("Castle", "lego", "lego:/product/1"); // another child's own item of the same product
   await mk("Robot", "kohls", "kohls:/prd/1");
+  // Castle and Robot were never checked → marked. A gift read this week is not; the same week at Amazon always is.
+  const soft = (iso: string) => ({ checkedAt: new Date(iso), failCount: 0 });
+  await mk("Fresh", "kohls", "kohls:/prd/9");
+  await mk("Blocked", "amazon", "amazon:B0TESTLOOK");
+  await Item.collection.updateMany({ _id: { $in: itemIds.slice(-2) } }, { $set: { soft: soft("2027-02-27T05:00:00Z") } });
   await mk("Unfunded", "kohls", "kohls:/prd/2", { status: "active" });
   await mk("Gone", "kohls", "kohls:/prd/3", { familyDeletedAt: new Date() });
   await mk("Partner", "kohls", "kohls:/prd/4", {}, oid());
 
   const mine = async () => (await orderList()).stores.flatMap((s) => s.products.filter((p) => p.name.includes(tag)).map((p) => `${s.store}|${p.name.split(" ")[0]}|${p.quantity}|${p.cents}`)).sort();
-  check("grouped by product; only funded, unbought gifts of ours; no wrapping fee", JSON.stringify(await mine()) === JSON.stringify(["Kohl's|Robot|1|2500", "LEGO|Castle|2|5000"]), JSON.stringify(await mine()));
+  check("grouped by product; only funded, unbought gifts of ours; no wrapping fee", JSON.stringify(await mine()) === JSON.stringify(["Amazon|Blocked|1|2500", "Kohl's|Fresh|1|2500", "Kohl's|Robot|1|2500", "LEGO|Castle|2|5000"]), JSON.stringify(await mine()));
 
   check("mid-month: nothing is sent", (await run("2027-02-15T08:00:00Z")).r === "notDue");
   // Nobody can be reached → not marked, so the next day tries again.
@@ -84,6 +89,9 @@ try {
   const mail = first.mail.find((m) => m.includes(admin.email)) ?? "";
   check("next day: every admin gets February's list", typeof first.r === "object" && first.r.period === "2027-02" && first.r.failed === 0 && first.mail.length === (await User.countDocuments({ role: "admin", status: "active" })), JSON.stringify(first.r));
   check("the email names products, quantities and amounts, and links to Fulfilment", mail.includes("February 2027 is closed") && mail.includes(`2 × Castle ${tag} ($50.00)`) && mail.includes(`1 × Robot ${tag} ($25.00)`) && mail.includes("/fulfilment"), mail.slice(0, 600));
+  check("the email marks the gifts whose price nobody checked this week", mail.includes(`⚠ 2 × Castle ${tag}`) && mail.includes(`⚠ 1 × Blocked ${tag}`) && mail.includes(`1 × Fresh ${tag}`) && !mail.includes(`⚠ 1 × Fresh ${tag}`) && /Toys marked ⚠: \d+/.test(mail), mail.slice(0, 900));
+  const looks = async (iso: string) => (await orderList(new Date(iso))).stores.flatMap((s) => s.products.filter((x) => x.look && x.name.includes(tag)).map((x) => x.name.split(" ")[0])).sort().join();
+  check("a price older than a week is marked too", (await looks("2027-03-02T08:00:00Z")) === "Blocked,Castle,Robot" && (await looks("2027-03-12T08:00:00Z")) === "Blocked,Castle,Fresh,Robot", await looks("2027-03-02T08:00:00Z"));
   check("not twice for the same month", (await run("2027-03-03T08:00:00Z")).r === "alreadySent");
   check("the final December list waits for the share-out", (await run("2027-12-04T08:00:00Z", { payUpSettled: false })).r === "waitingForPayUp");
   const final = await run("2027-12-05T08:00:00Z");
@@ -111,6 +119,7 @@ try {
   await card.waitFor();
   await card.locator("summary", { hasText: "Kohl's" }).click();
   check("admin Fulfilment shows the same list by store", (await card.innerText()).includes(`Robot ${tag} ($25.00)`) && /Monthly order: \d+ gifts?, \$/.test(await card.innerText()), (await card.innerText()).slice(0, 200));
+  check("the page marks them and counts them", (await card.locator("li", { hasText: `Robot ${tag}` }).locator('[data-testid="order-look"]').count()) === 1 && Number(await card.locator('[data-testid="order-looks"]').getAttribute("data-count")) >= 3);
   if (shots) await p.screenshot({ path: path.join(shots, "order.png") });
   check("no page errors, no missing texts", problems.length === 0, problems.join(" | "));
 } finally {

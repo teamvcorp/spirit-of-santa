@@ -234,7 +234,7 @@
     "ordersDue": {
       "subject": "Gifts to order: {count} ({total})",
       "heading": "Time to order gifts",
-      "body": "{kind, select, final {Pay-up has ended. This is the last order for this Christmas: please order today, because gifts ship by {shipBy}.} other {{month} is closed. These gifts are fully funded and not bought yet.}}\n\nTo order: {count} gifts, {total} funded.\n\n{lines}\n\nMark each gift as bought in admin, so it leaves this list.",
+      "body": "{kind, select, final {Pay-up has ended. This is the last order for this Christmas: please order today, because gifts ship by {shipBy}.} other {{month} is closed. These gifts are fully funded and not bought yet.}}\n\nTo order: {count} gifts, {total} funded.\n\n{looks, select, 0 {Every price was checked in the last week.} other {Toys marked ⚠: {looks}. We could not check their price this week. Look at the store's price before you buy.}}\n\n{lines}\n\nMark each gift as bought in admin, so it leaves this list.",
       "button": "Open the order list"
     }
   }

@@ -12,7 +12,7 @@ import { randomUUID } from "node:crypto";
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { requireRole } from "@repo/auth";
-import { addToShop, findForShop, repriceFavorite, setFavoriteShared, setShopBarcode, setShopPicture } from "@repo/families/elf-shop";
+import { addToShop, findForShop, repriceFavorite, setFavoriteShared, setShopBarcode, setShopDetails, setShopPicture } from "@repo/families/elf-shop";
 import { addOffer, checkPriceNow, removeOffer, reviewFlaggedPrice } from "@repo/families/soft-price";
 import { parseDollarsToCents } from "@repo/lib/format";
 import { copyElfShopCatalog } from "@repo/stores/catalog-rollover";
@@ -213,6 +213,18 @@ export async function setPictureAction(_prev: PictureState, fd: FormData): Promi
   const admin = await requireRole(authOptions, "admin");
   const r = await setShopPicture(admin.id, { itemId: formString(fd, "id").slice(0, 40), imageUrl: formString(fd, "imageUrl"), allowed: formString(fd, "allowed") === "yes" });
   if (!r.ok) return { status: "error", error: r.error, nonce: randomUUID() };
+  refresh();
+  return { status: "done", nonce: randomUUID() };
+}
+
+export type DetailsState = { status: "idle" | "done" | "error"; error?: "invalid" | "notFound" | "changed"; /** what was typed, kept after an error */ values?: { title: string; titleEs: string; ageGrade: string }; nonce?: string };
+
+/** One gift's name (English, Spanish) and age. */
+export async function setDetailsAction(_prev: DetailsState, fd: FormData): Promise<DetailsState> {
+  const admin = await requireRole(authOptions, "admin");
+  const values = { title: formString(fd, "title").slice(0, 200), titleEs: formString(fd, "titleEs").slice(0, 200), ageGrade: formString(fd, "ageGrade").slice(0, 20) };
+  const r = await setShopDetails(admin.id, { itemId: formString(fd, "id").slice(0, 40), seenName: formString(fd, "seenName").slice(0, 500), ...values });
+  if (!r.ok) return { status: "error", error: r.error, values, nonce: randomUUID() };
   refresh();
   return { status: "done", nonce: randomUUID() };
 }

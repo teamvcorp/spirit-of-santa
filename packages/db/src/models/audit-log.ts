@@ -44,6 +44,7 @@ export const AUDIT_ACTIONS = [
   "shop.share",
   "shop.reprice",
   "shop.recheck",
+  "shop.edit", // an admin changed an Elf Shop item's name or age (which fields, never the words)
   "shop.picture", // an admin added / changed an Elf Shop item's picture (never the link)
   "shop.offer", // soft prices: an admin added / removed a retailer offer (cents + retailer, never the link)
   "shop.barcode", // an admin set / cleared an Elf Shop item's barcode, or the Jan 1 copy carried one onto an already-listed item (op + via + request id; NEVER the number itself)

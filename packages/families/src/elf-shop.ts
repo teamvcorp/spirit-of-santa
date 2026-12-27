@@ -48,6 +48,7 @@ import {
   IMAGE_URL_MAX,
   isRetailerImageUrl,
   isRetailerId,
+  PHOTO_GIFT_TITLE_MAX,
   PHOTO_AI_AGE_GRADES,
   productKey as productKeyOf,
   recallCheckIsRecent,
@@ -578,6 +579,52 @@ export async function setShopPicture(adminId: string, raw: unknown, deps: Pictur
   if (saved) return { ok: true };
   await dropPicture(photo, houseId, deps);
   return { ok: false, error: "changed" };
+}
+
+// ── Admin: a gift's name and age (owner 2026-12-27) ─────────────────────────────────────────────────────────────
+
+/** `seenName` = the name the admin's page showed. "unknown" age = not set: an age is never required (owner's rule). */
+export const shopDetailsSchema = z.strictObject({
+  itemId: z.string().max(40),
+  seenName: z.string().max(500),
+  title: z.string().trim().min(2).max(PHOTO_GIFT_TITLE_MAX),
+  titleEs: z.string().trim().max(PHOTO_GIFT_TITLE_MAX),
+  ageGrade: z.enum(PHOTO_AI_AGE_GRADES),
+});
+export type ShopDetailsResult = { ok: true } | { ok: false; error: "invalid" | "notFound" | "changed" };
+
+/**
+ * Change what families read about one PUBLIC house item: its name (EN, optional ES) and age band. Price, store link and
+ * barcode have their own forms with their own checks. Compare-and-set on the name the admin saw. Every page reads the
+ * name from the item, so wish lists, the order list and the monthly email follow at once.
+ */
+export async function setShopDetails(adminId: string, raw: unknown): Promise<ShopDetailsResult> {
+  const admin = normalizeObjectId(adminId);
+  const parsed = shopDetailsSchema.safeParse(raw);
+  const id = parsed.success ? normalizeObjectId(parsed.data.itemId) : null;
+  if (!admin || !parsed.success || !id) return { ok: false, error: "invalid" };
+  const { seenName, title, titleEs, ageGrade } = parsed.data;
+  await connectDb();
+  const houseId = await getHouseStoreId();
+  const it = houseId ? await Item.findOne({ _id: id, storeId: houseId, ...PUBLIC() }).select("name nameEs ageGrade").lean<{ name: string; nameEs?: string; ageGrade?: string }>() : null;
+  if (!it) return { ok: false, error: "notFound" };
+  if (it.name !== seenName) return { ok: false, error: "changed" };
+  const age = ageGrade === "unknown" ? null : ageGrade;
+  // Which fields changed, never the words: the audit row stays small and readable.
+  const changed = [it.name !== title && "name", (it.nameEs ?? "") !== titleEs && "nameEs", (it.ageGrade ?? "unknown") !== ageGrade && "ageGrade"].filter((x) => x !== false);
+  if (changed.length === 0) return { ok: true };
+  const unset = { ...(titleEs ? {} : { nameEs: "" as const }), ...(age ? {} : { ageGrade: "" as const }) };
+  const saved = await withTransaction(async (session) => {
+    const r = await Item.updateOne(
+      { _id: id, storeId: houseId, name: seenName, ...PUBLIC() },
+      { $set: { name: title, ...(titleEs ? { nameEs: titleEs } : {}), ...(age ? { ageGrade: age } : {}) }, ...(Object.keys(unset).length > 0 ? { $unset: unset } : {}) },
+      { session, runValidators: true },
+    );
+    if (r.modifiedCount !== 1) return false;
+    await AuditLog.create([{ actorUserId: admin, action: "shop.edit", targetType: "item", targetId: id, details: { changed } }], { session });
+    return true;
+  });
+  return saved ? { ok: true } : { ok: false, error: "changed" };
 }
 
 // ── Admin: share on/off, re-price ────────────────────────────────────────────────────────────────────────────────

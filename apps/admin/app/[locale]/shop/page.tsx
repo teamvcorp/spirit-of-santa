@@ -32,7 +32,7 @@ import { adminPrivateWaiting, adminShopPage, type ShopRow } from "@repo/wishlist
 import { TextField } from "@repo/ui/text-field";
 import { authOptions } from "@/auth";
 import { Link } from "@/i18n/navigation";
-import { AddOfferForm, AddToShopTools, BarcodeForm, CarryOverPanel, CheckNowButton, ListPicturesForm, PictureForm, RemoveOfferButton, RepriceForm, ReviewPriceButtons, ShareButton } from "./forms";
+import { AddOfferForm, AddToShopTools, BarcodeForm, CarryOverPanel, CheckNowButton, DetailsForm, ListPicturesForm, PictureForm, RemoveOfferButton, RepriceForm, ReviewPriceButtons, ShareButton } from "./forms";
 import { ShopNav } from "./shop-nav";
 
 /** "Find it" can take a few minutes (web search, resumed up to 3 times): the Server Actions on this page need it. */
@@ -232,6 +232,13 @@ async function Content({ searchParams }: Pick<Props, "searchParams">) {
                 <div className="flex flex-wrap items-start gap-6">
                   <ShareButton id={r.id} status={STATUS[r.share]} />
                   {r.share === "shared" && <CheckNowButton id={r.id} />}
+                  {/* The key closes it after a save, and shows the new name when it opens again. */}
+                  <details key={`${r.name}|${r.nameEs}|${r.ageGrade ?? ""}`} className="text-sm" data-testid="shop-edit-details">
+                    <summary className="cursor-pointer font-semibold">{t("edit.open")}</summary>
+                    <div className="mt-2">
+                      <DetailsForm id={r.id} name={r.name} nameEs={r.nameEs} ageGrade={r.ageGrade} />
+                    </div>
+                  </details>
                   <details className="text-sm" data-testid="shop-reprice-details" open={r.share === "flagged"}>
                     <summary className="cursor-pointer font-semibold">{t("repriceTitle")}</summary>
                     <div className="mt-2">

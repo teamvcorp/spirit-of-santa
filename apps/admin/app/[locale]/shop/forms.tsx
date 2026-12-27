@@ -29,6 +29,7 @@ import {
   removeOfferAction,
   repriceAction,
   reviewPriceAction,
+  setDetailsAction,
   setPictureAction,
   setShopBarcodeAction,
   shareAction,
@@ -38,6 +39,7 @@ import {
   type BarcodeState,
   type CarryOverState,
   type CheckNowState,
+  type DetailsState,
   type OfferState,
   type PictureState,
   type ReviewState,
@@ -45,6 +47,7 @@ import {
   type ShopRowState,
 } from "./actions";
 
+const DETAILS_IDLE: DetailsState = { status: "idle" };
 const PICTURE_IDLE: PictureState = { status: "idle" };
 const FIND_IDLE: ShopFindState = { status: "idle" };
 const ADD_IDLE: AddShopState = { status: "idle" };
@@ -254,6 +257,34 @@ function AllowedTick() {
       <input type="checkbox" name="allowed" value="yes" required className="mt-1 size-4" />
       <span>{t("allowed")}</span>
     </label>
+  );
+}
+
+/** Edit what families read: name (English, Spanish) and age. */
+export function DetailsForm({ id, name, nameEs, ageGrade }: { id: string; name: string; nameEs: string; ageGrade: string | null }) {
+  const t = useTranslations("Shop");
+  const tp = useTranslations("PhotoGifts");
+  const [state, action, pending] = useActionState(setDetailsAction, DETAILS_IDLE);
+  const hydrated = useHydrated();
+  const v = state.values ?? { title: name, titleEs: nameEs, ageGrade: ageGrade ?? "unknown" };
+  return (
+    <form key={state.nonce ?? "first"} action={action} className="flex flex-col gap-3 text-sm" data-testid="details-form">
+      {state.status === "error" && state.error && <Alert tone="error">{t(`edit.errors.${state.error}`)}</Alert>}
+      <input type="hidden" name="id" value={id} />
+      <input type="hidden" name="seenName" value={name} />
+      <TextField label={tp("titleEn")} name="title" required minLength={2} maxLength={120} autoComplete="off" defaultValue={v.title} hint={t("edit.hint")} />
+      <TextField label={tp("titleEs")} name="titleEs" maxLength={120} autoComplete="off" defaultValue={v.titleEs} />
+      <SelectField label={t("ageGrade")} name="ageGrade" defaultValue={v.ageGrade}>
+        {PHOTO_AI_AGE_GRADES.map((a) => (
+          <option key={a} value={a}>
+            {t(`ages.${a}`)}
+          </option>
+        ))}
+      </SelectField>
+      <Button type="submit" size="sm" variant="secondary" pending={pending} disabled={!hydrated} className="self-start">
+        {t("edit.save")}
+      </Button>
+    </form>
   );
 }
 

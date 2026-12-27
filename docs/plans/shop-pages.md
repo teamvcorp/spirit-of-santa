@@ -14,6 +14,8 @@ order, that's all we need" · "track products with no image, they need to be che
   "Add the pictures from my list" does it for the gifts on that page. Always needs the "we have permission" tick. Audit `shop.picture` (no link).
 - The old file is not deleted when a picture changes: last season's copy of the item points at the same file.
 
+- "Edit name and age" on each row (owner 2026-12-27): `setShopDetails` (name, Spanish name, age; age may be "not set"). Audit `shop.edit`.
+
 ## Prices (weekly since 2026-12-26, owner: "change prices to weekly check so we cover more")
 - Every gift ON THE ORDER LIST is read about once a week, January 1 until the December pay-up ends (`orderCheckSince`, `ORDER_CHECK_EVERY_DAYS` 7),
   by its own nightly job: family `/api/cron/prices`, 01:00 / 03:00 / 05:00 UTC, before the money job emails the list on the 1st.

@@ -579,6 +579,7 @@
     "shop_share": "Tienda de los duendes: se compartió o se dejó de compartir un regalo",
     "shop_reprice": "Tienda de los duendes: nuevo precio",
     "shop_recheck": "Tienda de los duendes: revisión de precio y existencias",
+    "shop_edit": "Tienda de los duendes: nombre o edad cambiados",
     "shop_picture": "Tienda de los duendes: foto agregada o cambiada",
     "shop_carry_over": "Tienda de los duendes: artículos copiados a la nueva temporada (1 de enero)",
     "donation_review": "Donación de la comunidad revisada",
@@ -1271,6 +1272,16 @@
         "changed": "Otra persona acaba de cambiar esta foto. Recarga la página.",
         "noListPicture": "Tu lista de juguetes no tiene foto para este regalo. Pega un enlace.",
         "image": "No se pudo usar esa foto. El enlace debe ser una foto de la propia tienda de este regalo."
+      }
+    },
+    "edit": {
+      "open": "Editar nombre y edad",
+      "hint": "Solo para el mismo juguete. Si es otro juguete, deja de compartir este y agrega el nuevo.",
+      "save": "Guardar cambios",
+      "errors": {
+        "invalid": "El nombre necesita de 2 a 120 letras. Revísalo e inténtalo de nuevo.",
+        "notFound": "Este regalo ya no está en la tienda. Recarga la página.",
+        "changed": "Otra persona acaba de cambiar este regalo. Recarga la página."
       }
     }
   },

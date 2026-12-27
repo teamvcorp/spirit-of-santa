@@ -579,6 +579,7 @@
     "shop_share": "Elf Shop: gift shared or un-shared",
     "shop_reprice": "Elf Shop: gift re-priced",
     "shop_recheck": "Elf Shop: price/stock check",
+    "shop_edit": "Elf Shop: name or age changed",
     "shop_picture": "Elf Shop: picture added or changed",
     "shop_carry_over": "Elf Shop: items copied into the new season (January 1)",
     "donation_review": "Community gift checked",
@@ -1271,6 +1272,16 @@
         "changed": "Someone else just changed this picture. Reload the page.",
         "noListPicture": "Your toy list has no picture for this gift. Paste a picture link.",
         "image": "That picture could not be used. The link must be a picture from this gift's own store."
+      }
+    },
+    "edit": {
+      "open": "Edit name and age",
+      "hint": "Only for the same toy. For a different toy, stop sharing this one and add the new one.",
+      "save": "Save changes",
+      "errors": {
+        "invalid": "The name needs 2 to 120 letters. Check it and try again.",
+        "notFound": "This gift is no longer in the shop. Reload the page.",
+        "changed": "Someone else just changed this gift. Reload the page."
       }
     }
   },

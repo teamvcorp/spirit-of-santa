@@ -66,7 +66,7 @@ export const EXTENSION_IDS: readonly string[] = ["gmifmekamjojlmklpigdcmdbmmkhdj
 export const isExtensionOrigin = (origin: string | null): origin is string => !!origin && EXTENSION_IDS.some((id) => origin === `chrome-extension://${id}`);
 
 /** Store pages of the add-on. null = not in that store yet; with both null the parent area doesn't link to the page. */
-export const EXTENSION_STORE_LINKS: { chrome: string | null; edge: string | null } = { chrome: null, edge: null };
+export const EXTENSION_STORE_LINKS: { chrome: string | null; edge: string | null } = { chrome: "https://chromewebstore.google.com/detail/request-from-santa/bjhbjidjegamnmjcjdfbcgfhiejafldd", edge: null };
 
 const b64url = (chars: number) => z.string().regex(new RegExp(`^[A-Za-z0-9_-]{${chars}}$`));
 /** P-256 public key: only x and y (the private part "d" is refused by strictObject if anything ever sent it). */

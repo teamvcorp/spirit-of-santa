@@ -2603,7 +2603,7 @@ dollars per gift, but let that amount be set and changed in admin".
 - `apps/extension`: src/popup.ts (screens), src/api.ts (key, sign-in, calls), src/page.ts (`readPage`, runs in the shop's page), static/ (texts EN+ES,
   icons), build.mjs → dist/dev (localhost:3010), dist/unpacked (live, loaded by hand), dist/store; `npm run package -w extension` = the zip.
 - API `apps/family/app/api/ext/v1/[op]/route.ts` (link, challenge, token, requests, unlink) → rules `packages/families/src/extension.ts`.
-- Parent page `/parent/browser` (code, linked browsers, `addonDevice` advice). Linked from /parent only once EXTENSION_STORE_LINKS is set.
+- Parent page `/parent/browser` (code, linked browsers, `addonDevice` advice). Linked from /parent since 2027-01-01: Google approved the add-on (1.0.2) and EXTENSION_STORE_LINKS.chrome is set; edge is still null (not uploaded).
 - `packages/lib/src/page-url.ts`: `cleanPageUrl`, import-free because the add-on ships the same file. Store ids: `EXTENSION_IDS` (page-requests.ts).
 - Review fixes (2026-12-26): `isProductPage` (page-url.ts) is asked by the add-on AND the server; page.ts takes product data only when it belongs to THIS page
   (link, heading, or the only one without a link); a lost link answer is retried with the same key; one toy behind two links = `page.productKey`;

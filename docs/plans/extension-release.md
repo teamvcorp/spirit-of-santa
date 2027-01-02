@@ -1,5 +1,7 @@
 # Putting "Request from Santa" in the Chrome and Edge stores
 
+**Status 2027-01-01: approved by Google and public in the Chrome store (1.0.2); the site links to it. Edge store: not done yet.**
+
 Built 2026-12-26 (`apps/extension`). The website part goes live with a normal push. The add-on itself must be uploaded by
 the owner, because the stores need an account, a fee and an identity check.
 
